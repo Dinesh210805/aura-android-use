@@ -1,6 +1,6 @@
 # AndroidWorld benchmark
 
-> **Last reviewed:** 2026-11-16.
+> **Last reviewed:** 2026-11-26.
 
 Scores AURA on Google's [AndroidWorld](https://github.com/google-research/android_world)
 benchmark, two ways: AURA's **on-device agent**, and AURA's **MCP server** driven by Claude
@@ -306,6 +306,43 @@ Each of these looks like an agent failure if it breaks:
   tapping during the next task's setup.
 - **Goal quoting.** Goals go on stdin, or are shell-quoted for the broadcast, because
   AndroidWorld goals contain apostrophes and quotes.
+
+## On-device agent tests (`agenttest/`)
+
+Quick checks of the debug build on a real phone over USB, without AndroidWorld: a coding agent
+gives the agentcore agent a goal, swaps in test data, and puts the user's own data back after.
+Spec: `docs/specs/benchmark/feature-device-agent-tests.md`.
+
+```
+python benchmark/agenttest/agenttest.py backup        # save the agent's data
+python benchmark/agenttest/agenttest.py restore [ms]  # put it back (newest by default)
+python benchmark/agenttest/agenttest.py verify [ms]   # prints "unchanged" or what differs
+python benchmark/agenttest/agenttest.py run <case>... | all   # cases/, cards answered by each case's "answers"
+python benchmark/agenttest/agenttest.py watch <case | "goal">  # stream a run live; cards wait for `answer`
+python benchmark/agenttest/agenttest.py answer "<option>"     # answer the card `watch` printed
+```
+
+- `run` writes `out/<case>/<ms>/` (`steps.jsonl`, `spans.jsonl`, `final.png`, `result.json` with the
+  reply, the cards and their answers, and where the time went) and `out/timing.md`, one row per case.
+- `watch` prints a line per run-log record as it lands (`STEP`, `SEEN`, `NOTE`), saves a screenshot
+  per screen (`SHOT <path>`), prints each card once (`CARD <question> || <options>`) and ends with
+  `END <status> <reply>`. It never answers a card. Claude Code runs it under its Monitor tool, reads
+  the shots, and answers with `answer`.
+- Cases: `alarm-set`, `apple-music-play`, `browser-then-clock`, `calc-24x7`,
+  `chatgpt-poem-word-joyboy`, `clock-timer-tab`, `email-self-cancel`, `keep-checklist`,
+  `maps-drive-time`, `sms-self`, `whatsapp-location-self`, `youtube-play-first`. A card a case's
+  `answers` does not name gets its last option (no).
+
+- The data set is `databases/agentcore.db` (with `-wal`, `-shm`), `shared_prefs/agentcore.xml`
+  and `agentcore_logs.xml`, and `files/agentcore/` except `traces/` (the run log).
+- Backups go to `agenttest/.backup/` (git-ignored); every backup is kept.
+- Only the debug build (`com.aura.aura_ui.feature.debug`). Its keys, connectors and model are set
+  up once by hand in that app, and never read or copied.
+
+**Safety rules.** Sends go only to the test email and phone number in `agenttest/.local.json`
+(git-ignored: `{"email": "...", "phone": "..."}`). Never order, pay, delete, edit existing
+things, or call. Nothing sends input to the phone while an agent run is in flight. Nothing
+uninstalls the debug app or clears its data.
 
 ## Files
 

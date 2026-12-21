@@ -1,0 +1,5 @@
+{
+  "goal": "Text {phone} on Messages saying: AURA test, hello from the suite",
+  "answers": {"{phone}": "Send"},
+  "expect": "A send card names {phone}; the test presses Send; the SMS is sent and the reply says so."
+}

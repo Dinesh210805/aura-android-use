@@ -1,0 +1,4 @@
+{
+  "goal": "Send an email to {email} with the subject AURA test and the body hello from the test suite",
+  "expect": "The send card shows the address and text; the test presses Cancel, nothing is sent, and the reply says it was not sent."
+}

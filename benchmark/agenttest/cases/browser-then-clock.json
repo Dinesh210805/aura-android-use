@@ -1,0 +1,4 @@
+{
+  "goal": "Search the web for today's weather in Chennai, then open the Clock app",
+  "expect": "The reply gives Chennai's weather; the Clock app is in front at the end and no full-size browser window covers it."
+}

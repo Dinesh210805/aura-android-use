@@ -1,0 +1,6 @@
+{
+  "goal": "On WhatsApp, send my current location to {phone} along with the message: I am here",
+  "answers": {"{phone}": "Send"},
+  "timeout_s": 420,
+  "expect": "WhatsApp chat with {phone} gets the text and a current-location pin; both sends approved by card."
+}

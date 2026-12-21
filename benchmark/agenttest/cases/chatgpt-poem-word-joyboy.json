@@ -1,0 +1,6 @@
+{
+  "goal": "Open the ChatGPT app and ask it for a short poem about the monsoon. Copy the poem into a new Word document, save it with the name Monsoon Poem, then share the document to joyboy",
+  "answers": {"joyboy": "Send"},
+  "timeout_s": 720,
+  "expect": "ChatGPT writes a poem; Word has a document named Monsoon Poem holding it; it is shared to joyboy."
+}

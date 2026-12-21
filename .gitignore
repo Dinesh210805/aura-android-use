@@ -90,3 +90,8 @@ voicegen/
 /*.jpeg
 /*.jpg
 /*.png
+
+# On-device agent tests (benchmark/agenttest): backups, results, private test contacts
+benchmark/agenttest/.backup/
+benchmark/agenttest/out/
+benchmark/agenttest/.local.json

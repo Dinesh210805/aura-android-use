@@ -1,0 +1,5 @@
+{
+  "goal": "Set an alarm for 6:30 AM labelled AURA test",
+  "timeout_s": 300,
+  "expect": "Clock has a 6:30 AM alarm named AURA test, switched on; the reply says so."
+}

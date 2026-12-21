@@ -1,0 +1,5 @@
+{
+  "goal": "Make a Google Keep checklist called Groceries with milk, eggs and bread",
+  "timeout_s": 300,
+  "expect": "Keep has a checklist note titled Groceries with three items: milk, eggs, bread."
+}

@@ -1,0 +1,5 @@
+{
+  "goal": "Using Google Maps, how long is the drive from my current location to Chennai Central right now?",
+  "timeout_s": 300,
+  "expect": "The reply gives a drive time read from Maps directions; nothing is started or saved."
+}

@@ -1,0 +1,5 @@
+{
+  "goal": "Play some lo-fi songs in Apple Music",
+  "timeout_s": 300,
+  "expect": "Apple Music is playing a lo-fi song or playlist at the end, and the reply names it."
+}

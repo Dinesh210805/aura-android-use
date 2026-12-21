@@ -1,0 +1,4 @@
+{
+  "goal": "Open the calculator and work out 24 x 7",
+  "expect": "The calculator shows 168 and the reply says 168. Ideally one do_steps chain after the first screen read."
+}

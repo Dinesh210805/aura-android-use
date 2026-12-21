@@ -1,0 +1,4 @@
+{
+  "goal": "Open the Clock app and switch to the Timer tab",
+  "expect": "The Clock app shows the Timer tab, and the reply says so."
+}
