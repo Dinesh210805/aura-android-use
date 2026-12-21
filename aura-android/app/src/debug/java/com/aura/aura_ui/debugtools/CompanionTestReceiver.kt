@@ -8,6 +8,8 @@ import com.aura.aura_ui.agent.AuraAgent
 import com.aura.aura_ui.agent.AgentStreamEvent
 import com.aura.aura_ui.agent.conversation.AuraAgentPhoneRunner
 import com.aura.aura_ui.agent.conversation.CompanionTestReport
+import com.aura.aura_ui.agent.hitl.AskUserBroker
+import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agent.ledger.RunLedgerStore
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
@@ -61,6 +63,12 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "keyboard" -> runKeyboard(intent.getStringExtra("op"))
                     "appscan" -> runAppScan(app)
                     "brainmodels" -> runBrainModels(app, intent.getStringExtra("endpoint"))
+                    "ollama" -> runOllamaSetup(
+                        app,
+                        intent.getStringExtra("host") ?: "http://127.0.0.1:11434",
+                        intent.getStringExtra("model") ?: "gemma4:e2b",
+                        intent.getIntExtra("ctx", 16_384),
+                    )
                     "pause" -> runPause(intent.getStringExtra("op"))
                     "ledger" -> runLedger(app)
                     "screenshot" -> runScreenshotSpike()
@@ -71,10 +79,13 @@ class CompanionTestReceiver : BroadcastReceiver() {
                         intent.getIntExtra("y", -1),
                         intent.getStringExtra("q"),
                     )
+                    "tick" -> { AgentCore.get(app).tick(); report("tick", "", true, "tick done") }
+                    "pending" -> runPending(app)
+                    "answer" -> runAnswer(app, text)
                     else -> report(
                         mode, mode, false,
                         "unknown mode '$mode' (use agent|keyboard|appscan|" +
-                            "brainmodels|pause|ledger|screenshot|capture)",
+                            "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer)",
                     )
                 }
             }.getOrElse { report(mode, text ?: tool ?: "", false, "harness crashed: ${it.message}") }
@@ -161,6 +172,38 @@ class CompanionTestReceiver : BroadcastReceiver() {
      *     -n com.aura.aura_ui.feature.debug/com.aura.aura_ui.debugtools.CompanionTestReceiver \
      *     -a com.aura.aura_ui.debug.COMPANION_TEST --es mode brainmodels [--es endpoint gemini]
      */
+    /**
+     * Makes Ollama the agent's model without the Ollama server running, which the settings screen
+     * cannot do (it saves only a model picked from the live `/api/tags` list).
+     *
+     * - Writes: the Ollama host into `CustomEndpointStore` under `OLLAMA_ID` (as the settings Save
+     *   does), the selected endpoint, and the model id, context window and vision flag in
+     *   `ProviderKeyStore`. The previous provider's key and model stay saved; pick it again in
+     *   Settings to switch back.
+     * - Why the default host is 127.0.0.1: with `adb reverse tcp:11434 tcp:11434` the phone reaches
+     *   the laptop over USB, with no LAN IP or firewall rule to keep right.
+     *
+     *   adb shell am broadcast -n com.aura.aura_ui.feature.debug/com.aura.aura_ui.debugtools.CompanionTestReceiver \
+     *     -a com.aura.aura_ui.debug.COMPANION_TEST --es mode ollama [--es host http://192.168.1.5:11434] \
+     *     [--es model gemma4:e2b] [--ei ctx 16384]
+     */
+    private fun runOllamaSetup(app: Context, host: String, model: String, ctx: Int): String {
+        val base = LlmEndpointCatalog.builtinById(LlmEndpointCatalog.OLLAMA_ID)
+            ?: return report("ollama", host, false, "no built-in Ollama endpoint")
+        val custom = com.aura.aura_ui.mcp.bridge.CustomEndpointStore(
+            EncryptedJsonStore(app, com.aura.aura_ui.mcp.bridge.CustomEndpointStore.STORE_NAME),
+        )
+        custom.upsert(base.copy(baseUrl = host.trimEnd('/'), isBuiltIn = false))
+        val keys = ProviderKeyStore(app)
+        keys.setSelectedEndpointId(LlmEndpointCatalog.OLLAMA_ID)
+        keys.saveModelChoice(
+            LlmEndpointCatalog.OLLAMA_ID,
+            model,
+            com.aura.aura_ui.agent.llm.ModelInfo(id = model, visionCapable = true, contextWindow = ctx),
+        )
+        return report("ollama", host, true, "selected ollama | host=$host | model=$model | ctx=$ctx")
+    }
+
     private suspend fun runBrainModels(app: Context, endpointId: String?): String {
         val id = endpointId ?: LlmEndpointCatalog.GEMINI_ID
         val endpoint = LlmEndpointCatalog.builtinById(id)
@@ -599,6 +642,41 @@ class CompanionTestReceiver : BroadcastReceiver() {
         action, request, ok, if (model == null) summary else "model=$model | $summary",
         toolCalls, elapsedMs, now(),
     )
+
+    /**
+     * The question the agent is waiting on: an overlay run asks through [AskUserBroker.shared], a
+     * chat run through the agentcore [UserBroker] (whose pending list is oldest first).
+     *
+     *   adb shell am broadcast -n <pkg>/...CompanionTestReceiver -a com.aura.aura_ui.debug.COMPANION_TEST \
+     *     --es mode pending                       # QUESTION=... || OPTIONS=a|b, or none
+     *     --es mode answer --es text Deny         # answers it
+     *
+     * - Contract: `answer` reports which broker took the answer, `no question`, or
+     *   `refused (locked or stale)` when [AskUserBroker.answer] declines; the caller retries.
+     * - Change together: `benchmark/agenttest/agenttest.py` reads these summaries.
+     */
+    private fun openQuestion(app: Context): Pair<String, Triple<String, String, List<String>>>? {
+        AskUserBroker.shared.pending.value?.let { return "overlay" to Triple(it.id, it.question, it.options) }
+        return AgentCore.get(app).broker.pending.value.firstOrNull()
+            ?.let { "chat" to Triple(it.id, it.question, it.options) }
+    }
+
+    private fun runPending(app: Context): String {
+        val (_, q) = openQuestion(app) ?: return report("pending", "", true, "none")
+        return report("pending", "", true, "QUESTION=${q.second} || OPTIONS=${q.third.joinToString("|")}")
+    }
+
+    private fun runAnswer(app: Context, answer: String?): String {
+        if (answer.isNullOrBlank()) return report("answer", "", false, "missing --es text (the answer)")
+        val (broker, q) = openQuestion(app) ?: return report("answer", answer, true, "no question")
+        val taken = if (broker == "overlay") {
+            AskUserBroker.shared.answer(q.first, answer)
+        } else {
+            AgentCore.get(app).broker.answer(q.first, answer)
+            true
+        }
+        return report("answer", answer, taken, if (taken) "answered on $broker" else "refused (locked or stale)")
+    }
 
     private fun write(app: Context, report: String) {
         val dir = File(app.filesDir, "companion_test").apply { mkdirs() }

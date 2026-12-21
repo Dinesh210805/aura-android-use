@@ -51,6 +51,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -90,6 +91,9 @@ class AppBrowserBridge(
 ) : BrowserBridge, BrowserChromeHost {
 
     companion object {
+        /** Longest [shrinkIfShown] holds up the agent's next action while a browser tool has the lock. */
+        private const val SHRINK_WAIT_MS = 1_000L
+
         /**
          * The one browser for this process — and that is the physical truth, not a shortcut:
          * there is one screen, one overlay window, and one set of tabs the user can see.
@@ -823,6 +827,27 @@ class AppBrowserBridge(
      *   at once.
      * - Change together: `AgentCore` calls this from `AgentEngine`'s `afterTurn`.
      */
+    /**
+     * Shrinks a full-size window the agent opened to the ball, before the agent acts on another
+     * app, so the browser never covers the screen the next action targets.
+     *
+     * - Contract: suspends until done, at most [SHRINK_WAIT_MS]. A sign-in hand-off and a window
+     *   the user opened are left alone. A browser tool holding [mutex] past the wait leaves the
+     *   window as it is; [tidyAfterRun] still runs at the end of the turn.
+     * - Change together: `AgentCore` passes this to `ToolHub` as `beforeScreenAction`.
+     */
+    suspend fun shrinkIfShown() {
+        withTimeoutOrNull(SHRINK_WAIT_MS) {
+            withContext(Dispatchers.Main.immediate) {
+                mutex.withLock {
+                    if (handoffPrompt == null && shownByAgent && window.size == BrowserWindow.Size.FULL) {
+                        window.resize(BrowserWindow.Size.BALL)
+                    }
+                }
+            }
+        }
+    }
+
     fun tidyAfterRun() {
         chromeScope.launch {
             mutex.withLock {

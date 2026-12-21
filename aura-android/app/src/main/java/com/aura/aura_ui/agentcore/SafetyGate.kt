@@ -60,23 +60,25 @@ sealed interface Verdict {
 }
 
 /**
- * How often AURA stops to check with the user. Chosen on the agent page; [CONFIRM_SENDS] is the default.
+ * How often AURA stops to check with the user. Chosen on the agent page; [CONFIRM_SENDS] ("Check
+ * before sending") is the default.
  *
- * - [ASK_OFTEN]: every commit, every connector write, every action that opens an app, link or
- *   intent, and the first send-out after private content.
- * - [CONFIRM_SENDS]: one verification card per commit (send, post, order, book, delete), connector
- *   writes, and the first send-out to the web after private content. Opening apps never asks.
- * - [HANDS_FREE]: only orders and deletes (a connector's by its action name), plus any commit or
- *   connector write in a turn that read a notification or a web page, plus the first send-out to
- *   the web after private content.
+ * | the call                                                  | CONFIRM_SENDS                       | HANDS_FREE                        |
+ * |-----------------------------------------------------------|-------------------------------------|-----------------------------------|
+ * | pay, order, book, delete, a commit with no button label   | card                                | card                              |
+ * | send or post to a person, connector write                 | card                                | card only after stranger text     |
+ * | text off the phone (the web, an AI assistant's Send)      | once per turn after a private read  | once per turn after stranger text |
+ * | typing, opening apps and app links                        | no card                             | no card                           |
+ *
+ * - Every mode refuses the user's blocked apps and contacts, and secrets going out.
  * - Every mode: a connector card offers "Allow in this chat" for that one action, except for
- *   orders, deletes and turns that read a notification or web page (see `SafetyGate.chatKey`).
- * - Why every mode keeps the web send-out question: that is the one path by which text a stranger
- *   wrote (a page, a notification) can carry the user's private data off the phone.
- * - Why HANDS_FREE still asks after a notification or web page: those are the places a stranger can
- *   write "send this to everyone". A screen alone does not count, or it would ask on every task.
+ *   orders, deletes and turns that read stranger text (see `SafetyGate.chatKey`).
+ * - Why HANDS_FREE still asks after stranger text (a notification, a web page, connector data):
+ *   those are the places a stranger can write "send this to everyone". A screen alone does not
+ *   count, or it would ask on every task; that is the accepted risk of hands-free.
+ * - Stored by name in `AgentCore.approvalMode`; a name that no longer parses falls back to the default.
  */
-enum class ApprovalMode { ASK_OFTEN, CONFIRM_SENDS, HANDS_FREE }
+enum class ApprovalMode { CONFIRM_SENDS, HANDS_FREE }
 
 /** User-controlled strictness. */
 data class SafetySettings(
@@ -154,7 +156,9 @@ object SafetyGate {
         }
         blocked(call, settings)?.let { return Verdict.Deny(it) }
         val sendsOut = call.egress || call.risk == ToolRisk.COMMIT || call.origin == ToolOrigin.CONNECTOR
-        if (sendsOut && SecretPatterns.containsSecret(call.argsText)) {
+        // An assistant's Send carries what was typed, not its own arguments, to the assistant's server.
+        val carried = if (isAssistantSend(call)) call.argsText + "\n" + call.typed.orEmpty() else call.argsText
+        if (sendsOut && SecretPatterns.containsSecret(carried)) {
             return Verdict.Deny("policy_blocked: the arguments contain a password, key, card number or code.")
         }
 
@@ -169,14 +173,13 @@ object SafetyGate {
             if (mode == RunMode.BACKGROUND) {
                 return Verdict.Deny("policy_blocked: private content was read this turn, so nothing may be sent out.")
             }
-            return Verdict.Ask(
-                "AURA has read private content in this task. ${spoken(call.tool).replaceFirstChar { it.uppercase() }} sends text off this phone. Allow it for this task?",
-                unlocksEgress = true,
-            )
-        }
-        if (settings.mode == ApprovalMode.ASK_OFTEN && risk == ToolRisk.ACT && call.tool in OPENS_SOMETHING) {
-            val what = OPEN_ARGS.firstNotNullOfOrNull { arg(call, it) }
-            return Verdict.Ask(if (what == null || call.tool == "notification_action") fallbackQuestion(call) else "Open ${clip(what)}?")
+            if (settings.mode != ApprovalMode.HANDS_FREE || readStrangerText(taint)) {
+                val what = if (isAssistantSend(call)) "Sending this to ${call.appLabel}" else spoken(call.tool).replaceFirstChar { it.uppercase() }
+                return Verdict.Ask(
+                    "AURA has read private content in this task. $what sends text off this phone. Allow it for this task?",
+                    unlocksEgress = true,
+                )
+            }
         }
         return Verdict.Allow
     }
@@ -366,11 +369,22 @@ object SafetyGate {
      * deletes, a phone commit with no button label, or after the turn read [STRANGER_TEXT].
      */
     private fun asks(call: ToolCallRequest, mode: ApprovalMode, taint: TurnTaint): Boolean = when (mode) {
-        ApprovalMode.ASK_OFTEN, ApprovalMode.CONFIRM_SENDS -> true
+        ApprovalMode.CONFIRM_SENDS -> true
         ApprovalMode.HANDS_FREE -> kindOf(call) in ALWAYS_ASK ||
             (call.origin != ToolOrigin.CONNECTOR && call.targetLabel == null) ||
-            taint.origins.any { it in STRANGER_TEXT }
+            readStrangerText(taint)
     }
+
+    /** True when the turn read text a stranger can write ([STRANGER_TEXT]); hands-free asks only then. */
+    fun readStrangerText(taint: TurnTaint): Boolean = taint.origins.any { it in STRANGER_TEXT }
+
+    /**
+     * A Send tap in an AI assistant app ([ASSISTANT_APPS]): the text goes to the assistant's
+     * server, not to a person, so it is a send-out (the hub sets `egress`), not a commit.
+     */
+    fun isAssistantSend(call: ToolCallRequest): Boolean =
+        CommitLabels.kind(call.targetLabel) == CommitKind.SEND &&
+            call.appLabel?.trim()?.let { app -> ASSISTANT_APPS.any { it.equals(app, ignoreCase = true) } } == true
 
     private fun kindOf(call: ToolCallRequest): CommitKind =
         if (call.origin == ToolOrigin.CONNECTOR) connectorKind(call) else CommitLabels.kind(call.targetLabel)
@@ -423,7 +437,7 @@ object SafetyGate {
 
     /** A gesture on a button that commits the user is a commit, whatever the tool is called. */
     internal fun effectiveRisk(call: ToolCallRequest): ToolRisk =
-        if (call.risk == ToolRisk.ACT && CommitLabels.isCommit(call.targetLabel)) ToolRisk.COMMIT else call.risk
+        if (call.risk == ToolRisk.ACT && CommitLabels.isCommit(call.targetLabel) && !isAssistantSend(call)) ToolRisk.COMMIT else call.risk
 
     /**
      * The card's title: what will happen, where. "Send in WhatsApp?", "Place order in Zomato?".
@@ -483,11 +497,14 @@ object SafetyGate {
     private const val MAX_ARGS_IN_QUESTION = 200
     private const val MAX_TEXT_IN_QUESTION = 120
 
-    /** Where an opening tool names its target, most specific first, for "Open {what}?". */
-    private val OPEN_ARGS = listOf("app_name", "package_name", "url", "uri", "path", "file_name", "name")
+    /** Commits every mode asks about: money and deletion cannot be taken back. */
+    private val ALWAYS_ASK = setOf(CommitKind.ORDER, CommitKind.BOOK, CommitKind.DELETE)
 
-    /** Commits HANDS_FREE still asks about: money and deletion cannot be taken back. */
-    private val ALWAYS_ASK = setOf(CommitKind.ORDER, CommitKind.DELETE)
+    /**
+     * AI assistant apps by their launcher name; see [isAssistantSend].
+     * ponytail: a fixed list. A new assistant app asks like a normal send until it is added here.
+     */
+    private val ASSISTANT_APPS = setOf("ChatGPT", "Gemini", "Claude", "Perplexity", "Copilot", "Meta AI", "DeepSeek", "Grok")
 
     /**
      * Text a stranger can write to steer the agent ("forward this to everyone"): a notification, a
@@ -496,7 +513,7 @@ object SafetyGate {
      */
     private val STRANGER_TEXT = setOf(Origin.NOTIFICATION, Origin.WEB, Origin.CONNECTOR)
 
-    /** Phone actions that open something; ASK_OFTEN asks before each. */
+    /** Phone actions that open something; [blocked] refuses one that names a denied app. */
     const val PROPOSE_ACTION = "propose_action"
     private val GRANTABLE = setOf(CommitKind.SEND, CommitKind.POST)
     private const val PHONE_TAIL = 10

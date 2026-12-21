@@ -98,6 +98,26 @@ class ScreenSettleTest {
     }
 
     @Test
+    fun `a steady ticker on a still screen settles in about half a second, not a second`() = runBlocking<Unit> {
+        val clock = FakeClock()
+        val tick = step { t: Long, _: Int -> clock.advance(t); listOf(ev("com.android.systemui")) }
+        val bridge = ScriptedBridge(
+            clock,
+            step { _, _ -> clock.advance(0); emptyList() },
+            step { _, _ -> clock.advance(50); listOf(ev("com.android.systemui")) },
+            tick, tick, tick, tick, tick, tick, tick, tick, // events never stop
+        )
+        val before = ScreenSignature.of(tree(label = "0"))
+        bridge.treeJson = tree(label = "168") // the tap changed the screen once, then it holds
+
+        val outcome = ScreenSettle.await(bridge, config, before, clock::now)
+
+        assertTrue(outcome.settled)
+        assertTrue(outcome.screenChanged)
+        assertTrue(outcome.elapsedMs <= 600, "sampled every 150 ms, stable for 250 ms: got ${outcome.elapsedMs} ms")
+    }
+
+    @Test
     fun `a screen genuinely still changing runs to the cap`() = runBlocking<Unit> {
         val clock = FakeClock()
         val storm = step { t: Long, _: Int -> clock.advance(t); listOf(ev("com.loader")) }
@@ -105,7 +125,8 @@ class ScreenSettleTest {
             clock,
             step { _, _ -> clock.advance(0); emptyList() },
             step { _, _ -> clock.advance(50); listOf(ev("com.loader")) },
-            storm, storm, storm, storm, storm, storm,
+            // Enough noisy windows to outlast the 1.5 s cap at the 150 ms sampling step.
+            storm, storm, storm, storm, storm, storm, storm, storm, storm, storm, storm, storm,
         )
         var n = 0
         bridge.treeProvider = { tree(label = "Loading ${n++}") } // never the same twice

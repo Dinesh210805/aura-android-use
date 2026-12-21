@@ -25,8 +25,8 @@ import com.aura.mcp.tools.ScreenSignature
  *  2. **Event quiescence** — a full [Config.quietMs] window with no relevant events.
  *     The normal transition path.
  *  3. **Signature stability** — events keep arriving but two consecutive samples hash
- *     identically, i.e. a perpetual animator (spinner, video, marquee). Exits in
- *     ~600 ms rather than burning the full [Config.maxMs] cap.
+ *     identically for [Config.stableMs], i.e. a perpetual animator (spinner, video, marquee). Exits in
+ *     ~0.5 s rather than burning the full [Config.maxMs] cap.
  *
  * Events from [Config.ignoredPackages] (the agent's own overlay — its status chip
  * animates on every tool call) are invisible throughout.
@@ -55,6 +55,15 @@ internal object ScreenSettle {
         val slowStartProbeMs: Long = 600,
         /** Quiet window: this long with zero relevant events = settled. */
         val quietMs: Long = 300,
+        /**
+         * How often the tree is sampled while events keep arriving. Why short: with a
+         * steady ambient ticker (a status-bar speed meter, a calculator's preview) the
+         * quiet window never completes, so the exit comes from sampling; sampling only
+         * once per [quietMs] made every such tap cost ~1.1 s.
+         */
+        val sampleMs: Long = 150,
+        /** The tree unchanged across samples for this long = settled despite the noise. */
+        val stableMs: Long = 250,
         /** Hard cap on the total settle wait (bounds perpetual animators). */
         val maxMs: Long = 1_500,
         /** Event sources that never count as screen activity (own overlay). */
@@ -158,19 +167,29 @@ internal object ScreenSettle {
         // waiting as soon as the screen proves it has stopped changing. ──
         var lastSample: ScreenSignature.Signature? = null
         var lastPayload: String? = null
+        var lastEventAt = nowMs()
+        var stableSince = Long.MAX_VALUE
         while (nowMs() - start < config.maxMs) {
-            val window = minOf(config.quietMs, config.maxMs - (nowMs() - start))
+            val window = minOf(config.sampleMs, config.maxMs - (nowMs() - start))
             if (window <= 0) break
             val burst = bridge.drainEvents(window, BURST_MAX)
-            if (tally(burst) == 0) return finish(settled = true) // Exit 2
+            if (tally(burst) == 0) {
+                if (nowMs() - lastEventAt >= config.quietMs) return finish(settled = true) // Exit 2
+                continue
+            }
+            lastEventAt = nowMs()
 
-            // Still noisy. Sample the signature; two identical consecutive samples
-            // mean the noise is an animator, not a transition still in progress.
+            // Still noisy. Sample the signature; unchanged for [Config.stableMs] means
+            // the noise is an animator, not a transition still in progress.
             val snap = bridge.snapshot()
             val payload = if (snap.ok) snap.payloadJson else "{}"
             val sample = ScreenSignature.of(payload)
             if (!sample.treeBlind && sample.sameContentAs(lastSample)) {
-                return finish(settled = true, already = payload to sample) // Exit 3
+                if (nowMs() - stableSince >= config.stableMs) {
+                    return finish(settled = true, already = payload to sample) // Exit 3
+                }
+            } else {
+                stableSince = nowMs()
             }
             lastSample = sample
             lastPayload = payload

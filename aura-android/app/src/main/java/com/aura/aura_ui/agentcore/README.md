@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-11-19.
+> **Last reviewed:** 2026-11-26.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -152,7 +152,9 @@ Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 A request to delete the user's data in bulk is refused before any model sees it. The screen is
 kept on for the length of a foreground turn. When a foreground turn ends (unless it handed off),
 `afterTurn` calls `AppBrowserBridge.tidyAfterRun`: an unfinished sign-in hand-off is ended and a
-full-size browser window the run opened shrinks to its bubble, so nothing is left over the phone.
+full-size browser window the run opened shrinks to its bubble, so nothing is left over the phone. During
+a turn, `ToolHub` also calls `beforeScreenAction` (`AppBrowserBridge.shrinkIfShown`) before any phone
+action outside the browser, so a browser the agent is done with never covers the next tap.
 
 There is one agent and no sub-agents: the phone has one screen, so two agents cannot act at once.
 
@@ -167,9 +169,12 @@ There is one agent and no sub-agents: the phone has one screen, so two agents ca
 4. A commit (send, post, order, book, delete, or a tap on a button labelled that way) shows one
    verification card: a title from the gate ("Send in WhatsApp?") and the line the model wrote
    about the step. The label comes from the tool server (`labelLookup` in
-   `InProcessMcpServer.connect`). In Hands-free mode only orders, deletes, unlabelled commits and
-   commits in a turn that read a notification or web page ask.
-5. A connector write follows the same rule as a commit: Confirm sends and Ask often always ask;
+   `InProcessMcpServer.connect`). In Hands-free mode only orders, bookings, deletes, unlabelled
+   commits and commits in a turn that read a notification or web page ask
+   (`SafetyGate.readStrangerText`). A Send in an AI assistant app (`SafetyGate.isAssistantSend`:
+   ChatGPT, Gemini, Claude…) is not a commit: it is a send-out under rule 6, and the text typed
+   into it is screened for secrets.
+5. A connector write follows the same rule as a commit: Check before sending always asks;
    Hands-free asks only for an order or delete (read from the action name, `GMAIL_TRASH_MESSAGE`;
    an unreadable Composio call counts as a delete) or after the turn read stranger text: a
    notification, a web page or connector app data such as an email. Composio's catalog lookups
@@ -179,25 +184,30 @@ There is one agent and no sub-agents: the phone has one screen, so two agents ca
    turns that read stranger text. `COMPOSIO_MANAGE_CONNECTIONS` is a read: the user approves the
    sign-in on the provider's page.
 6. After the turn has read private content (screen, notification, file, connector), the first call
-   that sends data off the phone asks once per turn, in every mode. A send-out (`ToolHub.sendOut`)
+   that sends data off the phone asks once per turn. In Hands-free it asks only after stranger text
+   (rule 4). A send-out (`ToolHub.sendOut`)
    is a tool that fetches the web itself (`web_search`, `browser_*`, `web_extract`), or a call
    carrying a URL that does not open in an installed, non-browser app with only the user's own
    words in it (`AgentCore.appFor`, `ToolHub.dictatedOnly`); an `intent:` link always counts. An
    Android action (`android.settings.WIFI_SETTINGS`), a package or a file is not a URL, and a link
-   into WhatsApp with the user's words is not a send-out: that app's own Send is the commit. A
+   into WhatsApp with the user's words is not a send-out: that app's own Send is the commit. An
+   `app-shortcut://` link never is (it fires a shortcut the app published, carrying no text), and a
+   link pinned to an app by the call's `package_name` or `app_name` is resolved in that app
+   (`ToolHub.pinnedPackage`). A
    connector call is not a send-out either: it goes to an account the user signed in to, and its
    writes get the card in rule 5. A denied contact is refused on every call that is not a read.
-7. In Ask often mode, opening an app, link, intent or file also asks.
-8. `propose_action(app, to, message)` shows one card with the exact text before a send. A yes is a
+7. `propose_action(app, to, message)` shows one card with the exact text before a send. A yes is a
    `Grant` on the chat (in memory, 10 minutes): it covers a link or connector call carrying that
    text and one Send/Post tap in that app while the screen shows it (`SafetyGate.covered`), then is
    used up. "Don't ask again in this chat" (not offered after untrusted text was read) covers sends
-   to that person in that app for the chat, but never the private-content send-out ask. Orders,
+   to that person in that app for the chat, but never the private-content send-out ask. In
+   Hands-free the card is skipped unless the turn read stranger text. Orders,
    bookings and deletes always get their own card. A deep link's phone number counts as routing
    only when the user said it or `resolve_contact` returned it this turn.
 
-The mode (`ApprovalMode`: Ask often, Confirm sends, Hands-free) is picked on the agent page and
-stored in `AgentCore.approvalMode`; Confirm sends is the default. A declined card tells the model
+The mode (`ApprovalMode`: Check before sending, Hands-free) is picked on the agent page and
+stored in `AgentCore.approvalMode`; Check before sending is the default, and a stored mode that no
+longer exists falls back to it. A declined card tells the model
 to ask the user what to change, not to find another route. A card nobody answered within 2
 minutes is not a decline: the model gets `SafetyGate.NO_ANSWER` and the run log says "You did not
 answer within 2 minutes". The card is an accessibility overlay so Settings pages that hide app

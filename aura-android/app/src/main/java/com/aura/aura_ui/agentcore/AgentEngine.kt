@@ -15,6 +15,7 @@ import ai.koog.prompt.message.MessagePart
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +93,8 @@ class AgentEngine(
     private val deviceLine: () -> String = { "" },
     /** How AURA talks, from the agent page. Part of the system prompt, so a change resets its cache once. */
     private val style: () -> TalkStyle = { TalkStyle.BALANCED },
+    /** True in the Hands-free approval mode; picks the send rule in the system prompt. */
+    private val handsFree: () -> Boolean = { false },
     /**
      * Notes the app wrote for this request, placed before it: direct links for the app it names,
      * pages already open in the browser. Trusted text only; it is not fenced.
@@ -114,6 +117,9 @@ class AgentEngine(
      */
     private val markRunning: (threadId: String, request: String?) -> Unit = { _, _ -> },
 ) {
+    /** Work that must not hold up a turn's answer (naming the chat). Lives as long as the engine. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val running = ConcurrentHashMap<String, TurnState>()
 
     private val _usage = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Usage>>(emptyMap())
@@ -238,7 +244,8 @@ class AgentEngine(
         }
         send(ended)
         val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
-        if (untitled && ended.end == TurnEnd.ANSWERED) title(threadId, text)
+        // In the background: the answer must not wait for a model call that only names the chat.
+        if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
     }
 
     /** What a turn has produced so far, kept outside the agent so a cancelled turn can still be saved. */
@@ -463,7 +470,7 @@ class AgentEngine(
             promptExecutor = executorFor(main, turn),
             agentConfig = AIAgentConfig(
                 prompt = prompt("aura-chat", main.params) {
-                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style()))
+                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style(), handsFree()))
                     messages(history)
                 },
                 model = main.model,

@@ -1,5 +1,6 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.agent.research.InstalledApp
 import ai.koog.agents.core.annotation.InternalAgentsApi
 import ai.koog.agents.core.tools.Tool
@@ -333,7 +334,9 @@ class ToolHub(
      * text to an app on this phone, which still needs its own Send, so it is not a send-out.
      * Fails closed: null when unsure.
      */
-    private val appFor: (url: String) -> InstalledApp? = { null },
+    private val appFor: (url: String, pkg: String?) -> InstalledApp? = { _, _ -> null },
+    /** The package `open_deeplink` would pin for an `app_name`, or null when no app matches. */
+    private val packageFor: (name: String) -> String? = { null },
     /** The som_ids carrying a label on the latest screen read, for `do_steps`. */
     private val findTarget: (label: String) -> List<Int> = { emptyList() },
     /** Any element's label on the latest screen read, for the run's trace. */
@@ -344,6 +347,11 @@ class ToolHub(
     private val toolsetNote: (toolset: String) -> String? = { null },
     /** True when the app in front is kept out of logs; its screens are journalled without text. */
     private val hiddenApp: suspend () -> Boolean = { false },
+    /**
+     * Runs before a phone action that changes the screen, outside the browser: shrinks a
+     * full-size browser window so it does not cover the action's target.
+     */
+    private val beforeScreenAction: suspend () -> Unit = {},
     /**
      * A silent full read of the phone's screen ([ScreenSnapshot]) for the screen history, or null
      * when there is no phone. Never moves the som_ids `tap` resolves against.
@@ -642,7 +650,8 @@ class ToolHub(
     /**
      * `propose_action`: one card with the exact message before a send; an approval becomes a
      * [Grant] that covers the matching link, connector call and Send tap (see [SafetyGate.covered]).
-     * - Contract: hands-free mode with nothing untrusted read approves without a card. "Don't ask
+     * - Contract: hands-free mode approves without a card unless the turn read stranger text
+     *   (`SafetyGate.readStrangerText`: a notification, web page or connector data). "Don't ask
      *   again in this chat" is offered only while nothing untrusted was read this turn. A typed
      *   answer that is not a yes is the user's edit, returned for the model to propose again.
      */
@@ -685,7 +694,7 @@ class ToolHub(
         }
         val approved = "Approved. Send exactly this text to $to in $app; the steps that match it will not ask again."
         val expires = System.currentTimeMillis() + GRANT_MS
-        if (s.mode == ApprovalMode.HANDS_FREE && !turn.taint.tainted) {
+        if (s.mode == ApprovalMode.HANDS_FREE && !SafetyGate.readStrangerText(turn.taint)) {
             grant(turn.threadId, Grant(app, to, message, expires, subject = subject))
             return@NativeTool SourceResult(approved)
         }
@@ -755,16 +764,20 @@ class ToolHub(
         /** What the call now running pressed. Calls in a turn run one at a time. */
         private var shot: StepShot? = null
 
+        /** Where the call now running spent its time, in ms by part (see `StepRecord.timing`). */
+        private val timing = HashMap<String, Long>()
+
         override suspend fun execute(args: JSONObject): ToolOutcome = run(args.toKotlinxJsonObject())
 
         suspend fun run(json: JsonObject): ToolOutcome {
             val callId = UUID.randomUUID().toString()
             val started = System.nanoTime()
             shot = null
+            timing.clear()
             turn.emit(AgentEvent.ToolStarted(callId, spec.name, SecretPatterns.redact(json.toString()).take(PREVIEW_CHARS)))
             val outcome = gated(json)
             val tookMs = (System.nanoTime() - started) / 1_000_000
-            journal?.tool(turn.runId, spec.name, json.toString(), outcome.text, !outcome.isError, tookMs, shot)
+            journal?.tool(turn.runId, spec.name, json.toString(), outcome.text, !outcome.isError, tookMs, shot, timing.toMap())
             turn.emit(
                 AgentEvent.ToolFinished(
                     callId = callId,
@@ -799,8 +812,9 @@ class ToolHub(
             val label = if (spec.risk == ToolRisk.ACT) targetLabel(spec.name, args) else null
             val traceLabel = label ?: (args["som_id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let(elementLabel)
             val argsText = args.toString()
-            val request = ToolCallRequest(
-                spec.name, spec.riskFor?.invoke(args) ?: spec.risk, spec.origin, argsText, sendOut(spec.egress, argsText, turn.request, turn.contactNumbers.toSet(), appFor), label,
+            val built = ToolCallRequest(
+                spec.name, spec.riskFor?.invoke(args) ?: spec.risk, spec.origin, argsText,
+                sendOut(spec.egress, argsText, turn.request, turn.contactNumbers.toSet(), { pinnedPackage(args, packageFor) }, appFor), label,
                 appLabel = if ((label != null && CommitLabels.isCommit(label)) || (spec.risk != ToolRisk.READ && settings().deniedApps.isNotEmpty())) {
                     runCatching { appLabel() }.getOrNull()
                 } else {
@@ -809,6 +823,8 @@ class ToolHub(
                 screenTitle = if (label != null && CommitLabels.isCommit(label)) turn.screens.latestCaption() else null,
                 typed = turn.lastTyped,
             )
+            // An AI assistant's Send takes the typed text to its server: a send-out, not a commit.
+            val request = if (SafetyGate.isAssistantSend(built)) built.copy(egress = true) else built
             if (turn.failuresOf(callKey(args)) >= BLOCK_AFTER_FAILURES) {
                 journal?.note(turn.runId, "Blocked a repeated call to ${spec.name}", argsText, ok = false)
                 return ToolOutcome(
@@ -817,7 +833,9 @@ class ToolHub(
                     isError = true,
                 )
             }
+            val gateStarted = System.nanoTime()
             val verdict = SafetyGate.evaluate(request, turn.mode, turn.taint, settings())
+            timing[TIME_GATE] = msSince(gateStarted)
             val chatKey = (verdict as? Verdict.Ask)?.takeIf { !it.unlocksEgress }?.let { SafetyGate.chatKey(request, turn.taint) }
             if (verdict !is Verdict.Deny && SafetyGate.effectiveRisk(request) != ToolRisk.READ) turn.changed = true
             if (verdict !is Verdict.Allow) journal?.note(turn.runId, gateTitle(verdict), gateDetail(request, verdict, turn.taint.origins), ok = verdict !is Verdict.Deny)
@@ -844,7 +862,9 @@ class ToolHub(
                     journal?.ask(turn.runId, card)
                     val options = listOfNotNull(UserBroker.ALLOW, ALLOW_IN_CHAT.takeIf { chatKey != null }, UserBroker.DENY)
                     // Null is silence (timeout, cancel), not a no: the model must not take it as a decline.
+                    val asked = System.nanoTime()
                     val answer = broker.ask(turn, card, options)?.trim()
+                    timing[TIME_WAIT_USER] = msSince(asked)
                     if (answer == ALLOW_IN_CHAT && chatKey != null) chatAllowed.merge(turn.threadId, setOf(chatKey)) { a, b -> a + b }
                     val allowed = answer == ALLOW_IN_CHAT || answer?.let(UserBroker.YES::matches) == true
                     val note = when {
@@ -869,8 +889,26 @@ class ToolHub(
             return outcome
         }
 
+        /**
+         * Splits a source call's [callMs] into `glide` (the cursor's lead, [glideMs]), `settle` (the
+         * `settle_ms` the phone server writes into an action's result) and `action` (the rest).
+         * ponytail: [AuraAccessibilityService.GLIDE_MS] is process-wide, so a background turn
+         * acting at the same moment would mix in; pass the glide back per call if that shows up.
+         */
+        private fun noteCallTime(callMs: Long, glideMs: Long, resultText: String) {
+            val settleMs = SETTLE_MS.find(resultText)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+            if (glideMs > 0) timing[TIME_GLIDE] = glideMs
+            if (settleMs > 0) timing[TIME_SETTLE] = settleMs
+            timing[TIME_ACTION] = (callMs - glideMs - settleMs).coerceAtLeast(0)
+        }
+
         private suspend fun dispatch(args: JsonObject): ToolOutcome {
             if (spec.origin == ToolOrigin.PHONE) startWatching(turn)
+            if (spec.origin == ToolOrigin.PHONE && spec.risk != ToolRisk.READ && !spec.name.startsWith(BROWSER_PREFIX)) {
+                beforeScreenAction()
+            }
+            val glideBefore = AuraAccessibilityService.GLIDE_MS.get()
+            val called = System.nanoTime()
             val result = try {
                 source.call(spec.name, args, turn)
             } catch (e: CancellationException) {
@@ -878,6 +916,7 @@ class ToolHub(
             } catch (e: Exception) {
                 SourceResult("${spec.name} failed: ${e.message ?: e::class.simpleName}", isError = true)
             }.let { if (it.isError && PhoneAccess.OFF_ERROR in it.text) SourceResult(PhoneAccess.MODEL_MESSAGE, isError = true) else it }
+            noteCallTime(msSince(called), AuraAccessibilityService.GLIDE_MS.get() - glideBefore, result.text)
             spec.resultOrigin?.let(turn.taint::mark)
             result.imagePng?.let(turn::stashImage)
             shot = result.shot
@@ -926,6 +965,18 @@ class ToolHub(
         /** Always loaded. */
         const val CORE = "core"
 
+        /** `StepRecord.timing` keys. Change together: `benchmark/agenttest/agenttest.py`. */
+        private const val BROWSER_PREFIX = "browser_"
+
+        const val TIME_GATE = "gate"
+        const val TIME_WAIT_USER = "wait_user"
+        const val TIME_GLIDE = "glide"
+        const val TIME_SETTLE = "settle"
+        const val TIME_ACTION = "action"
+        private val SETTLE_MS = Regex(""""settle_ms":(\d+)""")
+
+        private fun msSince(startNanos: Long): Long = (System.nanoTime() - startNanos) / 1_000_000
+
         /** Reading and driving the screen. Loading it returns [SystemPrompt.SCREEN_GUIDE]. */
         const val SCREEN = "screen"
 
@@ -944,19 +995,36 @@ class ToolHub(
          * - An Android action (`android.settings.WIFI_SETTINGS`), a package, a file or a share
          *   intent is not a URL, so it never counts: the app it opens needs its own Send, which is
          *   a commit and gated there.
+         * - An `app-shortcut:` link never counts: `AppDeepLinkBridge` fires only a shortcut the target
+         *   app itself published, by id, and the link carries no text.
+         * - [pinned] gives the app the call names ([pinnedPackage]): the bridge opens the link in
+         *   that app (`setPackage`), so [appFor] resolves it the same way. Read only for a link,
+         *   because a name lookup goes through every installed app.
          * - Found in the serialised arguments, so a URL nested in an object or array counts too.
-         * - Fails: closed. A throwing [appFor] counts as no app.
+         * - Fails: closed. A throwing [appFor] or [pinned] counts as no app.
          */
         internal fun sendOut(
             egress: Boolean,
             argsText: String,
             request: String,
             numbers: Set<String>,
-            appFor: (url: String) -> InstalledApp?,
+            pinned: () -> String?,
+            appFor: (url: String, pkg: String?) -> InstalledApp?,
         ): Boolean = egress || URL.findAll(argsText).any { m ->
             val url = m.value
+            if (url.startsWith("app-shortcut:", ignoreCase = true)) return@any false
             url.startsWith("intent:", ignoreCase = true) || !dictatedOnly(url, request, numbers) ||
-                runCatching { appFor(url) }.getOrNull() == null
+                runCatching { appFor(url, pinned()) }.getOrNull() == null
+        }
+
+        /**
+         * The package a call pins its link to: `package_name`, else the app [packageFor] finds for
+         * `app_name`; null when the call names neither or no app matches.
+         * - Change together: `OpenDeeplinkTarget` (`:mcp-server`), which picks the app that opens.
+         */
+        internal fun pinnedPackage(args: JsonObject, packageFor: (String) -> String?): String? {
+            fun arg(name: String) = (args[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            return arg("package_name") ?: arg("app_name")?.let(packageFor)
         }
 
         /**
@@ -1071,11 +1139,13 @@ class ToolHub(
         private val ROUTING_WORDS = setOf(
             "send", "search", "chat", "open", "play", "user", "u", "profile", "track", "album", "playlist",
             "artist", "message", "compose", "share", "home", "app", "dl", "go", "dir", "maps", "place",
+            "results",
         )
 
         /** Query names apps use for routing or for the text to fill in; the values are checked separately. */
         private val ROUTING_NAMES = setOf(
             "text", "q", "query", "phone", "body", "message", "msg", "subject", "search", "term", "to", "destination", "daddr",
+            "search_query",
         )
 
         /**

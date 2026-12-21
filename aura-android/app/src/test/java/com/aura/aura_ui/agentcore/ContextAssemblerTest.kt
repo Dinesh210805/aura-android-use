@@ -13,6 +13,49 @@ import org.junit.Test
 class ContextAssemblerTest {
 
     @Test
+    fun `system prompt has the working style after the routes`() {
+        val built = SystemPrompt.build(null, "")
+        val routesEnd = built.indexOf("</routes>")
+        val style = built.indexOf("<working_style>")
+        assertTrue(routesEnd >= 0 && style > routesEnd)
+        assertTrue(built.contains("web_extract the page"))
+    }
+
+    @Test
+    fun `the prompt states the do_steps exception and looks things up only after a failure`() {
+        val built = SystemPrompt.build(null, "")
+        assertTrue(built.contains("except steps you already know"))
+        assertFalse(built.contains("look it up before trying"))
+    }
+
+    @Test
+    fun `the prompt treats what it is shown as evidence and starts from the finished task`() {
+        val built = SystemPrompt.build(null, "")
+        assertTrue(built.contains("work out what the finished task looks like"))
+        assertTrue(built.contains("evidence, not fact"))
+        assertTrue(built.contains("return to the goal and take another route"))
+        assertFalse(built.contains("without re-checking"))
+    }
+
+    @Test
+    fun `the send rule names propose_action always in check mode and only after stranger text in hands-free`() {
+        val check = SystemPrompt.build(null, "", handsFree = false)
+        val free = SystemPrompt.build(null, "", handsFree = true)
+        assertTrue(check.contains("Always call it"))
+        assertFalse(free.contains("Always call it"))
+        assertTrue(free.contains("where you read a notification, a web page or a connected app's data"))
+        assertFalse(check.contains("{{PROPOSE}}") || free.contains("{{PROPOSE}}"))
+        assertFalse(check.contains("is shown to them by the app on a confirmation card"))
+    }
+
+    @Test
+    fun `screen guide says to pick the smallest nested element and to chain known steps`() {
+        assertTrue(SystemPrompt.SCREEN_GUIDE.contains("act on the smallest one that is the target itself"))
+        assertTrue(SystemPrompt.SCREEN_GUIDE.contains("run them in one do_steps call"))
+        assertTrue(SystemPrompt.SCREEN_GUIDE.contains("clear it as the first step"))
+    }
+
+    @Test
     fun `only the newest screen observation survives`() {
         assertEquals(setOf(0, 2), ContextAssembler.staleIndices(listOf("read_screen", null, "perceive_screen", null, "read_screen")))
         assertEquals(emptySet<Int>(), ContextAssembler.staleIndices(listOf(null, "read_screen")))

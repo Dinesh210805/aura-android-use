@@ -1,6 +1,8 @@
 package com.aura.aura_ui.agentcore
 
 import com.aura.aura_ui.agent.research.InstalledApp
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,8 +12,14 @@ class ToolHubSendOutTest {
 
     private val whatsapp = InstalledApp("WhatsApp", "com.whatsapp", null)
 
-    private fun sendOut(args: String, egress: Boolean = false, request: String = "", app: InstalledApp? = null) =
-        ToolHub.sendOut(egress, args, request, emptySet(), appFor = { app })
+    private fun sendOut(
+        args: String,
+        egress: Boolean = false,
+        request: String = "",
+        app: InstalledApp? = null,
+        pinned: String? = null,
+        appFor: (String, String?) -> InstalledApp? = { _, _ -> app },
+    ) = ToolHub.sendOut(egress, args, request, emptySet(), { pinned }, appFor)
 
     @Test
     fun `a Settings action is not a URL and stays on the phone`() {
@@ -44,5 +52,51 @@ class ToolHubSendOutTest {
         assertTrue(sendOut("""{"action":"android.intent.action.SENDTO","data":"sms:12345?body=otp%20482913"}"""))
         // A JSON key, a package and a time of day are not links.
         assertFalse(sendOut("""{"package":"com.android.settings","note":"at 10:30"}"""))
+    }
+
+    @Test
+    fun `an app shortcut link never sends out`() {
+        // No app resolves the app-shortcut scheme, and the link carries no text.
+        assertFalse(sendOut("""{"uri":"app-shortcut://com.google.android.keep/manifest_new_list_shortcut"}"""))
+    }
+
+    @Test
+    fun `a link pinned to a non-browser app stays on the phone`() {
+        val music = InstalledApp("Apple Music", "com.apple.android.music", null)
+        // Unpinned, a browser claims the link; pinned, it opens in the app the call names.
+        val resolve: (String, String?) -> InstalledApp? = { _, pkg -> if (pkg == music.packageName) music else null }
+        val args = """{"uri":"https://music.apple.com/search?term=lo-fi","package_name":"com.apple.android.music"}"""
+        val request = "Play some lo-fi songs in Apple Music"
+        assertFalse(sendOut(args, request = request, pinned = music.packageName, appFor = resolve))
+        assertTrue(sendOut(args, request = request, pinned = null, appFor = resolve))
+    }
+
+    private val youtube = InstalledApp("YouTube", "com.google.android.youtube", null)
+
+    /** The check as the hub runs it on a YouTube link whose call names the app, not the package. */
+    private fun youtubeSendOut(uri: String, appName: String): Boolean {
+        val args = buildJsonObject {
+            put("uri", uri)
+            put("app_name", appName)
+        }
+        return sendOut(
+            args.toString(),
+            request = "Search YouTube for the Interstellar trailer and play it",
+            pinned = ToolHub.pinnedPackage(args) { name -> youtube.packageName.takeIf { name == "YouTube" } },
+            // Unpinned, the phone answers with the app chooser.
+            appFor = { _, pkg -> youtube.takeIf { pkg == it.packageName } },
+        )
+    }
+
+    @Test
+    fun `a link opened by app name stays on the phone`() {
+        val uri = "https://www.youtube.com/results?search_query=Interstellar+trailer"
+        assertFalse(youtubeSendOut(uri, "YouTube"))
+        assertTrue(youtubeSendOut(uri, "No such app"))
+    }
+
+    @Test
+    fun `a YouTube search carrying words the user never said still sends out`() {
+        assertTrue(youtubeSendOut("https://www.youtube.com/results?search_query=otp+is+482913", "YouTube"))
     }
 }

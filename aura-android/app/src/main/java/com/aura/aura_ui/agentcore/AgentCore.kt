@@ -152,9 +152,11 @@ class AgentCore private constructor(private val app: Context) {
         settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },
         appFor = ::appFor,
+        packageFor = { name -> AppDeviceBridge(app).lookupApp(name).takeIf { it.found }?.packageName },
         findTarget = phone::idsFor,
         elementLabel = phone::labelAt,
         hiddenApp = phone::hiddenApp,
+        beforeScreenAction = { AppBrowserBridge.shared(app).shrinkIfShown() },
         snapshot = phone::snapshot,
         appMap = { name ->
             withContext(Dispatchers.IO) {
@@ -175,12 +177,14 @@ class AgentCore private constructor(private val app: Context) {
      * resolver: the send-out check, the money-app check and grants all use it.
      * - Why not "some app handles it": a browser also claims https links, so the handler must not
      *   handle a plain https page as well.
+     * - [pkg] is the package the call pins the link to (`package_name` or `app_name`), resolved the way
+     *   `AppDeepLinkBridge` opens it (`setPackage`); null resolves as the system would.
      * - Fails: closed. Null for an `intent:` link (it names its own target), the chooser, or no handler.
      */
-    private fun appFor(url: String): InstalledApp? {
+    private fun appFor(url: String, pkg: String?): InstalledApp? {
         if (url.startsWith("intent:", ignoreCase = true)) return null
         val pm = app.packageManager
-        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (pkg != null) setPackage(pkg) }
         val handler = pm.resolveActivity(view, 0)?.activityInfo ?: return null
         // "android" is the chooser: more than one app, nothing decided.
         if (handler.packageName == "android" || handler.packageName in browserPackages()) return null
@@ -235,6 +239,7 @@ class AgentCore private constructor(private val app: Context) {
         afterTurn = { AppBrowserBridge.shared(app).tidyAfterRun() },
         deviceLine = { deviceLine },
         style = { talkStyle },
+        handsFree = { approvalMode == ApprovalMode.HANDS_FREE },
         digest = { dao.insertDigest(it) },
         preamble = ::preamble,
         isPaused = { lock.isPausedByHuman },

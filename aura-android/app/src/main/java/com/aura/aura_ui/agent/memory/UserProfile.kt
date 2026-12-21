@@ -98,11 +98,9 @@ object ProfileBlock {
             }
             if (languages.isNotEmpty()) {
                 append("Languages they know: ${languages.joinToString(", ")}. ")
-                append("Speak and write ONLY in these. Default to ${languages.first()}; ")
-                if (languages.size > 1) {
-                    append("if they use another language from that list, answer in that one. ")
-                }
-                append("Never switch to a language that is not on the list unless they explicitly ask.\n")
+                append("Reply in these; default to ${languages.first()}")
+                if (languages.size > 1) append(", or the one from the list they write in")
+                append(". Use another language only when they ask for it.\n")
             }
         }.trimEnd()
     }

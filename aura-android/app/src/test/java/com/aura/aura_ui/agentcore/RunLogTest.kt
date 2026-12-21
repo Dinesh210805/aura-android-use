@@ -119,6 +119,19 @@ class RunLogTest {
     }
 
     @Test
+    fun `a tool step keeps where its time went, and a step without timing has none`() {
+        val journal = RunJournal(dir, now = { clock })
+        journal.start("r", "open clock", "Gemini / flash")
+        journal.tool("r", "tap", "{}", "ok", true, 900, null, mapOf("gate" to 2L, "glide" to 300L, "settle" to 450L, "action" to 148L))
+        journal.tool("r", "read_screen", "{}", "ok", true, 120, null, emptyMap())
+
+        val tools = journal.read().filter { it.type == RunJournal.TYPE_TOOL }
+
+        assertEquals(mapOf("gate" to 2L, "glide" to 300L, "settle" to 450L, "action" to 148L), tools[0].timing)
+        assertNull(tools[1].timing)
+    }
+
+    @Test
     fun `a screen from an app kept out of logs has no text`() {
         val journal = RunJournal(dir, now = { clock })
         journal.start("r", "check my balance", "Gemini / flash")

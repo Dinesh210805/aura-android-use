@@ -65,6 +65,13 @@ class AuraAccessibilityService : AccessibilityService() {
         private const val SCREENSHOT_REQUEST_CODE = 1000
 
         /**
+         * Total ms the agent cursor's glide has held gestures back, since the process started.
+         * - Contract: only ever grows. `ToolHub` reads it before and after a tool call; the
+         *   difference is that call's `glide` in the run log.
+         */
+        val GLIDE_MS = java.util.concurrent.atomic.AtomicLong()
+
+        /**
          * Longest a tap waits for the target to repaint before concluding the gesture was
          * ignored. Only a tap that provokes NOTHING pays this in full — the wait exits at
          * the first event. Sized from the slow case, not the fast one: a Settings row that
@@ -786,7 +793,7 @@ class AuraAccessibilityService : AccessibilityService() {
         )
         // The arrow glides to the target first and the touch lands as it arrives, as a hand would.
         val lead = flashGestureTarget(target, endTarget, options)
-        if (lead > 0) kotlinx.coroutines.delay(lead)
+        if (lead > 0) { GLIDE_MS.addAndGet(lead); kotlinx.coroutines.delay(lead) }
         // AURA's run controls are a TOUCHABLE window. `dispatchGesture` injects real
         // MotionEvents, so they are delivered to the TOPMOST window at those coordinates —
         // meaning a target sitting under the bottom-centre Pause button would have had its
@@ -1019,7 +1026,7 @@ class AuraAccessibilityService : AccessibilityService() {
             strokes.all {
                 // The arrow glides to the stroke's start first; the finger goes down when it gets there.
                 val lead = agentCursor.trace(it.map { (x, y) -> x.toFloat() to y.toFloat() }, durationMs, holdMs)
-                if (lead > 0) kotlinx.coroutines.delay(lead)
+                if (lead > 0) { GLIDE_MS.addAndGet(lead); kotlinx.coroutines.delay(lead) }
                 gestureInjector.executeStroke(it, durationMs, holdMs)
             }
         }

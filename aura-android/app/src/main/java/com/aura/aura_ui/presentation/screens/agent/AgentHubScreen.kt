@@ -6,7 +6,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
@@ -49,13 +48,11 @@ private val ICON_INSET = 52.dp
 
 /** The approval modes as the user reads them. Change together: `ApprovalMode` in `SafetyGate.kt`. */
 private val APPROVAL_CHOICES = listOf(
-    Triple(ApprovalMode.ASK_OFTEN, "Ask often", "Checks before opening apps or links, and before anything is sent"),
-    Triple(ApprovalMode.CONFIRM_SENDS, "Confirm sends", "One check before something is sent, posted, ordered, booked or deleted"),
-    Triple(ApprovalMode.HANDS_FREE, "Hands-free", "Only checks before orders and deletes, or when a message or web page is involved"),
+    Triple(ApprovalMode.CONFIRM_SENDS, "Check before sending", "One check before a message or post goes out. Payments and deletes always ask"),
+    Triple(ApprovalMode.HANDS_FREE, "Hands-free", "Runs without checks. Payments and deletes still ask, and sends after a notification or web page"),
 )
 
 private val APPROVAL_ICONS = mapOf(
-    ApprovalMode.ASK_OFTEN to Icons.Outlined.PanTool,
     ApprovalMode.CONFIRM_SENDS to Icons.Outlined.TaskAlt,
     ApprovalMode.HANDS_FREE to Icons.Outlined.Bolt,
 )

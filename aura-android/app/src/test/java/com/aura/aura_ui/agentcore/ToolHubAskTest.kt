@@ -63,4 +63,29 @@ class ToolHubAskTest {
         assertTrue(out.text, !out.isError && "tapped" in out.text)
         assertEquals(1, calls.size)
     }
+
+    /** `propose_action` through the hub in hands-free mode, after the turn read [read]; returns (outcome, cards shown). */
+    private val cardTexts = mutableListOf<String>()
+
+    private fun propose(read: Origin): Pair<ToolOutcome, Int> = runBlocking {
+        var cards = 0
+        val broker = UserBroker { _, card, _ -> cards++; cardTexts += card; Result.success(UserBroker.DENY) }
+        val hub = ToolHub(sources = { listOf(phone) }, broker = broker, settings = { SafetySettings(ApprovalMode.HANDS_FREE) }).apply { refresh() }
+        val turn = TurnState("t", RunMode.FOREGROUND, sink = {}).apply { taint.mark(read) }
+        @Suppress("UNCHECKED_CAST")
+        val tool = hub.registry(turn).getTool(SafetyGate.PROPOSE_ACTION) as Tool<JSONObject, ToolOutcome>
+        val args = buildJsonObject { put("app", "WhatsApp"); put("to", "Joyboy"); put("message", "hi") }
+        tool.execute(args.toKoogJSONObject()) to cards
+    }
+
+    @Test
+    fun `hands-free approves a send after reading the screen, and asks after reading a notification`() {
+        val (screen, screenCards) = propose(Origin.SCREEN)
+        assertTrue(screen.text, !screen.isError && screen.text.startsWith("Approved"))
+        assertEquals(0, screenCards)
+        val (_, notificationCards) = propose(Origin.NOTIFICATION)
+        assertEquals(1, notificationCards)
+        // The card carries the exact text, not a line the model wrote about it.
+        assertTrue(cardTexts.single(), cardTexts.single().contains("“hi”") && "Joyboy" in cardTexts.single())
+    }
 }

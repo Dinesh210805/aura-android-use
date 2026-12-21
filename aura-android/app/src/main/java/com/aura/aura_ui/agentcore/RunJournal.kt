@@ -51,6 +51,11 @@ data class StepRecord(
     val image: String? = null,
     /** Seen: [RunJournal.BY_MODEL] when the model was given this screen, [RunJournal.BY_AURA] when only AURA recorded it. */
     val by: String = "",
+    /**
+     * A tool step's time in ms, by part: `gate`, `wait_user`, `glide`, `settle`, `action`. Only
+     * the parts that happened. Read by `benchmark/agenttest/agenttest.py` for its time table.
+     */
+    val timing: Map<String, Long>? = null,
 )
 
 /**
@@ -132,7 +137,10 @@ class RunJournal(
     /** The screen review's one-line description of screen [id] ([ScreenReview]), shown in the Screens tab. */
     fun screenNote(run: String, id: String, text: String) = write(StepRecord(run, now(), TYPE_SCREEN_NOTE, text = text, detail = id))
 
-    fun tool(run: String, tool: String, args: String, result: String, ok: Boolean, durationMs: Long, shot: StepShot?) {
+    fun tool(
+        run: String, tool: String, args: String, result: String, ok: Boolean, durationMs: Long, shot: StepShot?,
+        timing: Map<String, Long>? = null,
+    ) {
         val at = now() - durationMs
         write(
             StepRecord(
@@ -147,6 +155,7 @@ class RunJournal(
                 label = shot?.label,
                 box = shot?.box,
                 image = shot?.let { runCatching(it.jpeg).getOrNull() }?.let { save("shot", "jpg", it) },
+                timing = timing?.takeIf { it.isNotEmpty() },
             ),
         )
     }

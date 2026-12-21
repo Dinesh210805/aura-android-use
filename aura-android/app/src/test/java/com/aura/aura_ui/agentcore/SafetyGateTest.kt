@@ -104,9 +104,9 @@ class SafetyGateTest {
     @Test
     fun `connector writes and opens are asked about in plain words`() {
         val write = ToolCallRequest("gmail__send_email", ToolRisk.COMMIT, ToolOrigin.CONNECTOR, "{}")
-        assertEquals(Verdict.Ask("Allow Gmail: send email?"), inMode(ApprovalMode.ASK_OFTEN, write.copy(risk = ToolRisk.ACT)))
+        assertEquals(Verdict.Ask("Allow Gmail: send email?"), inMode(ApprovalMode.CONFIRM_SENDS, write.copy(risk = ToolRisk.ACT)))
         val open = ToolCallRequest("launch_app", ToolRisk.ACT, ToolOrigin.NATIVE, """{"app_name":"Spotify"}""")
-        assertEquals(Verdict.Ask("Open Spotify?"), inMode(ApprovalMode.ASK_OFTEN, open))
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.CONFIRM_SENDS, open))
     }
 
     @Test
@@ -130,7 +130,6 @@ class SafetyGateTest {
     fun `confirm sends asks once at the send and never for opening an app`() {
         assertTrue(inMode(ApprovalMode.CONFIRM_SENDS, call(ToolRisk.ACT, label = "Send")) is Verdict.Ask)
         assertEquals(Verdict.Allow, inMode(ApprovalMode.CONFIRM_SENDS, call(ToolRisk.ACT).copy(tool = "open_deeplink")))
-        assertTrue(inMode(ApprovalMode.ASK_OFTEN, call(ToolRisk.ACT).copy(tool = "open_deeplink")) is Verdict.Ask)
     }
 
     @Test
@@ -297,5 +296,67 @@ class SafetyGateTest {
         val s = SafetySettings(deniedContacts = setOf("98765 43210"))
         val sms = ToolCallRequest("system_intent", ToolRisk.ACT, ToolOrigin.PHONE, """{"action":"sendto","data":"smsto:+919876543210"}""")
         assertTrue(SafetyGate.evaluate(sms, RunMode.FOREGROUND, TurnTaint(), s) is Verdict.Deny)
+    }
+
+    private val screen get() = TurnTaint().apply { mark(Origin.SCREEN) }
+    private val notification get() = TurnTaint().apply { mark(Origin.NOTIFICATION) }
+    private val waSend get() = call(ToolRisk.ACT, label = "Send").copy(appLabel = "WhatsApp")
+
+    /** As the hub builds it: an assistant's Send is a send-out (`egress`), carrying what was typed. */
+    private fun chatGptSend(typed: String = "write a monsoon poem") =
+        call(ToolRisk.ACT, label = "Send").copy(appLabel = "ChatGPT", typed = typed, egress = true)
+
+    @Test
+    fun `hands-free sends to a person without a card`() {
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.HANDS_FREE, waSend, screen))
+    }
+
+    @Test
+    fun `check-before-sending asks once for a send to a person`() {
+        assertEquals(Verdict.Ask("Send in WhatsApp?"), inMode(ApprovalMode.CONFIRM_SENDS, waSend, screen))
+    }
+
+    @Test
+    fun `payments, bookings and deletes ask in both modes`() {
+        for (mode in ApprovalMode.entries) {
+            for (label in listOf("Pay", "Place order", "Book", "Delete")) {
+                assertTrue("$label in $mode", inMode(mode, call(ToolRisk.ACT, label = label), screen) is Verdict.Ask)
+            }
+        }
+    }
+
+    @Test
+    fun `an assistant send is ACT, not COMMIT, and asks once after private content in check mode`() {
+        assertEquals(ToolRisk.ACT, SafetyGate.effectiveRisk(chatGptSend()))
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.CONFIRM_SENDS, chatGptSend()))
+        val ask = inMode(ApprovalMode.CONFIRM_SENDS, chatGptSend(), screen)
+        assertTrue(ask is Verdict.Ask && ask.unlocksEgress)
+        // Once allowed, the rest of the task's sends to it run.
+        val allowed = screen.apply { allowEgress() }
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.CONFIRM_SENDS, chatGptSend(), allowed))
+    }
+
+    @Test
+    fun `send in an assistant app asks in hands-free only after a notification or web page`() {
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.HANDS_FREE, chatGptSend(), screen))
+        assertTrue(inMode(ApprovalMode.HANDS_FREE, chatGptSend(), notification) is Verdict.Ask)
+    }
+
+    @Test
+    fun `a secret typed into an assistant app is refused`() {
+        assertTrue(inMode(ApprovalMode.HANDS_FREE, chatGptSend("my otp is 482913")) is Verdict.Deny)
+    }
+
+    @Test
+    fun `hands-free still asks for a send after a notification was read`() {
+        assertTrue(inMode(ApprovalMode.HANDS_FREE, waSend, notification) is Verdict.Ask)
+    }
+
+    @Test
+    fun `hands-free web send-out asks only after stranger text, check mode after any private read`() {
+        val search = call(ToolRisk.READ, ToolOrigin.NATIVE, egress = true).copy(tool = "web_search")
+        assertEquals(Verdict.Allow, inMode(ApprovalMode.HANDS_FREE, search, screen))
+        assertTrue(inMode(ApprovalMode.HANDS_FREE, search, notification) is Verdict.Ask)
+        assertTrue(inMode(ApprovalMode.CONFIRM_SENDS, search, screen) is Verdict.Ask)
     }
 }

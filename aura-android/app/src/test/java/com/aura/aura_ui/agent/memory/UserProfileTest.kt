@@ -58,8 +58,8 @@ class UserProfileTest {
         val text = ProfileBlock.render(UserProfile("Dinesh", listOf("Tamil", "English")))
         assertTrue(text.contains("Dinesh"))
         assertTrue(text.contains("Tamil, English"))
-        assertTrue(text.contains("Default to Tamil"))
-        assertTrue(text.contains("not on the list"))
+        assertTrue(text.contains("default to Tamil"))
+        assertTrue(text.contains("Use another language only when they ask"))
     }
 
     @Test fun `render is empty when nothing is known`() {
