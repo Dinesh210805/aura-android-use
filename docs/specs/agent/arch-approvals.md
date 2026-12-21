@@ -1,6 +1,6 @@
 # Approvals, written fresh: three modes, one question
 
-> **Status:** planned. **Written:** 2026-12-21. **Branch:** main.
+> **Status:** in progress. **Written:** 2026-12-21. **Branch:** main.
 
 ## Goal
 AURA's approval cards have been patched many times and still make no sense to the user. On
@@ -109,7 +109,7 @@ facts, nothing from a screen, and answers yes or no. No answer counts as no, so 
 ## Steps
 Each step updates `agentcore/README.md` in the same commit.
 
-- [ ] **1. The checker**
+- [x] **1. The checker**
   - **What changes:** `agentcore/EffectCheck.kt` (new): `enum Effect` (new) and `EffectCheck` (new)
     with `effects(app, lines, pressed): Map<String, Effect>?` and `wasAsked(userMessages, facts): Boolean`.
     It takes the same `ask` lambda `AgentCore` gives `Learning` (`ModelRole.FAST`).
@@ -118,6 +118,8 @@ Each step updates `agentcore/README.md` in the same commit.
     whole reply no answer. So does leaving out the pressed line, or taking longer than 5 s.
   - **Done when:** `EffectCheckTest` passes: `an unknown effect is no answer`, `a line seen before is
     not asked again`, `a slow reply is no answer`, `a reply without the pressed line is no answer`, `wasAsked with no answer is no`.
+  - **Evidence (2026-12-21):** `EffectCheckTest` 10 tests, 0 failures, including the five above.
+    `:app:testDebugUnitTest` 1981 tests, 0 failures.
 
 - [ ] **2. The checker is measured on the phone, before anything depends on it**
   - **What changes:** `benchmark/agenttest/effects.json` (new), `agenttest.py effects` (new), and
