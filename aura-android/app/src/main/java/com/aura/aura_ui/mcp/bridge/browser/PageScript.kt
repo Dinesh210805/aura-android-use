@@ -6,7 +6,7 @@ package com.aura.aura_ui.mcp.bridge.browser
  * Design notes that matter:
  *
  *  - **Elements are stamped, not path-addressed.** Extraction tags each interactive
- *    node with `data-aura-el="N"` and hands back `[data-aura-el="N"]` as its selector.
+ *    node with `data-aura-el="<code>-N"` and hands back `[data-aura-el="<code>-N"]` as its selector.
  *    A generated CSS path (`div>div:nth-child(7)>a`) breaks the moment the page
  *    re-renders; a stamped attribute survives anything short of a DOM replacement,
  *    and when it *is* replaced the selector misses cleanly instead of matching the
@@ -108,13 +108,15 @@ internal object PageScript {
       var nodes = document.querySelectorAll(sel);
       var out = [];
       var n = 0;
+      // New on every read, so a page that loads later cannot pass its own element off as one of these.
+      var read = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
       for (var i = 0; i < nodes.length; i++) {
         var el = nodes[i];
         if (!visible(el)) continue;
         n++;
-        el.setAttribute('data-aura-el', String(n));
+        el.setAttribute('data-aura-el', read + '-' + n);
         out.push({
-          selector: '[data-aura-el="' + n + '"]',
+          selector: '[data-aura-el="' + read + '-' + n + '"]',
           role: role(el),
           label: label(el),
           value: value(el),
@@ -160,7 +162,15 @@ internal object PageScript {
             el.focus();
             setNativeValue(el, $v);
           } else if (action === 'select') {
-            setNativeValue(el, $v);
+            // Only what the list offers, by value or by its words: anything else would be free text,
+            // which is `type` and is checked as such before it gets here.
+            var wanted = $v, option = null;
+            var offered = el.tagName === 'SELECT' ? el.options : [];
+            for (var o = 0; o < offered.length && !option; o++) {
+              if (offered[o].value === wanted || offered[o].text.trim() === wanted.trim()) option = offered[o];
+            }
+            if (!option) return JSON.stringify({ ok: false, error: 'no such option in a list there; use type for a text field, or click for a custom list' });
+            setNativeValue(el, option.value);
           } else if (action === 'submit') {
             if (el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }
             else { el.click(); }

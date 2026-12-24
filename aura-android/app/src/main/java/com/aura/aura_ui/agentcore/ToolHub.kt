@@ -199,9 +199,15 @@ class TurnState(
             if (question == null) text else "$text [answer to the assistant's question: ${question.replace(Regex("[\\[\\]\\s]+"), " ").take(ToolHub.MAX_QUESTION)}]"
         }
 
-    /** True when the user's own words hold [text], in any case and spacing. AURA's questions do not count. */
+    /**
+     * True when the user's own words hold [text] as whole words, in any case and spacing.
+     * AURA's questions do not count, and neither does a piece of a word or number ("4" in "14").
+     */
     @Synchronized
-    fun userSaid(text: String): Boolean = plain(text).let { wanted -> wanted.isEmpty() || said.any { wanted in plain(it.text) } }
+    fun userSaid(text: String): Boolean {
+        val whole = Regex("(?<![\\p{L}\\p{M}\\p{N}])" + Regex.escape(plain(text)) + "(?![\\p{L}\\p{M}\\p{N}])")
+        return said.any { whole.containsMatchIn(plain(it.text)) }
+    }
 
     private fun plain(text: String) = text.trim().lowercase().replace(Regex("\\s+"), " ")
 

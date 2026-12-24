@@ -150,7 +150,8 @@ class AgentCore private constructor(private val app: Context) {
         effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
         controls = phone::controls,
         screenPlace = { AppDeviceBridge(app).foregroundPackage()?.takeIf { it != app.packageName && it !in browserPackages() } },
-        browserInFront = { AppDeviceBridge(app).foregroundPackage()?.let { it in browserPackages() } != false },
+        // AURA's own browser window shrinks before the typing, and any app can be under it.
+        browserInFront = { AppDeviceBridge(app).foregroundPackage()?.let { it == app.packageName || it in browserPackages() } != false },
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },

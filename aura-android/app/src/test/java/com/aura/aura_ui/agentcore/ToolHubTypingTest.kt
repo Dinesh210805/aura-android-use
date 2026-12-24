@@ -49,6 +49,9 @@ class ToolHubTypingTest {
         // AURA's own question is not the user's words.
         turn.heard("yes", "Shall I use 9 Hill Street?")
         assertFalse(hub(null).typeOnPage("9 Hill Street"))
+        // Nor is a piece of one of their numbers.
+        assertFalse(turn.userSaid("4"))
+        assertTrue(turn.userSaid("14"))
     }
 
     @Test

@@ -338,8 +338,10 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
   - **What changes:** `EffectCheck.kt`: `mayBePrivate(userMessages, site, text)` (new). `ToolHub.kt`:
     `askToType` (new), `turn.typingAllowed` (new, sites), a constructor parameter `browserInFront`
     (new), given by `AgentCore.kt` from `browserPackages()`. `Approvals.kt`: `ApprovalCard.forTyping`
-    (new). `effects.json`: a `typed` list (new) of 8 cases; `runEffects` and `score_effects` read it.
-    `CHANGELOG.md`.
+    (new). `effects.json`: a `typed` list (new) of 9 cases; `runEffects` and `score_effects` read it.
+    `CHANGELOG.md`. `PageScript.kt`: `select` takes only an option the list offers, so it cannot carry
+    free text past the check; each read marks the elements with a new random code, so a page that loads
+    while a card is open cannot pose as the one that was judged.
   - **Logic:** as described under `mayBePrivate`. The card comes after `Approvals.decide` lets the
     call through, so secrets are still refused first. "Allow all on this site" holds for that site
     until the task ends, the hand-off to the overlay included. "Send all in this task" does not cover
@@ -352,7 +354,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     page`, `the user's own words never ask`, `a phrase
     the checker calls harmless runs`, `no answer from the checker asks`, `allow all on this site covers
     that site only`, `bypass types without asking`, `typing in a browser app asks for each text, and in
-    another app never`. On the phone, `agenttest.py effects` gets 8 of 8 `typed` cases right.
+    another app never`. On the phone, `agenttest.py effects` gets 9 of 9 `typed` cases right.
   - **Code done (2026-12-24), waiting for the phone.** `ToolHubTypingTest` 7 of 7.
 
 ## Left out on purpose
