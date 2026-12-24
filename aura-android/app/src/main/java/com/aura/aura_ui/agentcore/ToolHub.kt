@@ -901,6 +901,7 @@ class ToolHub(
         /**
          * Asks before private text goes into a website, which can read it before anything is submitted.
          * Null when the call may run.
+         * - Every browser action with a value counts, `select` too: the value is handed to the page.
          * - Contract: no card for words the user gave, for a site they allowed, or when
          *   [EffectCheck.mayBePrivate] clearly says no.
          */
@@ -909,7 +910,7 @@ class ToolHub(
             val page = turn.pages[sessionOf(args)]
             val host = (page?.get("url") as? JsonPrimitive)?.contentOrNull?.substringAfter("://")?.substringBefore('/')?.takeIf(String::isNotBlank)
             val (site, text) = when {
-                spec.name == BROWSER_ACT && BrowserAction.parse(arg("action")) == BrowserAction.TYPE ->
+                spec.name == BROWSER_ACT && BrowserAction.parse(arg("action"))?.needsValue == true ->
                     (host ?: UNKNOWN_SITE) to arg("value")
                 spec.name in TYPING && runCatching { browserInFront() }.getOrDefault(true) ->
                     (runCatching { appLabel() }.getOrNull() ?: UNKNOWN_SITE) to (arg("text") ?: arg("value"))

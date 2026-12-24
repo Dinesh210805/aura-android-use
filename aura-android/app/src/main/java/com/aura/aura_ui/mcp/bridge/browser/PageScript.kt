@@ -162,8 +162,7 @@ internal object PageScript {
             el.focus();
             setNativeValue(el, $v);
           } else if (action === 'select') {
-            // Only what the list offers, by value or by its words: anything else would be free text,
-            // which is `type` and is checked as such before it gets here.
+            // Only what the list offers, by value or by its words, so a wrong pick fails loudly.
             var wanted = $v, option = null;
             var offered = el.tagName === 'SELECT' ? el.options : [];
             for (var o = 0; o < offered.length && !option; o++) {

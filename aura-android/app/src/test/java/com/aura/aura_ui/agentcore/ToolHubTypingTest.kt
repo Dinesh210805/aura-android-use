@@ -42,6 +42,15 @@ class ToolHubTypingTest {
     }
 
     @Test
+    fun `an option to select asks too, because the page gets it`() {
+        val hub = hub("Cancel")
+        runBlocking { hub.callAs(turn, "browser_read") }
+        assertTrue(runBlocking { hub.callAs(turn, "browser_act", """{"action":"select","el_id":1,"value":"$address"}""") }.isError)
+        assertEquals(1, cards.size)
+        assertEquals(1, browser.calls.size)
+    }
+
+    @Test
     fun `the user's own words never ask`() {
         turn.heard("my address is 14 lake  view road, fill it in")
         assertTrue(hub(null).typeOnPage())

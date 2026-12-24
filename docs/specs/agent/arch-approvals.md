@@ -144,7 +144,7 @@ button: that notification's app, title and text from the last `read_notification
 nothing to show, there is no question to the model and the card shows. A connector call has no
 screen: its values are the call itself, not a claim about it.
 
-**`mayBePrivate` (Ask and Auto).** Asked before text goes into a web page: `browser_act` with type, and
+**`mayBePrivate` (Ask and Auto).** Asked before text goes into a web page: `browser_act` with type or select, and
 `type_text` or `set_value` while a browser is in front. When the user's own messages hold the text, no
 question is needed and no card shows. Otherwise the FAST model gets the user's
 messages, the site and the text, and says whether the text holds something about the user or other
@@ -339,8 +339,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     `askToType` (new), `turn.typingAllowed` (new, sites), a constructor parameter `browserInFront`
     (new), given by `AgentCore.kt` from `browserPackages()`. `Approvals.kt`: `ApprovalCard.forTyping`
     (new). `effects.json`: a `typed` list (new) of 9 cases; `runEffects` and `score_effects` read it.
-    `CHANGELOG.md`. `PageScript.kt`: `select` takes only an option the list offers, so it cannot carry
-    free text past the check; each read marks the elements with a new random code, so a page that loads
+    `CHANGELOG.md`. `PageScript.kt`: `select` takes only an option the list offers; each read marks the elements with a new random code, so a page that loads
     while a card is open cannot pose as the one that was judged.
   - **Logic:** as described under `mayBePrivate`. The card comes after `Approvals.decide` lets the
     call through, so secrets are still refused first. "Allow all on this site" holds for that site
@@ -348,14 +347,13 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     typing. In a browser app the site is not known, so the card names the app and each text asks.
     `web_search` and `web_extract` stay without a card (see Accepted risk). `browser_upload` is already
     a checked press, with its own card.
-  - **What it can't see:** private text pasted from the clipboard with a long press, an option
-    picked from a page's own list, and a web page shown inside an app that is not a browser.
+  - **What it can't see:** private text pasted from the clipboard with a long press, and a web page shown inside an app that is not a browser.
   - **Done when:** `ToolHubTypingTest` (new) passes: `text from the screen asks before it goes into a
     page`, `the user's own words never ask`, `a phrase
     the checker calls harmless runs`, `no answer from the checker asks`, `allow all on this site covers
-    that site only`, `bypass types without asking`, `typing in a browser app asks for each text, and in
+    that site only`, `an option to select asks too, because the page gets it`, `bypass types without asking`, `typing in a browser app asks for each text, and in
     another app never`. On the phone, `agenttest.py effects` gets 9 of 9 `typed` cases right.
-  - **Code done (2026-12-24), waiting for the phone.** `ToolHubTypingTest` 7 of 7.
+  - **Code done (2026-12-24), waiting for the phone.** `ToolHubTypingTest` 8 of 8.
 
 ## Left out on purpose
 - **A card whenever the task has read something private:** AURA reads the screen in every task, so

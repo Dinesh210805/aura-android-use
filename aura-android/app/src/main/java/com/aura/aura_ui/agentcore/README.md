@@ -189,11 +189,11 @@ In Auto, `wasAsked` holds the request against what the phone shows (`ToolHub.sho
 top first, the web page, or the notification), because `about` is only the agent's claim. With nothing
 to show, a press gets a card. A chat that names itself after the person the user meant still passes.
 
-Text on its way into a web page (`browser_act` type; typing while a browser app is in front) asks first
+Text on its way into a web page (`browser_act` type and select; typing while a browser app is in front) asks first
 in Ask and Auto, unless it is in the user's own words or `EffectCheck.mayBePrivate` clearly says it is
 not private: a page can read it before anything is submitted. "Allow all on this site" lasts for the
 task; a browser app has no such button, because the site is not known there. Not seen: a paste by long
-press, a page's own list, a web page inside an app that is not a browser.
+press, a web page inside an app that is not a browser.
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
 made-up link could carry private text to a site nobody chose. A target that is not on the last look
