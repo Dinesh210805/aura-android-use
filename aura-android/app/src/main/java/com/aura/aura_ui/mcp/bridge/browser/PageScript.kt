@@ -134,12 +134,17 @@ internal object PageScript {
     })()
     """.trimIndent()
 
-    /** Build the action script for [selector]. [action] is a lowercase verb. */
+    /**
+     * Build the action script for [selector]. [action] is a lowercase verb.
+     * - Contract: [value] is in the script only for `type` and `select`, the actions the app checks
+     *   before private text reaches a page. A page can read the script that runs in it.
+     */
     fun act(selector: String, action: String, value: String?): String {
         val sel = jsString(selector)
-        val v = value?.let { jsString(it) } ?: "null"
+        val v = value?.takeIf { action == "type" || action == "select" }?.let { jsString(it) } ?: "null"
         return """
         (function() {
+          'use strict'; // keeps the page's own handlers from reaching this function through `caller`
           var el = document.querySelector($sel);
           if (!el) return JSON.stringify({ ok: false, error: 'element no longer on the page' });
           try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
