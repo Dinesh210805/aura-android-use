@@ -110,7 +110,5 @@ class AmbientAndPolicyTest {
         assertEquals(setOf("get_issue"), ConnectorPins.approved(unchanged, approved))
         assertEquals(emptySet<String>(), ConnectorPins.approved(changed, approved))
         assertEquals(setOf("get_issue"), ConnectorPins.needsReview(changed, approved))
-        assertTrue(ConnectorPins.looksReadOnly("list_repos"))
-        assertTrue(!ConnectorPins.looksReadOnly("create_issue"))
     }
 }

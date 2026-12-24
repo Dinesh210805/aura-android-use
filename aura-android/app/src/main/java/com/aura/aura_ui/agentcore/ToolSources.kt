@@ -421,7 +421,6 @@ class ConnectorToolSource(
                 // Catalog lookups return tool schemas and sign-in links, like the tool descriptions
                 // already in the prompt; app data (an email, an event) is stranger text.
                 resultOrigin = if (ConnectorRisk.isCatalog(tool.name)) null else Origin.CONNECTOR,
-                riskFor = ConnectorRisk.forCall(tool.name),
             )
         }
     }
@@ -494,8 +493,6 @@ class ConnectorToolSource(
  * - Contract: pure.
  */
 object ConnectorPins {
-    private val READ_PREFIXES = listOf("get_", "list_", "search_", "read_", "find_", "fetch_", "describe_")
-
     fun fingerprint(name: String, description: String, schema: String): String =
         MessageDigest.getInstance("SHA-256").digest("$name\n$description\n$schema".toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -507,13 +504,6 @@ object ConnectorPins {
     /** Names that are new or changed since approval, for the Settings screen to show. */
     fun needsReview(current: Map<String, String>, approved: Map<String, String>): Set<String> =
         current.keys - approved(current, approved)
-
-    /**
-     * The fallback for a tool with no MCP annotations ([ConnectorRisk.of]).
-     * - ponytail: a name heuristic. A server that lies about a tool's name gets a write past the
-     *   confirmation card, though not past the secret check.
-     */
-    fun looksReadOnly(tool: String): Boolean = READ_PREFIXES.any { tool.startsWith(it) }
 }
 
 /**

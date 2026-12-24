@@ -273,12 +273,15 @@ and if it is missed twice the switch (step 5) is reverted, which is why it is on
 - [ ] **7. Connectors lose their word lists**
   - **What changes:** `ConnectorRisk.kt` (`READ_VERBS`, `WRITE_VERBS` and `readsOnly` deleted),
     `ConnectorPins.looksReadOnly` in `ToolSources.kt` (deleted), `ConnectorRiskTest`,
-    `AmbientAndPolicyTest`.
+    `AmbientAndPolicyTest`; `ToolSpec.riskFor` (deleted) and `Approvals.kt` for background runs.
   - **Logic:** `readOnlyHint` still gives READ. Every other tool is `COMMIT`, so the checker decides
-    by name at call time, and a Composio call takes the strictest of its actions. Composio's own
+    by name at call time, and a Composio call takes the strictest of its actions. A background run may
+    still read a connected account: there the checker must confirm that a call does nothing, else it
+    is refused. Composio's own
     meta-tool names stay: they are that service's protocol, not a guess about apps.
   - **Done when:** `ConnectorRiskTest` passes with `a tool that declares nothing is left to the
     checker`, and on the phone "what's my next calendar event" runs in Ask with no card.
+  - **Code done (2026-12-24), waiting for the phone.** `ConnectorRiskTest` 2 of 2.
 
 - [ ] **8. Close the specs this replaces**
   - **What changes:** `feature-simple-approvals.md` becomes `dropped`. In `fix-safety-approvals.md`,

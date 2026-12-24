@@ -89,8 +89,9 @@ object Approvals {
     /** First matching rule wins; the order is the policy. [sendAll]: the user pressed "Send all in this task". */
     fun decide(judged: Judged?, call: ToolCallRequest, run: RunMode, settings: SafetySettings, sendAll: Boolean = false): Verdict {
         refusal(call, run, settings)?.let { return Verdict.Deny(it) }
+        val commits = judged != null && (judged.effect != Effect.NONE || !judged.confirmed)
+        if (run == RunMode.BACKGROUND && call.risk != ToolRisk.READ && (judged == null || commits)) return Verdict.Deny(notWatched(call.tool))
         if (judged == null) return Verdict.Allow
-        val commits = judged.effect != Effect.NONE || !judged.confirmed
         // The app in front shows who the message goes to, whatever the arguments say.
         if (commits) deniedContact(call.screenTitle, settings)?.let { return Verdict.Deny(noMessage(it)) }
         return when {
@@ -107,10 +108,8 @@ object Approvals {
     /** Why [call] is refused whatever it does and whatever the mode, or null. Needs no model call. */
     fun refusal(call: ToolCallRequest, run: RunMode, settings: SafetySettings): String? {
         if (call.risk == ToolRisk.FORBIDDEN) return "policy_blocked: ${call.tool} is never allowed. Do not look for another way."
-        if (run == RunMode.BACKGROUND && call.risk != ToolRisk.READ) {
-            return "policy_blocked: ${call.tool} changes something and nobody is watching. " +
-                "Tell the user what you would do and let them start it."
-        }
+        // Whether a connector call only reads is the checker's answer, so [decide] settles that one.
+        if (run == RunMode.BACKGROUND && call.risk != ToolRisk.READ && call.origin != ToolOrigin.CONNECTOR) return notWatched(call.tool)
         blocked(call, settings)?.let { return it }
         if (leavesPhone(call) && (SecretPatterns.containsSecret(call.argsText) || SecretPatterns.containsSecret(decoded(call.argsText)))) {
             return "policy_blocked: the arguments contain a password, key, card number or code."
@@ -120,6 +119,9 @@ object Approvals {
         }
         return null
     }
+
+    private fun notWatched(tool: String) =
+        "policy_blocked: $tool changes something and nobody is watching. Tell the user what you would do and let them start it."
 
     /** A link hides its text as `%20`; the secret check reads it the way the site will. */
     private fun decoded(text: String): String = runCatching { java.net.URLDecoder.decode(text, "UTF-8") }.getOrDefault(text)

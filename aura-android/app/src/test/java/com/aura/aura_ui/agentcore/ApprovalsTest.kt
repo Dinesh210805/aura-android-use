@@ -95,6 +95,18 @@ class ApprovalsTest {
     }
 
     @Test
+    fun `a connector call in the background runs only when the checker says it reads`() {
+        val fetch = call("composio__COMPOSIO_MULTI_EXECUTE_TOOL", ToolRisk.COMMIT, ToolOrigin.CONNECTOR, "{}")
+        for (mode in ApprovalMode.entries) {
+            fun run(judged: Judged?) = decide(judged, mode, fetch, run = RunMode.BACKGROUND)
+            assertEquals(Verdict.Allow, run(press(Effect.NONE)))
+            assertTrue(run(press(Effect.NONE, confirmed = false)) is Verdict.Deny)
+            assertTrue(run(press(Effect.MESSAGE)) is Verdict.Deny)
+            assertTrue(run(null) is Verdict.Deny)
+        }
+    }
+
+    @Test
     fun `the send card names the app, the person and the exact text`() {
         val card = ApprovalCard.forPress(press(Effect.MESSAGE), "WhatsApp", "To Joyboy", "I'm late")
         assertEquals("Send in WhatsApp?\n\nTo Joyboy\n\n\u201CI'm late\u201D", card.text)

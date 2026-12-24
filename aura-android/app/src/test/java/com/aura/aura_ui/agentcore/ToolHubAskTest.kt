@@ -72,6 +72,24 @@ class ToolHubAskTest {
     }
 
     @Test
+    fun `a background run reads a connected account and changes nothing in it`() {
+        val mail = FakeTools("composio", listOf(toolSpec("composio__COMPOSIO_MULTI_EXECUTE_TOOL", ToolRisk.COMMIT, ToolOrigin.CONNECTOR)))
+        fun run(pressed: String, mode: ApprovalMode): Pair<Boolean, TurnState> {
+            val on = TurnState("t", RunMode.BACKGROUND, sink = {})
+            val args = """{"tools":[{"tool_slug":"GMAIL_FETCH_EMAILS","arguments":{}}]}"""
+            return runBlocking { hub(null, pressed, mode, extra = mail).callAs(on, "composio__COMPOSIO_MULTI_EXECUTE_TOOL", args) }.isError to on
+        }
+        for (mode in ApprovalMode.entries) {
+            val (refused, turn) = run("none", mode)
+            assertFalse(refused)
+            assertFalse(turn.changed)
+            assertTrue(run("message", mode).first)
+        }
+        assertEquals(ApprovalMode.entries.size, mail.calls.size)
+        assertEquals(0, cards.size)
+    }
+
+    @Test
     fun `Cancel is a decline`() {
         assertEquals(Approvals.DECLINED, hub("Cancel").press().text)
         assertEquals(0, phone.calls.size)

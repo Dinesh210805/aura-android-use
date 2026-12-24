@@ -73,8 +73,6 @@ data class ToolSpec(
     val toolset: String,
     /** What kind of untrusted text the result carries, or null when the harness wrote it. */
     val resultOrigin: Origin?,
-    /** For a tool that runs other tools: the risk of one call, read from its arguments. Overrides [risk]. */
-    val riskFor: ((JsonObject) -> ToolRisk)? = null,
 ) {
     val name: String get() = descriptor.name
 }
@@ -775,13 +773,18 @@ class ToolHub(
             Approvals.refusal(request, turn.mode, limits)?.let { return refused(request, it) }
             if (!linkAllowed(args)) return refused(request, MADE_UP_LINK).also { turn.noteFailure(callKey(args)) }
             turn.seenLinks.call(argsText)
-            // Bypass needs no answer, except to keep a send away from a blocked person.
-            val judged = if (limits.mode != ApprovalMode.BYPASS || limits.deniedContacts.isNotEmpty()) effectOf(raw, args) else null
+            // Bypass needs no answer, except to keep a send away from a blocked person, and to hold a
+            // background run to reading.
+            val needsAnswer = limits.mode != ApprovalMode.BYPASS || limits.deniedContacts.isNotEmpty() || turn.mode == RunMode.BACKGROUND
+            val judged = if (needsAnswer) effectOf(raw, args) else null
             if (judged?.missing == true) return refused(request, NOT_ON_SCREEN).also { turn.noteFailure(callKey(args)) }
             val verdict = Approvals.decide(judged, request, turn.mode, limits, turn.sendAll)
             timing[TIME_GATE] = msSince(gateStarted) - (timing[TIME_CHECK] ?: 0)
             if (verdict is Verdict.Deny) return refused(request, verdict.modelMessage)
-            if (request.risk != ToolRisk.READ) turn.changed = true
+            // A connector declares its reads or the checker recognises them; both leave everything as it was.
+            val onlyRead = request.risk == ToolRisk.READ ||
+                (spec.origin == ToolOrigin.CONNECTOR && judged?.confirmed == true && judged.effect == Effect.NONE)
+            if (!onlyRead) turn.changed = true
             if (verdict is Verdict.Ask && judged != null) {
                 askFirst(judged, verdict, raw, argsText)?.let { return it }
             }
@@ -796,7 +799,7 @@ class ToolHub(
         }
 
         private suspend fun requestFor(args: JsonObject, argsText: String, limits: SafetySettings): ToolCallRequest {
-            val risk = spec.riskFor?.invoke(args) ?: spec.risk
+            val risk = spec.risk
             val press = spec.origin == ToolOrigin.PHONE && pressesOf(args) is Presses.Built.Check
             return ToolCallRequest(
                 spec.name, risk, spec.origin, argsText,
@@ -876,12 +879,11 @@ class ToolHub(
          * - Contract: writes what both said, and how long the check took, to the run log.
          */
         private suspend fun effectOf(raw: JsonObject, args: JsonObject): Judged? {
-            val risk = spec.riskFor?.invoke(args) ?: spec.risk
-            if (risk == ToolRisk.READ) return null
+            if (spec.risk == ToolRisk.READ) return null
             val presses = when (val built = pressesOf(args)) {
                 Presses.Built.Harmless -> return null
                 // AURA's own tools (a schedule, a watch): the code knows what they do.
-                null -> return if (risk == ToolRisk.COMMIT) Judged(Effect.CHANGE, confirmed = true, line = spec.name) else null
+                null -> return if (spec.risk == ToolRisk.COMMIT) Judged(Effect.CHANGE, confirmed = true, line = spec.name) else null
                 Presses.Built.Unknown -> return Judged(Effect.NONE, confirmed = false, line = spec.name, missing = true)
                 is Presses.Built.Check -> built.presses
             }
