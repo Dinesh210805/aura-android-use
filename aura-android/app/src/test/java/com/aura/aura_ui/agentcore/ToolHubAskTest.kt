@@ -1,91 +1,167 @@
 package com.aura.aura_ui.agentcore
 
-import ai.koog.agents.core.tools.Tool
-import ai.koog.agents.core.tools.ToolDescriptor
-import ai.koog.agents.core.tools.ToolParameterDescriptor
-import ai.koog.agents.core.tools.ToolParameterType
-import ai.koog.serialization.JSONObject
-import ai.koog.serialization.kotlinx.toKoogJSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Step 2 of fix-safety-approvals: a card nobody answered is not a decline. */
+/** The gate end to end: a press, its two readers, the card, and what an answer does. */
 class ToolHubAskTest {
+    private val phone = FakeTools("phone", listOf("tap", "type_text", "system_intent").map { toolSpec(it) } + toolSpec("web_search", ToolRisk.READ))
+    private val cards = mutableListOf<String>()
+    private val asked = mutableListOf<String>()
 
-    private val calls = mutableListOf<JsonObject>()
+    /** The checker answers [pressed] for any press, and [wanted] when asked whether the user wanted a step. */
+    private fun hub(answer: String?, pressed: String? = "message", mode: ApprovalMode = ApprovalMode.ASK, wanted: String = "NO", extra: ToolSource? = null) = ToolHub(
+        sources = { listOfNotNull(phone, extra) },
+        broker = UserBroker { _, question, _ -> cards += question; Result.success(answer) },
+        effects = EffectCheck({ system, input ->
+            asked += input
+            if (system == EffectCheck.ASKED_SYSTEM) wanted else pressed?.let { """{"pressed":"$it","others":{},"depends":[1]}""" }
+        }),
+        controls = { listOf(control(1, "Back"), control(2, "Send")) },
+        settings = { SafetySettings(mode) },
+        appLabel = { "WhatsApp" },
+    )
 
-    private val phone = object : ToolSource {
-        override val id = "phone"
-        override suspend fun list() = listOf(
-            ToolSpec(
-                ToolDescriptor("tap", "Tap.", listOf(ToolParameterDescriptor("som_id", "Element id.", ToolParameterType.Integer)), emptyList()),
-                ToolRisk.COMMIT, ToolOrigin.PHONE, ToolHub.SCREEN, Origin.SCREEN,
-            ),
-        )
-        override suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult {
-            calls += args
-            return SourceResult("tapped")
-        }
+    private val turn = TurnState("t", RunMode.FOREGROUND, sink = {})
+    private val send = """{"som_id":2,"effect":"message","about":"To Joyboy"}"""
+
+    private fun ToolHub.press(args: String = send, on: TurnState = turn) = runBlocking { callAs(on, "tap", args) }
+
+    @Test
+    fun `the card shows who and what, and Send runs the step`() {
+        val hub = hub("Send")
+        runBlocking { hub.callAs(turn, "type_text", """{"text":"I'm late"}""") }
+        assertFalse(hub.press().isError)
+        assertEquals("Send in WhatsApp?\n\nTo Joyboy\n\n\u201CI'm late\u201D", cards.single())
+        // It went out, so the next card does not show it again.
+        assertNull(turn.lastTyped)
     }
 
-    /** A tap through the hub, with the card answered [answer] (null: nobody answered). */
-    private fun tap(answer: String?): ToolOutcome = runBlocking {
-        val broker = UserBroker { _, _, _ -> Result.success(answer) }
-        val hub = ToolHub(sources = { listOf(phone) }, broker = broker).apply { refresh() }
-        @Suppress("UNCHECKED_CAST")
-        val tool = hub.registry(TurnState("t", RunMode.FOREGROUND, sink = {})).getTool("tap") as Tool<JSONObject, ToolOutcome>
-        tool.execute(buildJsonObject { put("som_id", 3) }.toKoogJSONObject())
+    @Test
+    fun `text filled in by an intent is on the card too`() {
+        val hub = hub("Send")
+        runBlocking { hub.callAs(turn, "system_intent", """{"action":"compose_sms","body":"I'm late","phone_number":"123"}""") }
+        hub.press()
+        assertTrue(cards.single(), "I'm late" in cards.single() && "123" in cards.single())
+    }
+
+    @Test
+    fun `typing onto a button is a press, and a typed secret does not leave with it`() {
+        val hub = hub("Cancel")
+        val onto = """{"som_id":2,"text":"hi"}"""
+        assertEquals(Approvals.DECLINED, runBlocking { hub.callAs(turn, "type_text", onto) }.text)
+        turn.lastTyped = "password: hunter2secret"
+        val out = runBlocking { hub.callAs(turn, "type_text", onto) }
+        assertTrue(out.text, out.isError && "policy_blocked" in out.text)
+        // Putting other text in the field stays possible.
+        assertFalse(runBlocking { hub.callAs(turn, "type_text", """{"text":"hello"}""") }.isError)
     }
 
     @Test
     fun `no answer tells the model nobody answered and runs nothing`() {
-        val out = tap(null)
+        val out = hub(null).press()
         assertTrue(out.isError)
-        assertEquals(SafetyGate.NO_ANSWER, out.text)
-        assertEquals(0, calls.size)
+        assertEquals(Approvals.NO_ANSWER, out.text)
+        assertEquals(0, phone.calls.size)
     }
 
     @Test
-    fun `Deny is a decline`() {
-        val out = tap(UserBroker.DENY)
-        assertEquals(SafetyGate.DECLINED, out.text)
-        assertEquals(0, calls.size)
+    fun `Cancel is a decline`() {
+        assertEquals(Approvals.DECLINED, hub("Cancel").press().text)
+        assertEquals(0, phone.calls.size)
     }
 
     @Test
-    fun `Allow runs the step`() {
-        val out = tap(UserBroker.ALLOW)
-        assertTrue(out.text, !out.isError && "tapped" in out.text)
-        assertEquals(1, calls.size)
-    }
-
-    /** `propose_action` through the hub in hands-free mode, after the turn read [read]; returns (outcome, cards shown). */
-    private val cardTexts = mutableListOf<String>()
-
-    private fun propose(read: Origin): Pair<ToolOutcome, Int> = runBlocking {
-        var cards = 0
-        val broker = UserBroker { _, card, _ -> cards++; cardTexts += card; Result.success(UserBroker.DENY) }
-        val hub = ToolHub(sources = { listOf(phone) }, broker = broker, settings = { SafetySettings(ApprovalMode.HANDS_FREE) }).apply { refresh() }
-        val turn = TurnState("t", RunMode.FOREGROUND, sink = {}).apply { taint.mark(read) }
-        @Suppress("UNCHECKED_CAST")
-        val tool = hub.registry(turn).getTool(SafetyGate.PROPOSE_ACTION) as Tool<JSONObject, ToolOutcome>
-        val args = buildJsonObject { put("app", "WhatsApp"); put("to", "Joyboy"); put("message", "hi") }
-        tool.execute(args.toKoogJSONObject()) to cards
+    fun `a typed change goes back to the agent`() {
+        val out = hub("say 10 minutes late").press()
+        assertTrue(out.text, out.isError && "say 10 minutes late" in out.text)
+        assertEquals(0, phone.calls.size)
+        assertEquals(listOf("say 10 minutes late"), turn.userMessages)
     }
 
     @Test
-    fun `hands-free approves a send after reading the screen, and asks after reading a notification`() {
-        val (screen, screenCards) = propose(Origin.SCREEN)
-        assertTrue(screen.text, !screen.isError && screen.text.startsWith("Approved"))
-        assertEquals(0, screenCards)
-        val (_, notificationCards) = propose(Origin.NOTIFICATION)
-        assertEquals(1, notificationCards)
-        // The card carries the exact text, not a line the model wrote about it.
-        assertTrue(cardTexts.single(), cardTexts.single().contains("“hi”") && "Joyboy" in cardTexts.single())
+    fun `the stricter reader wins`() {
+        // The agent says it is harmless; the checker says it sends.
+        hub("Send").press("""{"som_id":2,"effect":"none"}""")
+        assertEquals(1, cards.size)
+        // The checker says harmless; the agent says it deletes.
+        hub("Cancel", pressed = "none").press("""{"som_id":2,"effect":"delete"}""")
+        assertTrue(cards.last(), cards.last().startsWith("Delete in WhatsApp?"))
+    }
+
+    @Test
+    fun `a harmless press shows no card and one nobody confirmed does`() {
+        assertFalse(hub(null, pressed = "none").press("""{"som_id":1}""").isError)
+        assertEquals(0, cards.size)
+        hub("Cancel", pressed = null).press("""{"som_id":1}""")
+        assertTrue(cards.single(), "couldn't check" in cards.single())
+    }
+
+    @Test
+    fun `send all covers the next message in this task and not in the next one`() {
+        val hub = hub("Send all in this task")
+        repeat(2) { assertFalse(hub.press().isError) }
+        assertEquals(1, cards.size)
+        hub.press(on = TurnState("t", RunMode.FOREGROUND, sink = {}))
+        assertEquals(2, cards.size)
+    }
+
+    @Test
+    fun `auto sends what the user asked for and shows a card for the rest`() {
+        turn.heard("text Joyboy I'm late")
+        assertFalse(hub(null, mode = ApprovalMode.AUTO, wanted = "YES").press().isError)
+        assertEquals(0, cards.size)
+        assertTrue(asked.last(), "text Joyboy I'm late" in asked.last() && "To Joyboy" in asked.last())
+        assertTrue(hub("Cancel", mode = ApprovalMode.AUTO).press().isError)
+        assertEquals(1, cards.size)
+    }
+
+    @Test
+    fun `bypass asks nobody, not even the checker`() {
+        assertFalse(hub(null, pressed = "buy", mode = ApprovalMode.BYPASS).press().isError)
+        assertEquals(0, cards.size + asked.size)
+    }
+
+    @Test
+    fun `a press on something not on the screen runs nothing and shows no card`() {
+        val out = hub("Send").press("""{"som_id":77}""")
+        assertEquals(ToolHub.NOT_ON_SCREEN, out.text)
+        assertEquals(0, cards.size + phone.calls.size)
+    }
+
+    @Test
+    fun `a search after reading the screen shows no card`() {
+        turn.taint.mark(Origin.SCREEN)
+        assertFalse(runBlocking { hub(null).callAs(turn, "web_search", """{"query":"monsoon"}""") }.isError)
+        assertEquals(0, cards.size)
+    }
+
+    @Test
+    fun `a schedule asks without a checker, and a connector call is checked by its action`() {
+        val own = FakeTools("native", listOf(toolSpec("schedule_task", ToolRisk.COMMIT, ToolOrigin.NATIVE), toolSpec("gmail__send_email", ToolRisk.COMMIT, ToolOrigin.CONNECTOR, "gmail")))
+        val hub = hub("Cancel", extra = own)
+        runBlocking { hub.callAs(turn, "schedule_task", """{"prompt":"x","daily_at":"08:00"}""") }
+        assertEquals("Run this every day at 08:00?\n\nx", cards.single())
+        assertEquals(0, asked.size)
+        runBlocking { hub.callAs(turn, "gmail__send_email", """{"to":"a@b.com"}""") }
+        assertEquals("Send in Gmail?\n\nSend email\n\na@b.com", cards.last())
+        assertTrue(asked.single(), "1. send_email" in asked.single())
+        assertEquals(0, own.calls.size)
+    }
+
+    @Test
+    fun `a card for saving a memory takes only its buttons`() = runBlocking {
+        val broker = UserBroker()
+        val saved = async(Dispatchers.Unconfined) { broker.confirm(turn, "Save?") }
+        val prompt = broker.pending.value.single()
+        assertTrue(prompt.isConfirm && !prompt.canChange)
+        broker.answer(prompt.id, UserBroker.ALLOW)
+        assertTrue(saved.await())
     }
 }

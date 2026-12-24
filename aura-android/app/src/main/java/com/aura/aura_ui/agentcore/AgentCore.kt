@@ -150,11 +150,9 @@ class AgentCore private constructor(private val app: Context) {
         effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
         controls = phone::controls,
         screenPlace = { AppDeviceBridge(app).foregroundPackage()?.takeIf { it != app.packageName && it !in browserPackages() } },
-        targetLabel = phone::targetLabel,
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },
-        appFor = ::appFor,
         opensWeb = ::opensWeb,
         packageFor = { name -> AppDeviceBridge(app).lookupApp(name).takeIf { it.found }?.packageName },
         findTarget = phone::idsFor,
@@ -178,7 +176,7 @@ class AgentCore private constructor(private val app: Context) {
 
     /**
      * The installed app [url] opens, when that app is not a browser; null otherwise. The one link
-     * resolver: the send-out check, the money-app check and grants all use it.
+     * resolver, used by [opensWeb].
      * - Why not "some app handles it": a browser also claims https links, so the handler must not
      *   handle a plain https page as well.
      * - [pkg] is the package the call pins the link to (`package_name` or `app_name`), resolved the way
@@ -215,12 +213,12 @@ class AgentCore private constructor(private val app: Context) {
         app.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")), 0)
             .map { it.activityInfo.packageName }.toSet()
 
-    /** Apps AURA must never open or act in, as the user typed them. Enforced by [SafetyGate.blocked]. */
+    /** Apps AURA must never open or act in, as the user typed them. Enforced by [Approvals.blocked]. */
     var deniedApps: Set<String>
         get() = prefs.getStringSet(KEY_DENIED_APPS, null).orEmpty()
         set(value) = prefs.edit().putStringSet(KEY_DENIED_APPS, value.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
 
-    /** People AURA must never message, by name or number. Enforced by [SafetyGate.blocked]. */
+    /** People AURA must never message, by name or number. Enforced by [Approvals]. */
     var deniedContacts: Set<String>
         get() = prefs.getStringSet(KEY_DENIED_CONTACTS, null).orEmpty()
         set(value) = prefs.edit().putStringSet(KEY_DENIED_CONTACTS, value.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
@@ -228,7 +226,7 @@ class AgentCore private constructor(private val app: Context) {
     /** How often AURA stops to check with the user; see [ApprovalMode]. */
     var approvalMode: ApprovalMode
         get() = prefs.getString(KEY_APPROVAL_MODE, null)?.let { runCatching { ApprovalMode.valueOf(it) }.getOrNull() }
-            ?: ApprovalMode.CONFIRM_SENDS
+            ?: ApprovalMode.ASK
         set(value) = prefs.edit().putString(KEY_APPROVAL_MODE, value.name).apply()
 
     /** How AURA talks; see [TalkStyle]. */
@@ -257,7 +255,6 @@ class AgentCore private constructor(private val app: Context) {
         afterTurn = { AppBrowserBridge.shared(app).tidyAfterRun() },
         deviceLine = { deviceLine },
         style = { talkStyle },
-        handsFree = { approvalMode == ApprovalMode.HANDS_FREE },
         digest = { dao.insertDigest(it) },
         preamble = ::preamble,
         isPaused = { lock.isPausedByHuman },

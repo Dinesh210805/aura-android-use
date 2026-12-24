@@ -18,4 +18,6 @@ data class ScreenControl(
     val focused: Boolean,
     val editable: Boolean,
     val bounds: BBox,
+    /** Where a tap on it lands, in screen pixels: a control inside it can be what the finger hits. */
+    val at: Pair<Int, Int> = bounds.centerX to bounds.centerY,
 )

@@ -24,7 +24,7 @@ class DoStepsTest {
             calls += "$name${id?.let { "#$it" }.orEmpty()}"
             if (name == "read_screen") return ToolOutcome(screens[at].values.joinToString(" | "))
             val label = id?.toInt()?.let { screens[at][it] }
-            if (label in refuse) return ToolOutcome(SafetyGate.DECLINED, isError = true)
+            if (label in refuse) return ToolOutcome(Approvals.DECLINED, isError = true)
             at = (at + 1).coerceAtMost(screens.size - 1)
             return ToolOutcome("ok\n" + screens[at].values.joinToString(" | "))
         }

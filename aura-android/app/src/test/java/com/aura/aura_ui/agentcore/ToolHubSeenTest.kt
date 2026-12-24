@@ -44,7 +44,10 @@ class ToolHubSeenTest {
     private val turn = TurnState("t", RunMode.FOREGROUND, sink = {})
 
     private suspend fun call(name: String, args: JsonObject): ToolOutcome {
-        val hub = ToolHub(sources = { listOf(phone) }, broker = UserBroker()).apply { refresh() }
+        val hub = ToolHub(
+            sources = { listOf(phone) }, broker = UserBroker(), controls = { listOf(control(3, "Name")) },
+            effects = EffectCheck({ _, _ -> """{"pressed":"none","others":{},"depends":[]}""" }),
+        ).apply { refresh() }
         @Suppress("UNCHECKED_CAST")
         val tool = hub.registry(turn).getTool(name) as Tool<JSONObject, ToolOutcome>
         return tool.execute(args.toKoogJSONObject())

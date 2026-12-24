@@ -1,5 +1,6 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.mcp.bridge.BBox
 import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.cache.ScreenControl
 import kotlinx.serialization.json.JsonArray
@@ -7,6 +8,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import java.security.MessageDigest
 import kotlin.math.roundToInt
 
 /**
@@ -31,6 +34,12 @@ object Presses {
     val TOOLS = setOf("tap", "press_enter", "swipe", "set_value", "browser_act", "browser_upload", "notification_action")
 
     /**
+     * The calls that are judged: [TOOLS], and `type_text`, which taps its target when that is not a
+     * text field. It gets no `effect` parameter, because it is meant to type.
+     */
+    val CHECKED = TOOLS + "type_text"
+
+    /**
      * A gesture on the phone's screen.
      * - [app] is the name of the app in front, [place] what answers are remembered under (null in a
      *   browser app or when the app is unknown).
@@ -47,16 +56,22 @@ object Presses {
             )
         }
         fun press(line: String, named: Boolean) = Built.Check(listOf(one(line, named)))
+        /** Everything a tap on [t] can hit: itself, and a control inside it at the point it lands on. */
+        fun tapped(t: ScreenControl, gesture: String): Built {
+            val hit = under(t.at.first, t.at.second, controls.filter { it.interactive && !it.editable })
+            return Built.Check(listOfNotNull(t, hit?.takeIf { it.somId != t.somId && it.bounds.inside(t.bounds) }).map { one(gesture + it.line, it.named) })
+        }
         return when (tool) {
             "tap" -> {
                 val t = target ?: return Built.Unknown
                 when (args.text("style")?.trim()?.lowercase()) {
-                    "long" -> press("Long press: ${t.line}", t.named)
-                    "double" -> press("Double tap: ${t.line}", t.named)
+                    "long" -> tapped(t, "Long press: ")
+                    "double" -> tapped(t, "Double tap: ")
                     // Focusing a field sends nothing; what it holds is judged when it is submitted.
-                    else -> if (t.editable) Built.Harmless else press(t.line, t.named)
+                    else -> if (t.editable) Built.Harmless else tapped(t, "")
                 }
             }
+            "type_text" -> if (target == null || target.editable) Built.Harmless else tapped(target, "")
             "press_enter" -> controls.firstOrNull { it.focused }.let { field ->
                 press("Enter key" + field?.let { ", in the field ${it.line}" }.orEmpty(), field?.named == true)
             }
@@ -65,24 +80,44 @@ object Presses {
                 if (t.editable) Built.Harmless else press("Turn ${args.text("value").orEmpty()}: ${t.line}", t.named)
             }
             "swipe" -> {
-                // A drawing can put the finger down in many places, and a stroke of one point is a tap.
                 val how = args.text("direction") ?: "a finger"
-                val starts = if (target != null) listOf(target) else fingerDowns(args).map { (x, y) -> under(x, y, controls) }.distinct().ifEmpty { listOf(null) }
-                Built.Check(starts.map { one("Swipe $how: ${it?.line ?: "the screen"}", it?.named == true) })
+                val downs = fingerDowns(args, target?.bounds)
+                if (downs.isEmpty()) {
+                    press("Swipe $how: ${target?.line ?: "the screen"}", target?.named == true)
+                } else {
+                    // A drawing puts the finger down in many places, and a stroke of one point is a tap.
+                    val starts = downs.map { d -> under(d.x, d.y, controls) to if (d.isTap) "" else "Swipe $how: " }.distinct()
+                    Built.Check(starts.map { (c, gesture) -> one(gesture + (c?.line ?: "the screen"), c?.named == true) })
+                }
             }
             else -> Built.Harmless
         }
     }
 
-    /** Where a swipe given in pixels touches the screen: the start of each of its `strokes`, else `x1`, `y1`. */
-    private fun fingerDowns(args: JsonObject): List<Pair<Int, Int>> {
+    private class Down(val x: Int, val y: Int, val isTap: Boolean)
+
+    /**
+     * Where a swipe touches the screen, when it says so itself: the start of each of its `strokes`,
+     * else `x1`, `y1`. Empty for a swipe across [inside], an element named by its som_id.
+     * - Change together: `Strokes.parse` (`:mcp-server`): inside an element a point is a fraction of
+     *   its size, otherwise pixels.
+     */
+    private fun fingerDowns(args: JsonObject, inside: BBox?): List<Down> {
         val strokes = (args["strokes"] as? JsonArray).orEmpty().mapNotNull { stroke ->
-            val point = ((stroke as? JsonArray)?.firstOrNull() as? JsonArray)?.map { it.whole() }
-            point?.takeIf { it.size == 2 }?.let { (x, y) -> if (x != null && y != null) x to y else null }
+            val points = stroke as? JsonArray ?: return@mapNotNull null
+            val (x, y) = (points.firstOrNull() as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.takeIf(Double::isFinite) ?: return@mapNotNull null }
+                ?.takeIf { it.size == 2 } ?: return@mapNotNull null
+            if (inside == null) {
+                Down(x.roundToInt(), y.roundToInt(), points.size == 1)
+            } else {
+                Down((inside.x1 + x * (inside.x2 - inside.x1)).roundToInt(), (inside.y1 + y * (inside.y2 - inside.y1)).roundToInt(), points.size == 1)
+            }
         }
-        val start = args.int("x1")?.let { x -> args.int("y1")?.let { y -> x to y } }
-        return strokes.ifEmpty { listOfNotNull(start) }
+        if (strokes.isNotEmpty() || inside != null) return strokes
+        return listOfNotNull(args.int("x1")?.let { x -> args.int("y1")?.let { y -> Down(x, y, isTap = false) } })
     }
+
+    private fun BBox.inside(o: BBox) = x1 >= o.x1 && y1 >= o.y1 && x2 <= o.x2 && y2 <= o.y2
 
     /** The smallest thing at a point, or null when nothing is there. */
     private fun under(x: Int, y: Int, controls: List<ScreenControl>): ScreenControl? =
@@ -91,18 +126,24 @@ object Presses {
 
     /**
      * A click, submit or upload on a web page; [page] is the last result of that browser session.
-     * - Why the address without its query is the place: it is the page, and a site's other pages can
-     *   use the same button words for something else.
+     * - Why the place is the address with a hash of the page's words: a site writes both its button
+     *   words and what they do, so an answer holds only for the page exactly as it was judged.
+     * - [Built.Unknown] too when the call names another `generation` than [page]: its numbers then
+     *   belong to a page that is gone.
      */
     fun onPage(tool: String, args: JsonObject, page: JsonObject?): Built {
         val action = if (tool == "browser_upload") null else BrowserAction.parse(args.text("action"))
         if (tool == "browser_act" && action != BrowserAction.CLICK && action != BrowserAction.SUBMIT) return Built.Harmless
         val elements = (page?.get("elements") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+        val generation = args.int("generation")
+        if (generation != null && generation != page?.int("generation")) return Built.Unknown
         val id = args.int("el_id")
         val target = elements.firstOrNull { it.int("el_id") == id && id != null } ?: return Built.Unknown
         fun named(e: JsonObject) = !e.text("label").isNullOrBlank()
         fun line(e: JsonObject) = "${e.text("role").orEmpty().ifBlank { "element" }}: ${e.text("label").orEmpty().trim().ifEmpty { "no label" }}"
-        val url = page?.text("url").orEmpty().substringBefore('#').substringBefore('?')
+        val address = page?.text("url").orEmpty()
+        val url = address.substringBefore('#').substringBefore('?')
+        val words = listOfNotNull(page?.text("title"), page?.text("text")).joinToString(" · ")
         val (pressed, lasting) = when {
             tool == "browser_upload" -> "Upload a file to the page, with ${line(target)}" to false
             // What a submit does is a fact about the form, not about the field it starts from.
@@ -112,8 +153,8 @@ object Presses {
         return Built.Check(
             listOf(
                 Press(
-                    app = url.ifEmpty { "web page" }, pressed = pressed, place = url.ifEmpty { null },
-                    words = listOfNotNull(page?.text("title"), page?.text("text")).joinToString(" · "),
+                    app = url.ifEmpty { "web page" }, pressed = pressed, place = address.ifEmpty { null }?.let { "$it ${hash(words)}" },
+                    words = words,
                     lines = elements.filter { it !== target && named(it) }.map(::line),
                     named = lasting,
                 ),
@@ -131,13 +172,17 @@ object Presses {
 
     /**
      * A connector call: one press per action it runs. The call's values are the words around it,
-     * because a general tool ("update_item") only shows what it does in them.
+     * because a general tool ("update_item") only shows what it does in them. For the same reason
+     * the answer is never remembered.
      * - Fails: a call whose actions cannot be read is [Built.Check] with no press, so nobody
      *   confirms it and the user is asked.
      */
     fun onConnector(connector: String, actions: List<String>, args: JsonObject): Built = Built.Check(
-        actions.distinct().map { Press(connector, it, place = connector, words = args.toString(), lines = actions - it) },
+        actions.distinct().map { Press(connector, it, words = args.toString()) },
     )
+
+    private fun hash(text: String): String =
+        MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
     internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

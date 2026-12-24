@@ -1,5 +1,6 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.mcp.bridge.BBox
 import com.aura.mcp.cache.ScreenControl
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -52,7 +53,9 @@ class ToolHubEffectTest {
         assertEquals("Swipe right: Send", press("swipe", """{"som_id":2,"direction":"right"}""").pressed)
         assertEquals("Swipe a finger: Send", press("swipe", """{"x1":10,"y1":250,"x2":900,"y2":250}""").pressed)
         val drawing = Presses.onScreen("swipe", args("""{"strokes":[[[10,150]],[[10,250]]]}"""), screen, "WhatsApp", null) as Presses.Built.Check
-        assertEquals(listOf("Swipe a finger: Back", "Swipe a finger: Send"), drawing.presses.map { it.pressed })
+        assertEquals(listOf("Back", "Send"), drawing.presses.map { it.pressed })
+        val across = Presses.onScreen("swipe", args("""{"strokes":[[[10,150],[90,150]]]}"""), screen, "WhatsApp", null) as Presses.Built.Check
+        assertEquals("Swipe a finger: Back", across.presses.single().pressed)
     }
 
     @Test
@@ -64,13 +67,34 @@ class ToolHubEffectTest {
         assertEquals(Presses.Built.Unknown, built("tap", """{"som_id":99}"""))
     }
 
-    private val page = args("""{"url":"https://shop.example/cart?s=1#top","title":"Cart","text":"Total 499","elements":[{"el_id":1,"role":"button","label":"Pay"},{"el_id":2,"role":"textbox","label":"Coupon"}]}""")
+    @Test
+    fun `a control inside the target is judged where the finger lands`() {
+        val row = listOf(control(1, "Order 12", bounds = BBox(0, 0, 1000, 200)), control(2, "Pay", bounds = BBox(400, 50, 600, 150)), control(3, "Details", bounds = BBox(0, 0, 100, 50)))
+        val tap = Presses.onScreen("tap", args("""{"som_id":1}"""), row, "Shop", null) as Presses.Built.Check
+        assertEquals(listOf("Order 12", "Pay"), tap.presses.map { it.pressed })
+        // Strokes inside an element are fractions of it.
+        val stroke = Presses.onScreen("swipe", args("""{"som_id":1,"strokes":[[[0.5,0.5]]]}"""), row, "Shop", null) as Presses.Built.Check
+        assertEquals("Pay", stroke.presses.single().pressed)
+    }
 
     @Test
-    fun `a web press is the element's role and label, remembered by the page's address`() {
+    fun `typing onto something that is not a field is the tap it would make`() {
+        assertEquals("Send", press("type_text", """{"som_id":2,"text":"hi"}""").pressed)
+        assertEquals(Presses.Built.Harmless, Presses.onScreen("type_text", args("""{"som_id":4,"text":"hi"}"""), screen, "WhatsApp", null))
+        assertEquals(Presses.Built.Harmless, Presses.onScreen("type_text", args("""{"text":"hi"}"""), screen, "WhatsApp", null))
+    }
+
+    private val page = args("""{"generation":4,"url":"https://shop.example/cart?s=1#top","title":"Cart","text":"Total 499","elements":[{"el_id":1,"role":"button","label":"Pay"},{"el_id":2,"role":"textbox","label":"Coupon"}]}""")
+
+    @Test
+    fun `a web press is the element's role and label, remembered for that page as it was`() {
         fun on(json: String, tool: String = "browser_act") = Presses.onPage(tool, args(json), page)
         val click = (on("""{"action":"click","el_id":1}""") as Presses.Built.Check).presses.single()
-        assertEquals(Press("https://shop.example/cart", "button: Pay", "https://shop.example/cart", "Cart · Total 499", listOf("textbox: Coupon")), click)
+        assertEquals(Press("https://shop.example/cart", "button: Pay", click.place, "Cart · Total 499", listOf("textbox: Coupon")), click)
+        val changed = JsonObject(page + ("text" to kotlinx.serialization.json.JsonPrimitive("Total 999")))
+        val later = (Presses.onPage("browser_act", args("""{"action":"click","el_id":1}"""), changed) as Presses.Built.Check).presses.single()
+        assertTrue(click.place != null && later.place != click.place)
+        assertEquals(Presses.Built.Unknown, on("""{"action":"click","el_id":1,"generation":3}"""))
         val submit = (on("""{"action":"submit","el_id":2}""") as Presses.Built.Check).presses.single()
         assertEquals("Submit the form, from textbox: Coupon", submit.pressed)
         assertFalse(submit.named)
@@ -104,6 +128,21 @@ class ToolHubEffectTest {
         hub.callAs(turn, "browser_open", """{"url":"https://shop.example/cart?s=1"}""")
         hub.callAs(turn, "browser_act", """{"action":"click","el_id":1}""")
         assertTrue(seen.last(), "1. button: Pay" in seen.last())
+        // The press names the page it was judged on, so the server refuses it if the page moved.
+        assertEquals("4", phone.calls.last().second["generation"].toString())
+    }
+
+    @Test
+    fun `a tab switch brings its own page, and a call that shows none forgets the old one`() = runBlocking {
+        var reply = """{"success":true,"open_tabs":2,"page":$page}"""
+        val phone = FakeTools("phone", listOf(toolSpec("browser_tabs"), toolSpec("browser_act"))) { _, _ -> SourceResult(reply) }
+        val hub = ToolHub(sources = { listOf(phone) }, broker = UserBroker(), effects = EffectCheck({ _, _ -> """{"pressed":"none","others":{},"depends":[]}""" }))
+        val turn = TurnState("t", RunMode.FOREGROUND, sink = {})
+        hub.callAs(turn, "browser_tabs", """{"action":"switch","index":1}""")
+        reply = """{"success":true,"open_tabs":1}"""
+        assertFalse(hub.callAs(turn, "browser_act", """{"action":"click","el_id":1}""").isError)
+        val out = hub.callAs(turn, "browser_act", """{"action":"click","el_id":1}""")
+        assertEquals(ToolHub.NOT_ON_SCREEN, out.text)
     }
 
     @Test

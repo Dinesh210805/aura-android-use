@@ -27,8 +27,8 @@ enum class ModelRole {
 }
 
 /**
- * How much damage one tool call can do. [SafetyGate] decides from this, never from the model's
- * own description of what it is about to do.
+ * How much damage one tool call can do. [Approvals] reads this together with [Effect], what
+ * the call does outside the phone.
  */
 enum class ToolRisk {
     /** Inspects state only. */

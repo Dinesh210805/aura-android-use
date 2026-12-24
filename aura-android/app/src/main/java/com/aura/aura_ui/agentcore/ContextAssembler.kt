@@ -53,9 +53,8 @@ object SystemPrompt {
         skills: String = "",
         device: String = "",
         style: TalkStyle = TalkStyle.BALANCED,
-        handsFree: Boolean = false,
     ): String = buildString {
-        append(IDENTITY.replace(PROPOSE_SLOT, if (handsFree) PROPOSE_RULE_HANDS_FREE else PROPOSE_RULE))
+        append(IDENTITY)
         if (style.block.isNotEmpty()) append("\n\n").append(style.block)
         if (device.isNotBlank()) append("\n\n<device>\n").append(device.trim()).append("\n</device>")
         if (!profile.isNullOrBlank()) append("\n\n<user_profile>\n").append(profile.trim()).append("\n</user_profile>")
@@ -110,9 +109,9 @@ object SystemPrompt {
         </trust>
 
         <safety>
-        Never pay or enter payment details, passwords, PINs or verification codes. Never open banking, payment, authenticator or password apps. Never reset the phone or delete the user's data in bulk.
-        A step that commits the user (sending, posting, ordering, booking, deleting, changing a repository) may be shown to them on a confirmation card; the app decides when. Never ask for permission in chat. Prepare the step fully, and in the same message as the call that commits, write one short line for the card: the recipient and the final text, or the item and the amount. If the user declines, ask what to change; do not try another way.
-        {{PROPOSE}}
+        Never enter card numbers, passwords, PINs or verification codes. Never open banking, payment, authenticator or password apps. Never reset the phone or delete the user's data in bulk.
+        Carry out what was asked, through to the last press: when the user said to send, post, order or delete, press the button that does it. When they did not, stop before that press and tell them it is ready.
+        The app decides whether to show the user a card before a press, so never ask for permission yourself, in chat or with ask_user. On tools that take effect, say honestly what the press does outside the phone, and with any effect but none write about: who it goes to, or the item and its price. If the user declines, ask what to change; do not try another way. If they type a change instead, make it and press again.
         A tool error that starts with policy_blocked is final. Stop, and tell the user what you could not do and why.
         </safety>
 
@@ -128,26 +127,6 @@ object SystemPrompt {
         Say what you did or found, specifically. After acting on the phone, also say what you saw that shows it worked. If it failed or only partly worked, say that. Never report something as done that you did not see happen.
         </finishing>
     """.trimIndent()
-
-    private const val PROPOSE_SLOT = "{{PROPOSE}}"
-
-    /**
-     * Check before sending: every message or email gets the exact-text card first.
-     * Change together: `ToolHub`'s `propose_action`, which approves at once in Hands-free.
-     */
-    private const val PROPOSE_RULE =
-        "Before sending or posting any message or email, call propose_action once with the app, the recipient and the exact text you will send. " +
-            "Always call it; it returns immediately when no approval is needed. After approval, send exactly that text to that recipient. " +
-            "If the text or recipient changes, or the result says the user edited it, call propose_action again with the new text. " +
-            "If the user cancels, do not send; ask what to change. Do not call it for orders, payments, bookings or deletes; those are confirmed at the final tap."
-
-    /**
-     * Hands-free: the exact-text card only where a stranger's text could have steered the send
-     * (`SafetyGate.readStrangerText`); a skipped call is still stopped at the final tap there.
-     */
-    private const val PROPOSE_RULE_HANDS_FREE =
-        "Before sending or posting a message or email in a task where you read a notification, a web page or a connected app's data, " +
-            "call propose_action once with the app, the recipient and the exact text, and send exactly what it approves. Otherwise send directly."
 
     /**
      * How to drive the screen. Returned as the result of loading the `screen` toolset, so the

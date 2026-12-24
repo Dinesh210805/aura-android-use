@@ -38,14 +38,12 @@ class ContextAssemblerTest {
     }
 
     @Test
-    fun `the send rule names propose_action always in check mode and only after stranger text in hands-free`() {
-        val check = SystemPrompt.build(null, "", handsFree = false)
-        val free = SystemPrompt.build(null, "", handsFree = true)
-        assertTrue(check.contains("Always call it"))
-        assertFalse(free.contains("Always call it"))
-        assertTrue(free.contains("where you read a notification, a web page or a connected app's data"))
-        assertFalse(check.contains("{{PROPOSE}}") || free.contains("{{PROPOSE}}"))
-        assertFalse(check.contains("is shown to them by the app on a confirmation card"))
+    fun `the prompt says to press the last button when asked, and leaves permission to the app`() {
+        val built = SystemPrompt.build(null, "")
+        assertTrue(built.contains("through to the last press"))
+        assertTrue(built.contains("never ask for permission yourself"))
+        assertTrue(built.contains("say honestly what the press does"))
+        assertFalse(built.contains("{{"))
     }
 
     @Test

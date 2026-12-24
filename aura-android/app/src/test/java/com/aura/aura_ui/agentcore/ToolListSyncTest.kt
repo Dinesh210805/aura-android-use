@@ -23,6 +23,7 @@ class ToolListSyncTest {
             "COMMIT_TOOLS" to PhoneToolSource.COMMIT_TOOLS,
             "TRUSTED_RESULTS" to PhoneToolSource.TRUSTED_RESULTS,
             "PRESS_TOOLS" to PhoneToolSource.PRESS_TOOLS,
+            "Presses.TOOLS" to Presses.TOOLS,
             "HIDDEN" to PhoneToolSource.HIDDEN,
             "ContextAssembler.SCREEN_CHANGING" to ContextAssembler.SCREEN_CHANGING,
             "ContextAssembler.SCREEN_TOOLS" to ContextAssembler.SCREEN_TOOLS,

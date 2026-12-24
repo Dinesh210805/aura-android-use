@@ -343,17 +343,15 @@ fun PlanCard(plan: AgentEvent.PlanUpdated) {
 // ── Cards that wait for the user ─────────────────────────────────────────────
 
 /**
- * The card for a pending [UserBroker.Pending].
- * @param onEdit called for "Edit" on a confirm card, after the step has been declined.
- */
-/**
  * A question from AURA that holds the run until it is answered: a go-ahead before something
  * that can't be taken back, a choice, or a typed answer.
- * - Contract: exactly one of [onAnswer] or [onEdit] fires per tap. Solid, not glass, so it reads
+ * - Contract: [onAnswer] fires once per tap. Solid, not glass, so it reads
  *   over any sky; the go-ahead is the one filled button so it can't be mistaken for the others.
+ * - A confirm card draws its options as buttons, the yes first; [UserBroker.Pending.canChange] adds
+ *   a field to type a change.
  */
 @Composable
-fun PromptCard(prompt: UserBroker.Pending, onAnswer: (String, String?) -> Unit, onEdit: () -> Unit) {
+fun PromptCard(prompt: UserBroker.Pending, onAnswer: (String, String?) -> Unit) {
     val aura = LocalAura.current
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     androidx.compose.runtime.LaunchedEffect(prompt.id) { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
@@ -377,14 +375,11 @@ fun PromptCard(prompt: UserBroker.Pending, onAnswer: (String, String?) -> Unit, 
         }
         when {
             prompt.isConfirm -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Allow", filled = true, modifier = Modifier.fillMaxWidth()) { onAnswer(prompt.id, UserBroker.ALLOW) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("Change it", modifier = Modifier.weight(1f)) {
-                        onAnswer(prompt.id, UserBroker.DENY)
-                        onEdit()
-                    }
-                    PillButton("Don't allow", modifier = Modifier.weight(1f), tint = aura.danger) { onAnswer(prompt.id, UserBroker.DENY) }
+                prompt.options.forEachIndexed { i, option ->
+                    val last = i > 0 && i == prompt.options.lastIndex
+                    PillButton(option, filled = i == 0, modifier = Modifier.fillMaxWidth(), tint = aura.danger.takeIf { last }) { onAnswer(prompt.id, option) }
                 }
+                if (prompt.canChange) AnswerField("Or type a change") { onAnswer(prompt.id, it) }
             }
             prompt.options.isNotEmpty() -> Column(Modifier.clip(AuraShape.Inner).background(aura.well)) {
                 prompt.options.forEachIndexed { index, option ->
@@ -404,7 +399,7 @@ fun PromptCard(prompt: UserBroker.Pending, onAnswer: (String, String?) -> Unit, 
 }
 
 @Composable
-private fun AnswerField(onSend: (String?) -> Unit) {
+private fun AnswerField(hint: String = "Your answer", onSend: (String?) -> Unit) {
     val aura = LocalAura.current
     var typed by rememberSaveable { mutableStateOf("") }
     Row(
@@ -412,7 +407,7 @@ private fun AnswerField(onSend: (String?) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            if (typed.isEmpty()) Text("Your answer", style = AuraType.body, color = aura.tertiary)
+            if (typed.isEmpty()) Text(hint, style = AuraType.body, color = aura.tertiary)
             BasicTextField(typed, { typed = it }, textStyle = AuraType.body.copy(color = aura.label), cursorBrush = SolidColor(aura.label), singleLine = true)
         }
         Box(

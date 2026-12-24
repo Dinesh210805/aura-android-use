@@ -165,7 +165,7 @@ object WebText {
     )
 }
 
-/** The `web_extract` tool. The URL leaves the phone, so the gate treats it as a send-out, like `web_search`. */
+/** The `web_extract` tool. The URL leaves the phone, so `ToolHub` runs it only for a link somebody gave AURA ([SeenLinks]). */
 fun webTools(extract: WebExtract): List<NativeTool> = listOf(
     NativeTool(
         ToolSpec(
@@ -190,7 +190,6 @@ fun webTools(extract: WebExtract): List<NativeTool> = listOf(
             ToolOrigin.NATIVE,
             ToolHub.CORE,
             resultOrigin = Origin.WEB,
-            egress = true,
         ),
     ) { args, turn ->
         val url = args["url"]?.jsonPrimitive?.contentOrNull.orEmpty()

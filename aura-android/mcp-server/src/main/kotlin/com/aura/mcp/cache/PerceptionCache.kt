@@ -361,6 +361,7 @@ internal class PerceptionCache(
                 focused = e.focused,
                 editable = e.editable,
                 bounds = e.bbox,
+                at = e.tapPoint ?: (e.bbox.centerX to e.bbox.centerY),
             )
         }
     }

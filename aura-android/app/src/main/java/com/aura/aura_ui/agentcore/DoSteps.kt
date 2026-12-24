@@ -19,7 +19,7 @@ import kotlinx.serialization.json.contentOrNull
  *   hub's own gated path, so approvals, deny lists, taint and commit cards apply exactly as to a
  *   call the model makes. The chain stops at the first refused or failed step, or when a step's
  *   [Step.expect] is not on the screen after it, and returns what ran plus the current screen.
- * - Why not the server's `run_steps`: that runs inside the phone server, past [SafetyGate].
+ * - Why not the server's `run_steps`: that runs inside the phone server, past [Approvals].
  * - Fails: closed. An action outside [CHAIN_ACTIONS] or an unfilled `<text>` stops the chain
  *   before it acts.
  */
@@ -152,5 +152,5 @@ private const val DO_STEPS_DESCRIPTION =
         "`steps:` line or from the screen you just read. Never use it to guess. Each `target` is the " +
         "element's label exactly as the screen shows it. Replace every `<text>` with the real text to type. " +
         "It stops at the first step that fails, or whose label or `expect` text is missing, and returns the " +
-        "screen; continue by hand from there. Send, pay and order steps still show the user an approval card. " +
+        "screen; continue by hand from there. Set `effect` and `about` on a step that sends, posts, buys or deletes; the app may show the user a card for it. " +
         "Pass `skill` when the steps came from a skill."

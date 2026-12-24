@@ -10,9 +10,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** A control on a fake screen; every 100 px row holds one. */
-fun control(id: Int, label: String?, interactive: Boolean = true, focused: Boolean = false, editable: Boolean = false) = ScreenControl(
+fun control(id: Int, label: String?, interactive: Boolean = true, focused: Boolean = false, editable: Boolean = false, bounds: BBox = BBox(0, id * 100, 1000, id * 100 + 99)) = ScreenControl(
     somId = id, line = label ?: "ImageButton, bottom right", named = label != null, interactive = interactive,
-    focused = focused, editable = editable, bounds = BBox(0, id * 100, 1000, id * 100 + 99),
+    focused = focused, editable = editable, bounds = bounds,
 )
 
 /** Tools that record what reached them; [replies] is what each one returns. */

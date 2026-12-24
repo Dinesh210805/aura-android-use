@@ -560,10 +560,7 @@ fun AgentChatScreen(
                     AnimatedVisibility(plan != null && running) { plan?.let { PlanCard(it) } }
                     AnimatedVisibility(prompts.isNotEmpty()) {
                         prompts.firstOrNull()?.let { prompt ->
-                            PromptCard(prompt, vm::answer, onEdit = {
-                                draft = "Change it: "
-                                runCatching { composerFocus.requestFocus() }
-                            })
+                            PromptCard(prompt, vm::answer)
                         }
                     }
                     AnimatedVisibility(running) { StatusLine(status.orEmpty()) }

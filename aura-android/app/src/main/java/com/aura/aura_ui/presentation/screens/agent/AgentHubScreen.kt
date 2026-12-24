@@ -46,15 +46,17 @@ import com.aura.aura_ui.presentation.navigation.AuraRoutes
 
 private val ICON_INSET = 52.dp
 
-/** The approval modes as the user reads them. Change together: `ApprovalMode` in `SafetyGate.kt`. */
+/** The approval modes as the user reads them. Change together: `ApprovalMode` in `Approvals.kt`. */
 private val APPROVAL_CHOICES = listOf(
-    Triple(ApprovalMode.CONFIRM_SENDS, "Check before sending", "One check before a message or post goes out. Payments and deletes always ask"),
-    Triple(ApprovalMode.HANDS_FREE, "Hands-free", "Runs without checks. Payments and deletes still ask, and sends after a notification or web page"),
+    Triple(ApprovalMode.ASK, "Ask", "A card before anything is sent, posted, bought or deleted"),
+    Triple(ApprovalMode.AUTO, "Auto", "Sends what you asked for. Still asks to buy, book or delete"),
+    Triple(ApprovalMode.BYPASS, "Bypass", "Never asks for permission, only when something is unclear"),
 )
 
 private val APPROVAL_ICONS = mapOf(
-    ApprovalMode.CONFIRM_SENDS to Icons.Outlined.TaskAlt,
-    ApprovalMode.HANDS_FREE to Icons.Outlined.Bolt,
+    ApprovalMode.ASK to Icons.Outlined.TaskAlt,
+    ApprovalMode.AUTO to Icons.Outlined.AutoAwesome,
+    ApprovalMode.BYPASS to Icons.Outlined.Bolt,
 )
 
 /**
@@ -79,8 +81,20 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
     var deniedContacts by remember { mutableStateOf(core.deniedContacts) }
     var editing by remember { mutableStateOf<String?>(null) }
     var briefing by remember { mutableStateOf(false) }
+    var confirmBypass by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { briefing = core.briefingOn() }
+
+    if (confirmBypass) {
+        BypassDialog(
+            onConfirm = {
+                core.approvalMode = ApprovalMode.BYPASS
+                approvals = ApprovalMode.BYPASS
+                confirmBypass = false
+            },
+            onDismiss = { confirmBypass = false },
+        )
+    }
 
     AuraPage("On-device agent", modifier) {
         AuraSection {
@@ -99,7 +113,7 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
         }
         AuraSection(
             title = "When AURA checks with you",
-            footer = "AURA never pays, enters passwords or opens banking apps, whatever you pick.",
+            footer = "AURA never enters card numbers or passwords and never opens banking apps, whatever you pick.",
         ) {
             APPROVAL_CHOICES.forEachIndexed { i, (mode, title, subtitle) ->
                 if (i > 0) AuraDivider(ICON_INSET)
@@ -108,8 +122,12 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
                     icon = APPROVAL_ICONS.getValue(mode),
                     subtitle = subtitle,
                     onClick = {
-                        core.approvalMode = mode
-                        approvals = mode
+                        if (mode == ApprovalMode.BYPASS && approvals != mode) {
+                            confirmBypass = true
+                        } else {
+                            core.approvalMode = mode
+                            approvals = mode
+                        }
                     },
                     trailing = {
                         if (mode == approvals) {
@@ -212,6 +230,22 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
 
 private const val NEVER_APPS = "apps"
 private const val NEVER_PEOPLE = "people"
+
+/** Bypass takes one more tap than the other modes, because nothing asks after it. */
+@Composable
+private fun BypassDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { androidx.compose.material3.Text("Turn on Bypass?") },
+        text = {
+            androidx.compose.material3.Text(
+                "AURA will send, buy, book and delete without asking. Text on a screen or in a message could trick it.",
+            )
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = onConfirm) { androidx.compose.material3.Text("Turn on") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { androidx.compose.material3.Text("Cancel") } },
+    )
+}
 
 /** Edits one deny list as comma-separated text. */
 @Composable

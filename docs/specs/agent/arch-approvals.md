@@ -78,7 +78,7 @@ decide(call, mode, task):
 ```
 
 **`effectOf`: two readers, the stricter wins.** Only calls that can commit are checked: `tap`,
-`press_enter`, `swipe` ("slide to pay"), `set_value` on a switch, `browser_act` with click or submit,
+`press_enter`, `swipe` ("slide to pay"), `type_text` onto something that is not a field (it taps it), `set_value` on a switch, `browser_act` with click or submit,
 `browser_upload`, `notification_action`, and connector calls that don't declare themselves read-only.
 `schedule_task` and `watch_for` are always `change`, with no check: AURA's own code says so.
 Everything else is `none`. Bypass skips the check, unless the user has blocked people: then the check
@@ -95,7 +95,8 @@ Strictness order: none, message, post, change, buy, delete.
 **What a line is.**
 - Phone: the element's label, or for an unlabelled one its type and place on the screen
   (`DetectedElement.elementType` and `bbox`). A long press, a double tap, a swipe and a switch say so
-  in the line, because they do something else than a tap. An element that is not on the last look is
+  in the line, because they do something else than a tap. When another control sits inside the target
+  where the finger lands, both are checked. An element that is not on the last look is
   not judged: the call fails and tells the agent to read the screen again.
 - Web page: `role` and `label` of the pressed `el_id`, from the `elements` list in the last
   `browser_*` result.
@@ -112,7 +113,8 @@ meaning depends on the rest of the screen ("OK", "Yes", "Done") is never remembe
 itself says which ones those are, so there is no word list. Such a line is checked at every press.
 Also checked at every press, whatever the checker says: a line with no label ("Button, bottom right"
 is another button on the next screen), a form submit, and any press in a browser app, where one app
-holds every site. A web page in AURA's own browser is remembered by its address, not by the browser.
+holds every site. A connector action is never remembered either, because its values decide what it
+does. A page in AURA's own browser is remembered by its address and its exact words, not by the browser.
 
 **Why two readers:** the agent can be steered by what it reads, or simply miss it. The checker sees
 only the lines and the screen's words, fenced as untrusted, and can only answer with an effect. When it gives no answer, or
@@ -244,6 +246,8 @@ and if it is missed twice the switch (step 5) is reverted, which is why it is on
     `a typed change goes back to the agent`.
     `grep -rnE "ASSISTANT_APPS|KNOWN_WEB_DOMAINS|APP_LINKS|CommitLabels|propose_action" aura-android/app/src`
     finds nothing. On the phone the agent page shows three modes, and Bypass needs its confirmation.
+  - **Code done (2026-12-24), waiting for the phone.** `:app:testDebugUnitTest` 1,981 tests, 0 failures;
+    `ApprovalsTest` 15 of 15, `ToolHubAskTest` 15 of 15; the grep finds nothing.
 
 - [ ] **6. The agent presses Send when the user asked, checked in every mode**
   - **What changes:** `SystemIntentTools.kt` in `:mcp-server` (`CONFIRM_UI_HINT` and the
@@ -264,6 +268,7 @@ and if it is missed twice the switch (step 5) is reverted, which is why it is on
     | `chatgpt-poem-word-joyboy` | no card for ChatGPT; cards only for sharing | no card | no card |
 
     The checks add at most 3 s to `calc-24x7` in Ask, read from the run log.
+  - **Code done (2026-12-24), waiting for the phone.** `:mcp-server:test` passes, 588 tests per variant.
 
 - [ ] **7. Connectors lose their word lists**
   - **What changes:** `ConnectorRisk.kt` (`READ_VERBS`, `WRITE_VERBS` and `readsOnly` deleted),

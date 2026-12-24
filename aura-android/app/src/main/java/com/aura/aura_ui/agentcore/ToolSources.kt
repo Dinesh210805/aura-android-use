@@ -62,9 +62,9 @@ import kotlinx.serialization.json.intOrNull
  * (remote MCP servers the user added, such as GitHub).
  *
  * - Contract: a source only lists and calls. Classifying risk is this file's job; deciding what
- *   to do about the risk is [SafetyGate]'s.
+ *   to do about the risk is [Approvals]'s.
  * - Change together: a new phone tool needs a line in [PhoneToolSource] only when it belongs in
- *   [ToolHub.CORE] or [ToolHub.SCREEN], commits the user, or sends data out. Otherwise it lands in
+ *   [ToolHub.CORE] or [ToolHub.SCREEN], or commits the user. Otherwise it lands in
  *   the `phone` toolset with its `McpToolScopes` risk and needs nothing here.
  * - Why `McpToolSchemaParser` is imported from `agent/`: it is the one piece of the current agent
  *   this package borrows. Move it here when `agent/` is deleted.
@@ -106,14 +106,6 @@ class PhoneToolSource(context: Context) : ToolSource {
     /** [somId]'s label on the latest screen read, whatever the tool. */
     fun labelAt(somId: Int): String? = labelOf(somId)
 
-    /**
-     * The visible label of the element a gesture is about to press, from the latest screen read.
-     * - Contract: null when the call names no `som_id` or the element has no label. Give this
-     *   to `ToolHub` as `targetLabel`; it is how a tap on "Send" or "Pay" becomes a commit.
-     */
-    fun targetLabel(tool: String, args: JsonObject): String? =
-        (args["som_id"] as? JsonPrimitive)?.intOrNull?.takeIf { tool in PRESS_TOOLS }?.let(labelOf)
-
     override suspend fun list(): List<ToolSpec> =
         connected().listTools()?.tools.orEmpty().filterNot { it.name in HIDDEN }.map { tool ->
             val risk = riskOf(tool.name)
@@ -125,7 +117,6 @@ class PhoneToolSource(context: Context) : ToolSource {
                 origin = ToolOrigin.PHONE,
                 toolset = toolsetOf(tool.name),
                 resultOrigin = resultOriginOf(tool.name),
-                egress = tool.name == "web_search" || tool.name.startsWith("browser_"),
             )
         }
 
@@ -430,7 +421,6 @@ class ConnectorToolSource(
                 // Catalog lookups return tool schemas and sign-in links, like the tool descriptions
                 // already in the prompt; app data (an email, an event) is stranger text.
                 resultOrigin = if (ConnectorRisk.isCatalog(tool.name)) null else Origin.CONNECTOR,
-                egress = true,
                 riskFor = ConnectorRisk.forCall(tool.name),
             )
         }
@@ -521,7 +511,7 @@ object ConnectorPins {
     /**
      * The fallback for a tool with no MCP annotations ([ConnectorRisk.of]).
      * - ponytail: a name heuristic. A server that lies about a tool's name gets a write past the
-     *   confirmation card, though not past the egress and secret checks.
+     *   confirmation card, though not past the secret check.
      */
     fun looksReadOnly(tool: String): Boolean = READ_PREFIXES.any { tool.startsWith(it) }
 }

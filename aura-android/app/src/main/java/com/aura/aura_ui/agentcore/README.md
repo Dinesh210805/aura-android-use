@@ -65,9 +65,10 @@ also pulls the folder.
 | `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`) and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
 | `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
-| `SafetyGate.kt` | Allow, ask or deny for every tool call; taint tracking; secret patterns; the fence for untrusted text. |
-| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step. Measured by `benchmark/agenttest/effects.json`. |
-| `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap, a swipe, Enter, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
+| `Approvals.kt` | The gate: refuse, ask or allow for every tool call, by mode (Ask, Auto, Bypass) and by what the call does outside the phone. `ApprovalCard` is the card's text, buttons and what an answer means. Pure Kotlin. |
+| `Untrusted.kt` | `TurnTaint` (what a turn has read, which memory and skill saving need), `SecretPatterns`, and `Fence` for untrusted text. |
+| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address with its exact words) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, a connector action, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step. Measured by `benchmark/agenttest/effects.json`. |
+| `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap (and a control inside its target, where the finger lands), a swipe, Enter, typing onto something that is not a field, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
 | `SeenLinks.kt` | The web links a chat was given, by the user or a tool result. `web_extract`, `browser_open`, `browser_tabs` and a deep link that lands in a browser open only these; a link AURA made up is refused, with no card. |
 | `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
 | `ToolSources.kt` | Where tools come from: the phone (`:mcp-server`, in process) and remote MCP connectors (`ConnectorStore`). |
@@ -95,7 +96,7 @@ also pulls the folder.
 | `DoSteps.kt` | `do_steps`: runs a known step list in one call, finding each target by label on a fresh screen and sending every action through the hub's own gate. |
 | `Btw.kt` | `/btw <question>` in the chat: a side question answered on the FAST model with no tools, from the fenced recent chat, while a task runs. Checked before steering, so it never reaches the running turn; the Q and A are visible items only. |
 | `Goals.kt` | Goal mode: `/goal <text>` in the chat runs up to 8 turns in the chat (no hand-off). After each turn the FAST model judges `DONE`, `CONTINUE` or `BLOCKED: reason` from the goal, each turn's tool names and its fenced answer. The next turn gets a fixed "keep going" message, never the judge's words; anything unparseable stops the goal. |
-| `WebExtract.kt` | `web_extract`: one web page as text, 12,000 characters a page, cached 20 minutes. Public addresses only (`PublicDns` checks every host and redirect hop), http(s) only, 2 MB bodies. A send-out to the gate, like `web_search`. Pages a turn read become a `ChatCard.Sources` row of chips under its answer. |
+| `WebExtract.kt` | `web_extract`: one web page as text, 12,000 characters a page, cached 20 minutes. Public addresses only (`PublicDns` checks every host and redirect hop), http(s) only, 2 MB bodies. Opens only a link the chat was given (`SeenLinks.kt`). Pages a turn read become a `ChatCard.Sources` row of chips under its answer. |
 | `Scheduler.kt` | Scheduled prompts (`schedule_task`), run read-only in the background; heartbeats (`watch_for`): a job bound to the chat that asked, checked every 15 minutes or at once when a notification shares a word with the condition (always-on only), reporting once into that chat and then ending, or giving up after its hours; the morning briefing (`Briefing`), a daily 08:00 job whose existence is its on/off switch on the agent page. |
 | `Ambient.kt` | Notification triage and digests. |
 | `Telemetry.kt` | OpenTelemetry spans (model calls: timing, tokens) in `files/agentcore/traces/`; `recent()` joins them with the journal into `RunLog`s. |
@@ -127,8 +128,8 @@ Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
    tasks finish without the screen; the system prompt's `<routes>` gives their order. It calls
    `load_toolset` to get `screen`, `phone`, `browser` or a connector. Saved skills are listed in
    the system prompt and read with `skill_view`.
-3. Each tool call goes through `ToolHub.HubTool`: `SafetyGate.evaluate`, then the user if the
-   verdict is `Ask`, then the source. Results from untrusted origins are fenced and taint the turn.
+3. Each tool call goes through `ToolHub.HubTool`: the check of what it does
+   (`effectOf`), `Approvals.decide`, then the user if the verdict is `Ask`, then the source. Results from untrusted origins are fenced and taint the turn.
 4. After a step whose action changed the screen, the engine reads the screen itself
    (`ToolHub.observeScreen`, a changes-only read) and appends it, so the model's next request
    already has it; the action's own settle summary is then cut to settled/changed. When the server
@@ -161,65 +162,48 @@ action outside the browser, so a browser the agent is done with never covers the
 
 There is one agent and no sub-agents: the phone has one screen, so two agents cannot act at once.
 
-## Safety rules (the order in `SafetyGate.evaluate` is the policy)
+## Safety rules (the order in `Approvals.decide` is the policy)
 
-1. `FORBIDDEN` tools never run.
-1b. The user's deny lists (`AgentCore.deniedApps`, `deniedContacts`, set on the agent page under
-   "Never") refuse any action in or opening a listed app, and any send naming a listed person, by
-   whole word or by number (`SafetyGate.blocked`).
-2. A background run (scheduled task, digest) may only read.
-3. Arguments that leave the phone must not contain a password, key, card number or code.
-4. A commit (send, post, order, book, delete, or a tap on a button labelled that way) shows one
-   verification card: a title from the gate ("Send in WhatsApp?") and the line the model wrote
-   about the step. The label comes from the tool server (`labelLookup` in
-   `InProcessMcpServer.connect`). In Hands-free mode only orders, bookings, deletes, unlabelled
-   commits and commits in a turn that read a notification or web page ask
-   (`SafetyGate.readStrangerText`). A Send in an AI assistant app (`SafetyGate.isAssistantSend`:
-   ChatGPT, Gemini, Claude…) is not a commit: it is a send-out under rule 6, and the text typed
-   into it is screened for secrets.
-5. A connector write follows the same rule as a commit: Check before sending always asks;
-   Hands-free asks only for an order or delete (read from the action name, `GMAIL_TRASH_MESSAGE`;
-   an unreadable Composio call counts as a delete) or after the turn read stranger text: a
-   notification, a web page or connector app data such as an email. Composio's catalog lookups
-   (`ConnectorRisk.isCatalog`) carry no origin, so finding a tool does not count. The card names
-   the action ("Allow Gmail: send email?") and shows the values it carries. It offers "Allow in
-   this chat" for that action (`SafetyGate.chatKey`, in memory), except for orders, deletes and
-   turns that read stranger text. `COMPOSIO_MANAGE_CONNECTIONS` is a read: the user approves the
-   sign-in on the provider's page.
-6. After the turn has read private content (screen, notification, file, connector), the first call
-   that sends data off the phone asks once per turn. In Hands-free it asks only after stranger text
-   (rule 4). A send-out (`ToolHub.sendOut`)
-   is a tool that fetches the web itself (`web_search`, `browser_*`, `web_extract`), or a call
-   carrying a URL that does not open in an installed, non-browser app with only the user's own
-   words in it (`AgentCore.appFor`, `ToolHub.dictatedOnly`); an `intent:` link always counts. An
-   Android action (`android.settings.WIFI_SETTINGS`), a package or a file is not a URL, and a link
-   into WhatsApp with the user's words is not a send-out: that app's own Send is the commit. An
-   `app-shortcut://` link never is (it fires a shortcut the app published, carrying no text), and a
-   link pinned to an app by the call's `package_name` or `app_name` is resolved in that app
-   (`ToolHub.pinnedPackage`). A
-   connector call is not a send-out either: it goes to an account the user signed in to, and its
-   writes get the card in rule 5. A denied contact is refused on every call that is not a read.
-7. `propose_action(app, to, message)` shows one card with the exact text before a send. A yes is a
-   `Grant` on the chat (in memory, 10 minutes): it covers a link or connector call carrying that
-   text and one Send/Post tap in that app while the screen shows it (`SafetyGate.covered`), then is
-   used up. "Don't ask again in this chat" (not offered after untrusted text was read) covers sends
-   to that person in that app for the chat, but never the private-content send-out ask. In
-   Hands-free the card is skipped unless the turn read stranger text. Orders,
-   bookings and deletes always get their own card. A deep link's phone number counts as routing
-   only when the user said it or `resolve_contact` returned it this turn.
+One question decides everything: what will this call do to the outside world (`Effect`)?
 
-The mode (`ApprovalMode`: Check before sending, Hands-free) is picked on the agent page and
-stored in `AgentCore.approvalMode`; Check before sending is the default, and a stored mode that no
-longer exists falls back to it. A declined card tells the model
-to ask the user what to change, not to find another route. A card nobody answered within 2
-minutes is not a decline: the model gets `SafetyGate.NO_ANSWER` and the run log says "You did not
+1. **Refused in every mode** (`Approvals.refusal`): a `FORBIDDEN` tool; a background run (scheduled
+   task, digest) doing anything but reading; an app or person on the user's lists
+   (`AgentCore.deniedApps`, `deniedContacts`, set on the agent page under "Never", matched by whole
+   word or by number); arguments that leave the phone, or typed text about to be sent, that hold a
+   password, key, card number or code. A commit while the screen's caption names a blocked person is
+   refused too.
+2. **Bypass** runs everything else. It asks only real doubts, with `ask_user`.
+3. **Nobody could confirm what it does**: a card in Ask and Auto, always.
+4. **Nothing outside the phone**: runs. Reading, typing, opening, searching and asking an AI app are
+   this, so they never show a card.
+5. **Buys, books, deletes**: a card in Ask and Auto, always.
+6. **Messages, posts, changes an online account**: a card in Ask. In Auto it runs when the user's own
+   messages asked for it (`EffectCheck.wasAsked`), else a card. "Send all in this task" lets the rest
+   of the task's messages, posts and changes run, never rules 3 and 5.
+
+What a call does is read twice, and the stricter answer counts: the agent says it (`effect` on the
+call) and `EffectCheck` says it from the words on the screen. AURA's own `schedule_task` and
+`watch_for` are always a change. The checker is a model, and hostile words on a screen can try to
+steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card.
+`wasAsked` never sees a screen, but it judges the agent's own `about` line, so in Auto it cannot
+notice that the open chat is somebody else's.
+
+A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
+made-up link could carry private text to a site nobody chose. A target that is not on the last look
+is refused with "read it again", because there is nothing to check.
+
+The mode (`ApprovalMode`) is picked on the agent page and stored in `AgentCore.approvalMode`. Ask is
+the default and what an unknown stored name means; Bypass needs a confirmation. The card's title comes
+from the effect and the app in front; under it, `about` and the text AURA last typed, secrets hidden.
+A no tells the model to ask what to change, not to find another route (`Approvals.DECLINED`). Any
+answer that is neither yes nor no goes back to the model as a change, and nothing runs. No answer
+within 2 minutes is not a no: the model gets `Approvals.NO_ANSWER` and the run log says "You did not
 answer within 2 minutes". The card is an accessibility overlay so Settings pages that hide app
 overlays do not hide it, and after 10 s a notification with its options as buttons backs it up
 (`overlay/QuestionNotification.kt`).
 
-No model is consulted for any of this, so nothing on a screen or a web page can argue its way
-past it. The phone server's own `SensitivePolicy` and `ActionGuard` still run after the gate.
-A connector's tools are pinned to the definitions the user approved when adding it
+The phone server's own `SensitivePolicy` and `ActionGuard` still run after the gate, and no model is
+consulted there. A connector's tools are pinned to the definitions the user approved when adding it
 (`ConnectorPins`); a tool that changes later is hidden until the user allows it on the Connectors page.
 
 ## Borrowed from the current agent

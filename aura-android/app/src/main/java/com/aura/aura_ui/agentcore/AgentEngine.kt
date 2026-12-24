@@ -93,8 +93,6 @@ class AgentEngine(
     private val deviceLine: () -> String = { "" },
     /** How AURA talks, from the agent page. Part of the system prompt, so a change resets its cache once. */
     private val style: () -> TalkStyle = { TalkStyle.BALANCED },
-    /** True in the Hands-free approval mode; picks the send rule in the system prompt. */
-    private val handsFree: () -> Boolean = { false },
     /**
      * Notes the app wrote for this request, placed before it: direct links for the app it names,
      * pages already open in the browser. Trusted text only; it is not fenced.
@@ -121,6 +119,9 @@ class AgentEngine(
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val running = ConcurrentHashMap<String, TurnState>()
+
+    /** Turns that handed their task to the overlay, until its turn takes over what the user said and allowed. */
+    private val handedOff = ConcurrentHashMap<String, TurnState>()
 
     private val _usage = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Usage>>(emptyMap())
 
@@ -186,10 +187,12 @@ class AgentEngine(
         }
         turn.request = text
         turn.seenLinks = hub.linksOf(threadId).also { links ->
-            threads.userTexts(threadId).forEach(links::user)
-            links.user(text)
             replayLinks(links, stored.messages)
         }
+        val chatTurn = handedOff.remove(threadId)?.takeIf { continuesHandOff }
+        turn.sendAll = chatTurn?.sendAll == true
+        // A goal's own "keep going" is AURA talking, so it is not counted as the user's words.
+        (chatTurn?.userMessages ?: threads.userTexts(threadId)).let { said -> if (quiet || text in said) said else said + text }.forEach(turn::heard)
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
         journal?.start(turn.runId, text, main.label)
         val run = TurnRun(stored.messages)
@@ -230,6 +233,7 @@ class AgentEngine(
             if (mode == RunMode.FOREGROUND && run.end != TurnEnd.HANDED_OFF) afterTurn()
         }
         running.remove(threadId, turn)
+        if (run.end == TurnEnd.HANDED_OFF) handedOff[threadId] = turn
         // A handed-off turn saves what it did, and the overlay's turn continues from it.
         save(turn, run)
         val redoable = asked != null && before != null && mode == RunMode.FOREGROUND && !turn.changed &&
@@ -337,8 +341,7 @@ class AgentEngine(
                     }
                     deadline += waited
                 }
-                turn.saying = visibleText(reply)
-                turn.saying.takeIf { it.isNotBlank() }?.let {
+                visibleText(reply).takeIf { it.isNotBlank() }?.let {
                     journal?.say(turn.runId, it)
                     turn.emit(AgentEvent.AssistantText(it, final = false))
                 }
@@ -487,7 +490,7 @@ class AgentEngine(
             promptExecutor = executorFor(main, turn),
             agentConfig = AIAgentConfig(
                 prompt = prompt("aura-chat", main.params) {
-                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style(), handsFree()))
+                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style()))
                     messages(history)
                 },
                 model = main.model,

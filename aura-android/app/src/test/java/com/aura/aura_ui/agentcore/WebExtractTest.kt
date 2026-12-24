@@ -36,11 +36,10 @@ class WebExtractTest {
     }
 
     @Test
-    fun `reading a page after a notification asks first, like a search`() {
+    fun `reading a page is a read that goes to the web, so a secret in its address is refused`() {
         val spec = webTools(WebExtract()).single().spec
-        assertTrue(spec.egress)
-        val taint = TurnTaint().apply { mark(Origin.NOTIFICATION) }
-        val request = ToolCallRequest("web_extract", spec.risk, spec.origin, """{"url":"https://example.com/?q=otp"}""", spec.egress)
-        assertTrue(SafetyGate.evaluate(request, RunMode.FOREGROUND, taint) is Verdict.Ask)
+        assertEquals(ToolRisk.READ to Origin.WEB, spec.risk to spec.resultOrigin)
+        val request = ToolCallRequest("web_extract", spec.risk, spec.origin, """{"url":"https://example.com/?q=otp%20482913"}""", web = true)
+        assertTrue(Approvals.refusal(request, RunMode.FOREGROUND, SafetySettings()) != null)
     }
 }
