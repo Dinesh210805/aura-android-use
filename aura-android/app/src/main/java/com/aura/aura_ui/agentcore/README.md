@@ -67,7 +67,7 @@ also pulls the folder.
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
 | `Approvals.kt` | The gate: refuse, ask or allow for every tool call, by mode (Ask, Auto, Bypass) and by what the call does outside the phone. `ApprovalCard` is the card's text, buttons and what an answer means. Pure Kotlin. |
 | `Untrusted.kt` | `TurnTaint` (what a turn has read, which memory and skill saving need), `SecretPatterns`, and `Fence` for untrusted text. |
-| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address with its exact words) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, a connector action, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step. Measured by `benchmark/agenttest/effects.json`. |
+| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address with its exact words) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, a connector action, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step; `mayBePrivate` whether text about to be typed into a website may be private. Measured by `benchmark/agenttest/effects.json`. |
 | `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap (and a control inside its target, where the finger lands), a swipe, Enter, typing onto something that is not a field, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
 | `SeenLinks.kt` | The web links a chat was given, by the user or a tool result. `web_extract`, `browser_open`, `browser_tabs` and a deep link that lands in a browser open only these; a link AURA made up is refused, with no card. |
 | `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
@@ -185,8 +185,15 @@ What a call does is read twice, and the stricter answer counts: the agent says i
 call) and `EffectCheck` says it from the words on the screen. AURA's own `schedule_task` and
 `watch_for` are always a change. The checker is a model, and hostile words on a screen can try to
 steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card.
-`wasAsked` never sees a screen, but it judges the agent's own `about` line, so in Auto it cannot
-notice that the open chat is somebody else's.
+In Auto, `wasAsked` holds the request against what the phone shows (`ToolHub.shownFor`: the last look
+top first, the web page, or the notification), because `about` is only the agent's claim. With nothing
+to show, a press gets a card. A chat that names itself after the person the user meant still passes.
+
+Text on its way into a web page (`browser_act` type; typing while a browser app is in front) asks first
+in Ask and Auto, unless it is in the user's own words or `EffectCheck.mayBePrivate` clearly says it is
+not private: a page can read it before anything is submitted. "Allow all on this site" lasts for the
+task; a browser app has no such button, because the site is not known there. Not seen: a paste by long
+press, a page's own list, a web page inside an app that is not a browser.
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
 made-up link could carry private text to a site nobody chose. A target that is not on the last look

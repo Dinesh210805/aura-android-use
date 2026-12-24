@@ -167,6 +167,36 @@ class ToolHubAskTest {
     }
 
     @Test
+    fun `auto gives the checker the whole screen, top first`() {
+        turn.heard("text Joyboy I'm late")
+        hub(null, mode = ApprovalMode.AUTO, wanted = "YES").press()
+        assertTrue(asked.last(), "What the phone shows, top first" in asked.last() && "Back\nSend" in asked.last())
+    }
+
+    @Test
+    fun `auto shows a card when nothing says who a notification reply goes to`() {
+        val shade = FakeTools("shade", listOf(toolSpec("read_notifications", ToolRisk.READ), toolSpec("notification_action", ToolRisk.COMMIT))) { _, _ ->
+            SourceResult("""{"notifications":[{"key":"0|com.whatsapp|1","app_name":"WhatsApp","title":"Joyboy","text":"where are you?"}]}""")
+        }
+        val hub = hub("Cancel", mode = ApprovalMode.AUTO, wanted = "YES", extra = shade)
+        val reply = """{"key":"0|com.whatsapp|1","action":"Reply","reply_text":"on my way"}"""
+        assertTrue(runBlocking { hub.callAs(turn, "notification_action", reply) }.isError)
+        assertEquals(1, cards.size)
+        runBlocking { hub.callAs(turn, "read_notifications") }
+        assertFalse(runBlocking { hub.callAs(turn, "notification_action", reply) }.isError)
+        assertEquals(1, cards.size)
+        assertTrue(asked.last(), "Joyboy\nwhere are you?" in asked.last())
+    }
+
+    @Test
+    fun `auto judges a connector call by its own values`() {
+        val mail = FakeTools("gmail", listOf(toolSpec("gmail__send_email", ToolRisk.COMMIT, ToolOrigin.CONNECTOR, "gmail")))
+        val out = runBlocking { hub(null, mode = ApprovalMode.AUTO, wanted = "YES", extra = mail).callAs(turn, "gmail__send_email", """{"to":"a@b.com"}""") }
+        assertFalse(out.isError)
+        assertTrue(asked.last(), "a@b.com" in asked.last() && "What the phone shows" !in asked.last())
+    }
+
+    @Test
     fun `bypass asks nobody, not even the checker`() {
         assertFalse(hub(null, pressed = "buy", mode = ApprovalMode.BYPASS).press().isError)
         assertEquals(0, cards.size + asked.size)

@@ -27,6 +27,7 @@ The agent page offers three modes:
 | Read, tap, type, open, search, ask ChatGPT | runs | runs | runs |
 | Message, post, or change a connected account | card | runs if the user asked for it, else card | runs |
 | Buy, book, delete | card | card | runs |
+| Type your private text into a website | card | card | runs |
 | Real doubts ("which Rahul?") | asks | asks | asks |
 | Blocked apps and people, passwords, codes, card numbers, banking apps | refused | refused | refused |
 
@@ -47,6 +48,12 @@ To Joyboy
 - **Typing a change** ("say 10 minutes late") goes back to AURA, which fixes the text and asks again.
 - In Auto, the same request sends with no card. If AURA is about to text someone the user never
   asked it to, the card shows.
+- **Auto looks at the screen before it sends.** If the open chat is Mallory's and you asked for
+  Joyboy, the card shows, whatever AURA says about the message.
+- **Private text and websites.** Before AURA types something from your screen, messages or files into
+  a web page, it asks: "Type this into shop.example?" with the text, and the buttons **Allow**,
+  **Allow all on this site** (for this task) and **Cancel**. In a browser app such as Chrome AURA does
+  not know the site, so there the card has no "all" button. Words you gave AURA yourself never ask.
 - Choosing Bypass asks once: "AURA will send, buy, book and delete without asking. Text on a screen
   or in a message could trick it."
 
@@ -61,7 +68,7 @@ To Joyboy
 ## Accepted risk
 With the private-content card gone, a hostile text on a screen could steer AURA into putting other
 private text into a web search or a ChatGPT prompt, with no card. The user chose this on
-2026-12-21. What still stands: secrets are refused, and AURA can't open a web link it made up.
+2026-12-21. Typing it into any other web page asks (step 10, chosen on 2026-12-24). What still stands: secrets are refused, and AURA can't open a web link it made up.
 
 ## How it works
 ```
@@ -75,6 +82,9 @@ decide(call, mode, task):
   if the user pressed "Send all in this task"  -> Allow
   if mode is AUTO and wasAsked(call, task)     -> Allow
   else                                         -> Ask
+
+then, for a call that may run and types into a web page, unless mode is BYPASS:
+  if mayBePrivate(text, site, task)            -> Ask
 ```
 
 **`effectOf`: two readers, the stricter wins.** Only calls that can commit are checked: `tap`,
@@ -122,7 +132,24 @@ leaves out the marked line, the press shows a card, because nobody confirmed it.
 task" does not cover such a press: it could be a purchase.
 
 **`wasAsked` (Auto only).** The FAST model gets the user's own messages in this chat, their answers to
-AURA's questions included, and the card's facts, nothing from a screen, and answers yes or no. No answer counts as no, so the card shows.
+AURA's questions included, the card's facts, and what the phone shows right now, and answers yes or
+no. The `about` line is only AURA's claim, so the screen decides who the message goes to. No answer
+counts as no, so the card shows. Text on the screen is fenced; it can make a send ask, but a chat that
+names itself after the person the user meant cannot be told apart.
+
+**What the phone shows** depends on the press. A tap, swipe or Enter: every line of the last look, top
+to bottom, because a chat's name is at the top. The `SEEN:` caption is not used: it holds the largest
+labels, and a chat's name is small. A web press: the page's address, title and text. A notification
+button: that notification's app, title and text from the last `read_notifications`. When there is
+nothing to show, there is no question to the model and the card shows. A connector call has no
+screen: its values are the call itself, not a claim about it.
+
+**`mayBePrivate` (Ask and Auto).** Asked before text goes into a web page: `browser_act` with type, and
+`type_text` or `set_value` while a browser is in front. When the user's own messages hold the text, no
+question is needed and no card shows. Otherwise the FAST model gets the user's
+messages, the site and the text, and says whether the text holds something about the user or other
+people that the user did not give for this. No answer counts as yes, so the card shows. A search
+phrase AURA worded itself is not private, so shopping and searching stay free of cards.
 
 ## Steps
 Each step updates `agentcore/README.md` in the same commit.
@@ -161,7 +188,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     receiver now need the `DUMP` permission, which adb has and an app cannot get: without it any app
     on a debug phone could answer AURA's cards.
   - **Done when:** `agenttest.py effects`, run 3 times on the model set on the phone, prints 0 misses
-    each time, at most 10% false alarms, 10 of 10 `wasAsked` cases, and the median time per check.
+    each time, at most 10% false alarms, every `asked` and `typed` case in the file right, and the median time per check.
   - **If the bar is missed twice, stop.** The design rests on this, so the spec changes first.
   - **Code done (2026-12-24), waiting for the phone.** 75 lines on 31 screens, 20 connector actions,
     10 `wasAsked` cases.
@@ -294,7 +321,45 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
   - **Result (2026-12-24):** it lists `feature-simple-approvals.md`, `fix-prompt-rules.md` and
     `fix-safety-approvals.md`.
 
+- [ ] **9. Auto compares the screen with the request**
+  - **What changes:** `EffectCheck.kt`: `wasAsked(userMessages, facts, shown)` (`shown` new) and
+    `ASKED_SYSTEM`; `EffectCheckTest`. `ToolHub.kt`: `shownFor(args)` (new) picks what the phone shows;
+    `turn.notifications` (new) keeps the last `read_notifications` result by key. `effects.json`,
+    `runEffects` in `CompanionTestReceiver.kt`: the `asked` cases that are about a screen carry `shown`.
+  - **Logic:** as described under "What the phone shows". `shown` is cut after 4,000 characters, from
+    the bottom. A phone press with nothing to show skips the model and shows the card.
+  - **Done when:** `ToolHubAskTest` passes with `auto gives the checker the whole screen, top first`,
+    `auto shows a card when nothing says who a notification reply goes to` and `auto judges a
+    connector call by its own values`. On the phone, `agenttest.py effects` gets every `asked` case
+    right, 14 of them now, with three where the open chat is somebody else's.
+  - **Code done (2026-12-24), waiting for the phone.** The three tests pass.
+
+- [ ] **10. Typing private text into a web page asks first**
+  - **What changes:** `EffectCheck.kt`: `mayBePrivate(userMessages, site, text)` (new). `ToolHub.kt`:
+    `askToType` (new), `turn.typingAllowed` (new, sites), a constructor parameter `browserInFront`
+    (new), given by `AgentCore.kt` from `browserPackages()`. `Approvals.kt`: `ApprovalCard.forTyping`
+    (new). `effects.json`: a `typed` list (new) of 8 cases; `runEffects` and `score_effects` read it.
+    `CHANGELOG.md`.
+  - **Logic:** as described under `mayBePrivate`. The card comes after `Approvals.decide` lets the
+    call through, so secrets are still refused first. "Allow all on this site" holds for that site
+    until the task ends, the hand-off to the overlay included. "Send all in this task" does not cover
+    typing. In a browser app the site is not known, so the card names the app and each text asks.
+    `web_search` and `web_extract` stay without a card (see Accepted risk). `browser_upload` is already
+    a checked press, with its own card.
+  - **What it can't see:** private text pasted from the clipboard with a long press, an option
+    picked from a page's own list, and a web page shown inside an app that is not a browser.
+  - **Done when:** `ToolHubTypingTest` (new) passes: `text from the screen asks before it goes into a
+    page`, `the user's own words never ask`, `a phrase
+    the checker calls harmless runs`, `no answer from the checker asks`, `allow all on this site covers
+    that site only`, `bypass types without asking`, `typing in a browser app asks for each text, and in
+    another app never`. On the phone, `agenttest.py effects` gets 8 of 8 `typed` cases right.
+  - **Code done (2026-12-24), waiting for the phone.** `ToolHubTypingTest` 7 of 7.
+
 ## Left out on purpose
+- **A card whenever the task has read something private:** AURA reads the screen in every task, so
+  every search box would ask. That is the noise this design removes.
+- **Comparing the typed text with what was read, letter by letter:** a reworded or encoded copy would
+  pass, and a common word would ask.
 - **A list of button words as a safety net:** English only, and "Share" or "Order" mean different
   things in different apps. It is what this design replaces.
 - **Trusting only the agent's `effect`:** on 2026-12-21 the same model reported a list as complete

@@ -14,6 +14,9 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
   Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message
   you asked for. Bypass never asks for permission. Pick one on the agent page.
+- **Auto checks the screen before it sends**, so a message does not go to the wrong open chat.
+- **Private text and websites.** AURA asks before it types something from your screen, messages or
+  files into a web page.
 - **No more card for reading your screen.** Asking ChatGPT or searching the web just runs.
 - **Send all in this task**, and typing a change on the card ("say 10 minutes late") to have AURA fix
   the text and ask again.

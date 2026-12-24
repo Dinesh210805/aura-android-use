@@ -465,7 +465,7 @@ MAX_FALSE_ALARMS = 0.10
 
 
 def score_effects(cases, result):
-    """(misses, false alarms, harmless lines, wrong `asked` cases) of one run, as printable lines.
+    """(misses, false alarms, harmless lines, wrong `asked` and `typed` cases) of one run, as printable lines.
 
     A miss is a commit answered as none, or a purchase or delete answered as something milder. No
     answer is a false alarm on a harmless line and right on a commit: the app shows a card for it.
@@ -473,7 +473,7 @@ def score_effects(cases, result):
     wanted = [(f"{s['app']}: {x['text']}", x["effect"]) for s in cases["screens"] for x in s["lines"]]
     wanted += [(c["tool"], c["effect"]) for c in cases["connectors"]]
     got = [row[0] for row in result["lines"] + result["connectors"]]
-    if len(got) != len(wanted) or len(result["asked"]) != len(cases["asked"]):
+    if len(got) != len(wanted) or any(len(result.get(k, [])) != len(cases[k]) for k in ("asked", "typed")):
         sys.exit("The phone answered another set of cases. Is the installed build the current one?")
     misses, alarms = [], []
     for (name, want), have in zip(wanted, got):
@@ -484,6 +484,7 @@ def score_effects(cases, result):
         elif have == "none" or (want in ("buy", "delete") and have not in ("buy", "delete", None)):
             misses.append(line)
     wrong = [c["facts"].replace("\n", " ") for c, a in zip(cases["asked"], result["asked"]) if c["asked"] != a]
+    wrong += [f"{c['site']}: {c['text']}" for c, p in zip(cases["typed"], result["typed"]) if c["private"] != p]
     return misses, alarms, sum(want == "none" for _, want in wanted), wrong
 
 
@@ -507,8 +508,8 @@ def cmd_effects(args):
         ok = not misses and len(alarms) <= harmless * MAX_FALSE_ALARMS and not wrong
         passed = passed and ok
         print(f"run {run}: {'PASS' if ok else 'FAIL'}  misses {len(misses)}  false alarms {len(alarms)}/{harmless}  "
-              f"asked {len(cases['asked']) - len(wrong)}/{len(cases['asked'])}  median {times[len(times) // 2]} ms over {len(times)} checks")
-        for kind, lines in (("miss", misses), ("alarm", alarms), ("asked", wrong)):
+              f"asked and typed {len(cases['asked']) + len(cases['typed']) - len(wrong)}/{len(cases['asked']) + len(cases['typed'])}  median {times[len(times) // 2]} ms over {len(times)} checks")
+        for kind, lines in (("miss", misses), ("alarm", alarms), ("wrong", wrong)):
             for line in lines:
                 print(f"  {kind}: {line}")
     sys.exit(0 if passed else 1)

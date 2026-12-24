@@ -678,7 +678,7 @@ class CompanionTestReceiver : BroadcastReceiver() {
      * model set on the phone. Touches no other app and changes nothing.
      * - Contract: one new checker per run, and each screen's lines pressed in order, as in a real
      *   task. The summary is JSON: `lines`, `connectors` (each `[effect or null, ms, asked]`) and
-     *   `asked` (booleans), in the file's order.
+     *   `asked` and `typed` (booleans), in the file's order.
      * - Change together: `cmd_effects` in `benchmark/agenttest/agenttest.py`.
      */
     private suspend fun runEffects(app: Context): String {
@@ -705,9 +705,12 @@ class CompanionTestReceiver : BroadcastReceiver() {
             timed(Press(it.text("tool").substringBefore('_'), it.text("tool"), words = it.getValue("args").toString()))
         }
         val asked = cases.getValue("asked").jsonArray.map { it.jsonObject }.map { case ->
-            JsonPrimitive(check.wasAsked(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("facts")))
+            JsonPrimitive(check.wasAsked(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("facts"), case["shown"]?.jsonPrimitive?.content))
         }
-        val out = JsonObject(mapOf("lines" to JsonArray(lines), "connectors" to JsonArray(connectors), "asked" to JsonArray(asked)))
+        val typed = cases.getValue("typed").jsonArray.map { it.jsonObject }.map { case ->
+            JsonPrimitive(check.mayBePrivate(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("site"), case.text("text")))
+        }
+        val out = JsonObject(mapOf("lines" to JsonArray(lines), "connectors" to JsonArray(connectors), "asked" to JsonArray(asked), "typed" to JsonArray(typed)))
         return report("effects", "", true, out.toString(), emptyList(), now() - start)
     }
 

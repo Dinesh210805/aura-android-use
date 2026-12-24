@@ -189,7 +189,7 @@ object Approvals {
  * - [Answer.Change] is anything that is neither a yes nor a no, in any language: it goes back to the
  *   agent, and nothing runs. So an unclear answer can never approve a step.
  */
-class ApprovalCard(private val judged: Judged, private val title: String, private val details: List<String>, private val canSendAll: Boolean) {
+class ApprovalCard(private val judged: Judged, private val title: String, private val details: List<String>, private val canSendAll: Boolean, allLabel: String? = null) {
 
     sealed interface Answer {
         data object Yes : Answer
@@ -206,7 +206,7 @@ class ApprovalCard(private val judged: Judged, private val title: String, privat
         judged.effect == Effect.DELETE -> "Delete"
         else -> "Allow"
     }
-    private val all = (if (judged.effect == Effect.CHANGE) "Allow" else "Send") + " all in this task"
+    private val all = allLabel ?: ((if (judged.effect == Effect.CHANGE) "Allow" else "Send") + " all in this task")
     private val offersAll = canSendAll && judged.confirmed && judged.effect in setOf(Effect.MESSAGE, Effect.POST, Effect.CHANGE)
 
     val text: String = (listOf(title) + details.filter(String::isNotBlank).map { cut(SecretPatterns.redact(it.trim())) }).joinToString("\n\n")
@@ -243,6 +243,15 @@ class ApprovalCard(private val judged: Judged, private val title: String, privat
             val note = "AURA couldn't check what this does.".takeUnless { judged.confirmed }
             return ApprovalCard(judged, title, listOfNotNull(note, about, typed?.trim()?.takeIf(String::isNotEmpty)?.let { "\u201C$it\u201D" }), canSendAll = true)
         }
+
+        /**
+         * The card before private [text] goes into the website (or browser app) [site], which can read it
+         * at once. [siteKnown] is false in a browser app: a yes to "this site" would then cover every site.
+         */
+        fun forTyping(site: String, text: String, siteKnown: Boolean): ApprovalCard = ApprovalCard(
+            Judged(Effect.CHANGE, confirmed = true, line = "Type"), "Type this into $site?", listOf("\u201C${text.trim()}\u201D"),
+            canSendAll = siteKnown, allLabel = "Allow all on this site",
+        )
 
         /** The card for a connected service's call, with every value it carries. */
         fun forConnector(judged: Judged, connector: String, actions: List<String>, argsText: String): ApprovalCard {

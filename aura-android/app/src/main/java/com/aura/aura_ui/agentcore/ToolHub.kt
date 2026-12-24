@@ -16,6 +16,7 @@ import ai.koog.serialization.kotlinx.toKotlinxJsonObject
 import ai.koog.serialization.typeToken
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.bridge.BrowserSessionMode
 import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.tools.ScreenSnapshot
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -197,11 +199,25 @@ class TurnState(
             if (question == null) text else "$text [answer to the assistant's question: ${question.replace(Regex("[\\[\\]\\s]+"), " ").take(ToolHub.MAX_QUESTION)}]"
         }
 
+    /** True when the user's own words hold [text], in any case and spacing. AURA's questions do not count. */
+    @Synchronized
+    fun userSaid(text: String): Boolean = plain(text).let { wanted -> wanted.isEmpty() || said.any { wanted in plain(it.text) } }
+
+    private fun plain(text: String) = text.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** Sites the user let AURA type anything into until this task ends. */
+    val typingAllowed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The last `read_notifications`: what each one says, by its key. */
+    @Volatile
+    var notifications: Map<String, String> = emptyMap()
+
     /** Takes over what the user said and allowed in [chatTurn], which handed its task to this turn. */
     @Synchronized
     fun continueFrom(chatTurn: TurnState) {
         said += synchronized(chatTurn) { chatTurn.said.toList() }
         sendAll = chatTurn.sendAll
+        typingAllowed += chatTurn.typingAllowed
     }
 
     /**
@@ -377,6 +393,8 @@ class ToolHub(
      * for a browser (one app that holds every site) and when the app is unknown.
      */
     private val screenPlace: suspend () -> String? = { null },
+    /** True when the app in front is a browser, so what is typed there goes to a website. True when unsure. */
+    private val browserInFront: suspend () -> Boolean = { false },
     private val settings: () -> SafetySettings = { SafetySettings() },
     /** The readable run log. Null in tests. */
     private val journal: RunJournal? = null,
@@ -810,6 +828,7 @@ class ToolHub(
             if (verdict is Verdict.Ask && judged != null) {
                 askFirst(judged, verdict, raw, argsText)?.let { return it }
             }
+            if (limits.mode != ApprovalMode.BYPASS) askToType(args)?.let { return it }
             val outcome = dispatch(args)
             // What was typed has gone out; the next card must not show it again.
             if (!outcome.isError && judged != null && judged.effect != Effect.NONE) turn.lastTyped = null
@@ -840,7 +859,8 @@ class ToolHub(
         /**
          * Puts the card in front of the user. Null when the step may run; otherwise what the model is
          * told instead.
-         * - In AUTO, a step the user's own messages asked for runs with no card.
+         * - In AUTO, a step the user's own messages asked for runs with no card. A press is held
+         *   against what the phone shows ([shownFor]), because `about` is only the agent's claim.
          * - A typed answer that is neither yes nor no goes back to the model as a change. It is an
          *   error result, so a `do_steps` chain stops there.
          */
@@ -853,11 +873,53 @@ class ToolHub(
             }
             if (verdict.unlessAsked) {
                 val started = System.nanoTime()
-                val asked = effects?.wasAsked(turn.userMessages, card.facts) == true
+                val shown = if (spec.origin == ToolOrigin.PHONE) shownFor(raw) else null
+                val blind = spec.origin == ToolOrigin.PHONE && shown == null
+                val asked = !blind && effects?.wasAsked(turn.userMessages, card.facts, shown) == true
                 timing[TIME_CHECK] = (timing[TIME_CHECK] ?: 0) + msSince(started)
                 journal?.note(turn.runId, if (asked) "You asked for this step, so no card" else "Not clearly something you asked for", card.text)
                 if (asked) return null
             }
+            return put(card) { turn.sendAll = true }
+        }
+
+        /** What the phone shows where this press lands, top first, or null when nothing is known about it. */
+        private fun shownFor(args: JsonObject): String? = when {
+            spec.name == NOTIFICATION_ACTION -> turn.notifications[(args["key"] as? JsonPrimitive)?.contentOrNull]
+            spec.name.startsWith(BROWSER_PREFIX) -> turn.pages[sessionOf(args)]?.let { page ->
+                listOf("url", "title", "text").mapNotNull { (page[it] as? JsonPrimitive)?.contentOrNull }.joinToString("\n")
+            }
+            else -> controls().sortedWith(compareBy({ it.bounds.y1 }, { it.bounds.x1 })).joinToString("\n") { it.line }
+        }?.takeIf(String::isNotBlank)
+
+        /**
+         * Asks before private text goes into a website, which can read it before anything is submitted.
+         * Null when the call may run.
+         * - Contract: no card for words the user gave, for a site they allowed, or when
+         *   [EffectCheck.mayBePrivate] clearly says no.
+         */
+        private suspend fun askToType(args: JsonObject): ToolOutcome? {
+            fun arg(name: String) = (args[name] as? JsonPrimitive)?.contentOrNull
+            val page = turn.pages[sessionOf(args)]
+            val host = (page?.get("url") as? JsonPrimitive)?.contentOrNull?.substringAfter("://")?.substringBefore('/')?.takeIf(String::isNotBlank)
+            val (site, text) = when {
+                spec.name == BROWSER_ACT && BrowserAction.parse(arg("action")) == BrowserAction.TYPE ->
+                    (host ?: UNKNOWN_SITE) to arg("value")
+                spec.name in TYPING && runCatching { browserInFront() }.getOrDefault(true) ->
+                    (runCatching { appLabel() }.getOrNull() ?: UNKNOWN_SITE) to (arg("text") ?: arg("value"))
+                else -> return null
+            }
+            if (text.isNullOrBlank() || site in turn.typingAllowed || turn.userSaid(text)) return null
+            val started = System.nanoTime()
+            val private = effects?.mayBePrivate(turn.userMessages, site, text) != false
+            timing[TIME_CHECK] = (timing[TIME_CHECK] ?: 0) + msSince(started)
+            if (!private) return null
+            val siteKnown = spec.name == BROWSER_ACT && host != null
+            return put(ApprovalCard.forTyping(site, text, siteKnown)) { turn.typingAllowed += site }
+        }
+
+        /** Shows [card] and waits. Null when the user said yes; [onAll] runs when they said yes to all. */
+        private suspend fun put(card: ApprovalCard, onAll: () -> Unit): ToolOutcome? {
             journal?.ask(turn.runId, card.text)
             val asked = System.nanoTime()
             val answer = broker.ask(turn, card.text, card.options, confirm = true, canChange = true)
@@ -868,7 +930,7 @@ class ToolHub(
             journal?.note(turn.runId, if (answer == null) "You did not answer within 2 minutes" else "You answered: $answer", ok = yes)
             return when (read) {
                 ApprovalCard.Answer.Yes -> null
-                ApprovalCard.Answer.YesToAll -> null.also { turn.sendAll = true }
+                ApprovalCard.Answer.YesToAll -> null.also { onAll() }
                 ApprovalCard.Answer.No -> ToolOutcome(Approvals.DECLINED, isError = true)
                 is ApprovalCard.Answer.Change -> {
                     turn.heard(read.text)
@@ -1007,6 +1069,7 @@ class ToolHub(
             }
             if (!result.isError && spec.risk != ToolRisk.READ && spec.origin == ToolOrigin.PHONE) turn.noteAction()
             if (spec.name.startsWith(BROWSER_PREFIX)) keepPage(args, result)
+            if (spec.name == READ_NOTIFICATIONS && !result.isError) turn.notifications = notificationsIn(result.text)
             val repeat = if (result.isError) turn.noteFailure(callKey(args)) else 0
             val hint = if (repeat >= WARN_AFTER_FAILURES) "\nThis exact call has now failed $repeat times. Do not repeat it." else ""
             // Each look gets an id in the task's screen history, so the model can come back to it.
@@ -1116,6 +1179,17 @@ class ToolHub(
                 "and press again. If it is a question or a different request, answer it first."
         internal const val MADE_UP_LINK = "Nobody gave you this link. Find the page with web_search."
         private const val NOTIFICATION_ACTION = "notification_action"
+        private const val READ_NOTIFICATIONS = "read_notifications"
+        private const val BROWSER_ACT = "browser_act"
+        private const val UNKNOWN_SITE = "this website"
+
+        /** App, title and text of each notification in a `read_notifications` result, by its key. */
+        private fun notificationsIn(text: String): Map<String, String> = runCatching {
+            ((json.parseToJsonElement(text) as JsonObject)["notifications"] as JsonArray).filterIsInstance<JsonObject>().associate { n ->
+                fun field(name: String) = (n[name] as? JsonPrimitive)?.contentOrNull
+                field("key").orEmpty() to listOfNotNull(field("app_name"), field("title"), field("text")).joinToString("\n")
+            }
+        }.getOrDefault(emptyMap())
 
         /** What the agent adds to a phone call for AURA, not for the phone. */
         private val NOTE_PARAMS = setOf(PhoneToolSource.SEEN_PARAM, PhoneToolSource.EFFECT_PARAM, PhoneToolSource.ABOUT_PARAM)
