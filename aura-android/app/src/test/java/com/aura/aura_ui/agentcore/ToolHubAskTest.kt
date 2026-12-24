@@ -90,6 +90,16 @@ class ToolHubAskTest {
     }
 
     @Test
+    fun `a link in AURA's own question is not one the user gave`() {
+        val question = """{"question":"Open https://made.up/?q=secret or not?"}"""
+        assertFalse(runBlocking { hub("yes").callAs(turn, "ask_user", question) }.isError)
+        assertFalse(turn.seenLinks.allows("https://made.up/?q=secret"))
+        assertTrue(turn.userMessages.single(), turn.userMessages.single().startsWith("yes [answer to the assistant's question: "))
+        runBlocking { hub("use https://real.site/page").callAs(turn, "ask_user", question) }
+        assertTrue(turn.seenLinks.allows("https://real.site/page"))
+    }
+
+    @Test
     fun `Cancel is a decline`() {
         assertEquals(Approvals.DECLINED, hub("Cancel").press().text)
         assertEquals(0, phone.calls.size)

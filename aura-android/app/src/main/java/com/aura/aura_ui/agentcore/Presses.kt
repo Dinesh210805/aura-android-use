@@ -128,15 +128,14 @@ object Presses {
      * A click, submit or upload on a web page; [page] is the last result of that browser session.
      * - Why the place is the address with a hash of the page's words: a site writes both its button
      *   words and what they do, so an answer holds only for the page exactly as it was judged.
-     * - [Built.Unknown] too when the call names another `generation` than [page]: its numbers then
+     * - [Built.Unknown] too when the call names another `generation` than [page], or an unreadable one: its numbers then
      *   belong to a page that is gone.
      */
     fun onPage(tool: String, args: JsonObject, page: JsonObject?): Built {
         val action = if (tool == "browser_upload") null else BrowserAction.parse(args.text("action"))
         if (tool == "browser_act" && action != BrowserAction.CLICK && action != BrowserAction.SUBMIT) return Built.Harmless
         val elements = (page?.get("elements") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        val generation = args.int("generation")
-        if (generation != null && generation != page?.int("generation")) return Built.Unknown
+        if ("generation" in args && args.int("generation") != page?.int("generation")) return Built.Unknown
         val id = args.int("el_id")
         val target = elements.firstOrNull { it.int("el_id") == id && id != null } ?: return Built.Unknown
         fun named(e: JsonObject) = !e.text("label").isNullOrBlank()

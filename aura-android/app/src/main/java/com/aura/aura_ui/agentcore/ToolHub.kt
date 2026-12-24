@@ -186,10 +186,14 @@ class TurnState(
     /** What the user themselves said in this chat, oldest first: messages, answers, changes typed on a card. */
     val userMessages: List<String> @Synchronized get() = said.toList()
 
+    /**
+     * Records the user's own words. [question] is what AURA asked to get them: it gives a short
+     * answer its meaning, but it is AURA's text, so a link in it is not one the user gave.
+     */
     @Synchronized
-    fun heard(text: String) {
+    fun heard(text: String, question: String? = null) {
         seenLinks.user(text)
-        said += text
+        said += if (question == null) text else "$text [answer to the assistant's question: ${question.replace(Regex("\\s+"), " ")}]"
     }
 
     /** Estimated prompt size right after the last compaction; see `AgentEngine.compactIfOver`. */
@@ -613,7 +617,7 @@ class ToolHub(
         when (val answer = broker.ask(turn, question, options)) {
             null -> SourceResult("The user did not answer. Do not take the step you asked about.", isError = true)
             else -> {
-                turn.heard("(asked \"$question\") $answer")
+                turn.heard(answer, question)
                 SourceResult("The user answered: $answer")
             }
         }

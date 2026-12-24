@@ -95,6 +95,7 @@ class ToolHubEffectTest {
         val later = (Presses.onPage("browser_act", args("""{"action":"click","el_id":1}"""), changed) as Presses.Built.Check).presses.single()
         assertTrue(click.place != null && later.place != click.place)
         assertEquals(Presses.Built.Unknown, on("""{"action":"click","el_id":1,"generation":3}"""))
+        assertEquals(Presses.Built.Unknown, on("""{"action":"click","el_id":1,"generation":"x"}"""))
         val submit = (on("""{"action":"submit","el_id":2}""") as Presses.Built.Check).presses.single()
         assertEquals("Submit the form, from textbox: Coupon", submit.pressed)
         assertFalse(submit.named)
