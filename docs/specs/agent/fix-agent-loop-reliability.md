@@ -52,7 +52,8 @@ nothing over-built.
     `releasePhone` (new)); `AgentCore` (`phone.startTask` runs at the claim).
   - **Logic:** Running, status, plan and live text belong to a chat. A foreground turn owns the phone
     from its first screen tool or phone action until it ends; another turn's such call is refused with
-    a sentence saying another task has it. A background turn never owns it.
+    a sentence saying another task has it. A background turn never owns it. A question shows only in the
+    chat that asked it, so an answer cannot reach another chat's task.
   - **Done when:** `ToolHubPhoneTest` (new) passes for both turns and for the release.
 - [x] **4. A failed background run is not an answer.**
   - **What changes:** `JobRunner.run`.
@@ -94,9 +95,10 @@ nothing over-built.
     `executeAgent`); `AgentCore.handOff`, `runTask`.
   - **Logic:** Found while rechecking. `ACTION_RUN_TASK` was read as a benchmark task whoever sent it,
     so a chat's hand-off ran with `remember = false` and `runTask` deleted the chat at the end. The
-    intent now names the chat it continues; without one it is a benchmark task. A hand-off that
-    arrives while the overlay is running something starts when that ends.
-  - **Done when:** `:app:assembleDebug` builds, and on the device a chat task that moved to the overlay
+    intent now names the chat it continues; without one it is a benchmark task. While another
+    turn has the phone a chat is refused instead of handed over, and an overlay that is busy or paused
+    says so in the chat.
+  - **Done when:** `ToolHubPhoneTest` shows a refused hand-over, and on the device a chat task that moved to the overlay
     is still in the chat list when it ends.
 - [x] **10. The docs match the code.**
   - **What changes:** `agentcore/README.md`, `AGENTS.md`.

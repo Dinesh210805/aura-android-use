@@ -392,6 +392,11 @@ class AgentCore private constructor(private val app: Context) {
         )
     }
 
+    /** Says in the chat why the overlay did not take over its task. */
+    fun handOffRefused(threadId: String, why: String) {
+        background.launch { threads.append(threadId, ItemKind.NOTICE, why) }
+    }
+
     /**
      * Run one request behind the call shape of the agent under `agent/`, so the overlay and the
      * voice companion can use either agent.

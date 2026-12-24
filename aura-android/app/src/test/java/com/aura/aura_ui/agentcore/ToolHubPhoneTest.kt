@@ -1,7 +1,11 @@
 package com.aura.aura_ui.agentcore
 
 import ai.koog.agents.core.tools.ToolDescriptor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +42,28 @@ class ToolHubPhoneTest {
         assertTrue(hub.releasePhone(first))
         assertFalse(second.does("tap").isError)
         assertEquals(2, claims)
+    }
+
+    @Test
+    fun `a chat hands over only while the phone is free, and does not take it itself`() {
+        val busy = turn().also { it.does("tap") }
+        val chat = TurnState("chat", RunMode.FOREGROUND, handsOffScreen = true, sink = {})
+        assertEquals(ToolHub.PHONE_BUSY, chat.does("load_toolset", """{"name":"screen"}""").text)
+        assertFalse(chat.handedOff)
+        hub.releasePhone(busy)
+        chat.does("load_toolset", """{"name":"screen"}""")
+        assertTrue(chat.handedOff)
+        assertFalse(hub.hasPhone(chat))
+    }
+
+    @Test
+    fun `a question names the chat that asked it`() = runBlocking {
+        val broker = UserBroker()
+        val answer = async(Dispatchers.Default) { broker.ask(TurnState("chat a", RunMode.FOREGROUND, sink = {}), "Which one?", listOf("A", "B")) }
+        val asked = withTimeout(20_000) { broker.pending.first { it.isNotEmpty() } }.single()
+        assertEquals("chat a", asked.threadId)
+        broker.answer(asked.id, "B")
+        assertEquals("B", answer.await())
     }
 
     @Test

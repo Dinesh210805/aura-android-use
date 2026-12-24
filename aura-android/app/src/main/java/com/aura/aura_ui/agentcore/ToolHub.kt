@@ -387,11 +387,13 @@ class UserBroker(
 ) {
 
     /**
+     * - [threadId]: the chat that asks. Chats run side by side, so an answer given in another one is not for it.
      * - [isConfirm]: the question stands in front of a step, so its first option is the yes and its last the no.
      * - [canChange]: a typed answer is a change to that step, so the surface offers a text field too.
      */
     data class Pending(
         val id: String,
+        val threadId: String,
         val question: String,
         val options: List<String>,
         val isConfirm: Boolean = false,
@@ -410,7 +412,7 @@ class UserBroker(
             turn.emit(AgentEvent.UserPromptRequested(UUID.randomUUID().toString(), question, options))
             return routed.getOrNull()
         }
-        val prompt = Pending(UUID.randomUUID().toString(), question, options, confirm, canChange)
+        val prompt = Pending(UUID.randomUUID().toString(), turn.threadId, question, options, confirm, canChange)
         val answer = CompletableDeferred<String?>()
         waiting[prompt.id] = answer
         _pending.update { it + prompt }
@@ -499,6 +501,8 @@ class ToolHub(
     /** True while [turn] has the phone. */
     fun hasPhone(turn: TurnState): Boolean = phoneOwner.get() === turn
 
+    private fun phoneFreeFor(turn: TurnState): Boolean = phoneOwner.get().let { it == null || it === turn }
+
     /** Lets the next turn have the phone. Returns whether [turn] had it. */
     fun releasePhone(turn: TurnState): Boolean = phoneOwner.compareAndSet(turn, null)
 
@@ -508,8 +512,8 @@ class ToolHub(
      *   and never holds it, so it cannot keep the user's own task waiting.
      */
     private suspend fun claimPhone(turn: TurnState): Boolean {
-        val owner = phoneOwner.get()
-        if (owner != null || turn.mode == RunMode.BACKGROUND) return owner == null || owner === turn
+        if (hasPhone(turn)) return true
+        if (turn.mode == RunMode.BACKGROUND) return phoneFreeFor(turn)
         if (!phoneOwner.compareAndSet(null, turn)) return false
         onPhoneClaimed()
         return true
@@ -888,13 +892,16 @@ class ToolHub(
                     ?.let { turn.screens.annotate(it.take(MAX_NOTE_CHARS)) }
             }
             val wantsScreen = wantsScreen(args)
-            if (turn.handsOffScreen && wantsScreen) {
-                turn.handedOff = true
-                return ToolOutcome("Handing this task to the overlay.")
-            }
-            if ((wantsScreen || spec.name in ContextAssembler.SCREEN_CHANGING || spec.name.startsWith(BROWSER_PREFIX)) && !claimPhone(turn)) {
+            val handOff = turn.handsOffScreen && wantsScreen
+            val needsPhone = wantsScreen || spec.name in ContextAssembler.SCREEN_CHANGING || spec.name.startsWith(BROWSER_PREFIX)
+            // A hand-off only checks: the overlay's turn is the one that takes the phone.
+            if (needsPhone && !(if (handOff) phoneFreeFor(turn) else claimPhone(turn))) {
                 journal?.note(turn.runId, "Another task has the phone; refused ${spec.name}", ok = false)
                 return ToolOutcome(PHONE_BUSY, isError = true)
+            }
+            if (handOff) {
+                turn.handedOff = true
+                return ToolOutcome("Handing this task to the overlay.")
             }
             val traceLabel = (args["som_id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let(elementLabel)
             val argsText = args.toString()

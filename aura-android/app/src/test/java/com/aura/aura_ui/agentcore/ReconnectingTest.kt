@@ -1,6 +1,10 @@
 package com.aura.aura_ui.agentcore
 
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,6 +36,16 @@ class ReconnectingTest {
             assertEquals(1, calls)
         }
         assertEquals("on 2", line.use { "on $it" })
+    }
+
+    @Test
+    fun `stopping one call leaves the connection open for the others`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val stopped = launch { line.use { started.complete(Unit); awaitCancellation() } }
+        started.await()
+        stopped.cancelAndJoin()
+        assertEquals("on 1", line.use { "on $it" })
+        assertEquals(emptyList<Int>(), closed)
     }
 
     @Test

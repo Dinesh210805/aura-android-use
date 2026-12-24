@@ -207,7 +207,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val items: StateFlow<List<ItemRow>> = threadId
         .flatMapLatest { id -> id?.let(core.threads::items) ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val prompts: StateFlow<List<UserBroker.Pending>> = core.broker.pending
+
+    /** The open chat's questions; and, for another chat that is waiting for an answer, its id. */
+    val prompts: StateFlow<List<UserBroker.Pending>> =
+        kotlinx.coroutines.flow.combine(threadId, core.broker.pending) { id, all -> all.filter { it.threadId == id } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val askingElsewhere: StateFlow<String?> =
+        kotlinx.coroutines.flow.combine(threadId, core.broker.pending) { id, all -> all.firstOrNull { it.threadId != id }?.threadId }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val running = ofCurrent(false) { it.running }
     val status = ofCurrent(null) { it.status }
     val plan = ofCurrent(null) { it.plan }
@@ -473,6 +480,7 @@ fun AgentChatScreen(
     val current by vm.current.collectAsState()
     val items by vm.items.collectAsState()
     val prompts by vm.prompts.collectAsState()
+    val askingElsewhere by vm.askingElsewhere.collectAsState()
     val running by vm.running.collectAsState()
     val status by vm.status.collectAsState()
     val plan by vm.plan.collectAsState()
@@ -582,6 +590,11 @@ fun AgentChatScreen(
                     AnimatedVisibility(prompts.isNotEmpty()) {
                         prompts.firstOrNull()?.let { prompt ->
                             PromptCard(prompt, vm::answer)
+                        }
+                    }
+                    AnimatedVisibility(askingElsewhere != null) {
+                        PillButton("AURA has a question in another chat", Modifier.padding(start = 16.dp, bottom = 8.dp), filled = true) {
+                            askingElsewhere?.let(vm::open)
                         }
                     }
                     AnimatedVisibility(running) { StatusLine(status.orEmpty()) }

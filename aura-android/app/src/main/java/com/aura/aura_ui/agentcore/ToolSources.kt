@@ -380,13 +380,15 @@ internal class Reconnecting<C : Any>(
         return try {
             call(connection)
         } catch (e: Exception) {
-            drop(connection)
+            // The user stopped this call. The line is fine, and another chat may be using it.
             rethrowIfCancelled(e)
+            drop(connection)
             if (!neverRan(e)) throw e
             val fresh = connection()
             try {
                 call(fresh)
             } catch (again: Exception) {
+                rethrowIfCancelled(again)
                 drop(fresh)
                 throw again
             }
@@ -459,7 +461,12 @@ class ConnectorToolSource(
         specs?.let { return it }
         check(now() >= retryAtMs) { "${config.displayName} did not answer a moment ago." }
         return try {
-            (withTimeoutOrNull(LIST_TIMEOUT_MS) { fetch() } ?: error("${config.displayName} took too long to answer.")).also { specs = it }
+            val listed = withTimeoutOrNull(LIST_TIMEOUT_MS) { fetch() }
+            if (listed == null) {
+                connection.closeNow()
+                error("${config.displayName} took too long to answer.")
+            }
+            listed.also { specs = it }
         } catch (e: Exception) {
             rethrowIfCancelled(e)
             retryAtMs = now() + RETRY_AFTER_MS

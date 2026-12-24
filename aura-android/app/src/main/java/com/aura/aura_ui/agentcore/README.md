@@ -17,14 +17,16 @@ tasks, connectors and a safety gate in front of every tool. The chat is the app'
 for the `screen` toolset it ends with `TurnEnd.HANDED_OFF`, saves what it did, and
 `AgentCore.handOff` sends the request to `AuraOverlayService` (`ACTION_RUN_TASK` with the chat's id in
 `EXTRA_CHAT_THREAD`), where the user sees the transcript and can pause. The overlay's turn continues in
-the chat's thread with the toolset already loaded, and with what the user said and allowed so far; if
-the overlay is busy, it starts when that run ends. This is skipped when the overlay cannot be drawn;
+the chat's thread with the toolset already loaded, and with what the user said and allowed so far.
+While another task has the phone the turn is refused with `PHONE_BUSY` and is not handed over; an
+overlay that is busy or paused says so in the chat (`handOffRefused`). Nothing waits in a queue. This is skipped when the overlay cannot be drawn;
 the chat then drives the screen itself. `ACTION_RUN_TASK` without a chat id is a benchmark task.
 
 **Chats run side by side, one has the phone.** Each chat runs one turn at a time (`turnLocks`), and
 different chats do not wait for each other. A foreground turn gets the phone with its first screen,
 browser or phone-changing call (`ToolHub.claimPhone`) and keeps it until it ends; the same call from
-another turn is refused with `PHONE_BUSY`. A background turn may look while nobody has the phone.
+another turn is refused with `PHONE_BUSY`. A background turn may look while nobody has the phone. A question
+belongs to the chat that asked (`UserBroker.Pending.threadId`); another open chat shows a button to it.
 
 **Adding to a running task.** `AgentEngine.steer` hands a message and its files to the running turn; the
 model gets it with its next request. Before it ends, the loop checks for waiting messages and closes the

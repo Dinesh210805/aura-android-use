@@ -226,6 +226,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         const val ACTION_RUN_TASK = "com.aura.RUN_TASK"
         const val EXTRA_TASK_TEXT = "task_text"
 
+        private const val OVERLAY_BUSY = "I couldn't start this: the overlay is still working on another task. Ask me again when it is done."
+
         /** The chat [ACTION_RUN_TASK] continues. Without it the task is a benchmark's, kept out of memory. */
         const val EXTRA_CHAT_THREAD = "chat_thread"
 
@@ -646,8 +648,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * agent loop, then shows the final answer (or a friendly error) and returns
      * to IDLE. The run is cancellable via the overlay/notification cancel buttons
      * ([agentRunJob]); only one run is active at a time, and a second request is ignored.
-     * A task handed over by the chat [fromChat] is not ignored, because the chat has already let go
-     * of it: it starts when the active run ends. Cancelling then cancels both.
+     * The chat [fromChat] that handed a task over is told, because it has already let go of it.
      *
      * Note: this is the always-works *typed* floor (Phase 3 slice 1). Speaking the
      * result (TTS) and spoken input (STT) are the next slices.
@@ -655,20 +656,12 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun runOnDeviceAgent(text: String, source: String = "text", fromChat: String? = null) {
         if (text.isBlank()) return
 
-        val active = agentRunJob?.takeIf { it.isActive }
-        if (active != null && fromChat == null) {
+        if (agentRunJob?.isActive == true) {
             Log.d(TAG, "runOnDeviceAgent: a run is already active — ignoring '$text'")
+            fromChat?.let { com.aura.aura_ui.agentcore.AgentCore.get(this).handOffRefused(it, OVERLAY_BUSY) }
             return
         }
-        agentRunJob = serviceScope.launch {
-            try {
-                active?.join()
-            } catch (e: CancellationException) {
-                active?.cancel()
-                throw e
-            }
-            executeAgent(text, source, fromChat)
-        }
+        agentRunJob = serviceScope.launch { executeAgent(text, source, fromChat) }
     }
 
 
@@ -726,6 +719,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             val refusal = "I'm paused on $pausedOn. Say continue to carry on, or drop it to start something new."
             conversationViewModel.addUserMessage(text)
             conversationViewModel.addAssistantMessage(refusal)
+            fromChat?.let { com.aura.aura_ui.agentcore.AgentCore.get(this).handOffRefused(it, refusal) }
             speak(refusal, com.aura.aura_ui.voice.VoiceLoop.After.FOLLOW_UP)
             return
         }
