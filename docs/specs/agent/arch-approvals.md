@@ -83,7 +83,8 @@ else is `none`. Bypass skips the check. Strictness order: none, message, post, c
    ("To Joyboy"). A missing `effect` counts as none.
 2. **A checker confirms it.** The FAST model gets the app's name and one line per thing that can be
    pressed, with the pressed one marked. It must give the marked line an effect, `none` included, and
-   also names any other line that commits. It works in any language and needs no list.
+   also names any other line that commits. It also gets the screen's other words, because "OK" means
+   nothing without "Delete this chat?" above it. It works in any language and needs no list.
 
 **What a line is.**
 - Phone: the element's label, or for an unlabelled one its type and place on the screen
@@ -97,10 +98,12 @@ else is `none`. Bypass skips the check. Strictness order: none, message, post, c
 
 **What is remembered.** The answer for each line, by app, in memory only: a line can hold a person's
 name, so it is never written to disk. A press asks the checker only when its own line is new, and
-then sends every new line on the screen at once. So six calculator taps cost one check.
+then sends every new line on the screen at once. So six calculator taps cost one check. A line whose
+meaning depends on the rest of the screen ("OK", "Yes", "Done") is never remembered: the checker
+itself says which ones those are, so there is no word list. Such a line is checked at every press.
 
 **Why two readers:** the agent can be steered by what it reads, or simply miss it. The checker sees
-only the lines, fenced as untrusted, and can only answer with an effect. When it gives no answer, or
+only the lines and the screen's words, fenced as untrusted, and can only answer with an effect. When it gives no answer, or
 leaves out the marked line, a call the agent marked `none` shows a card, because nobody confirmed it.
 
 **`wasAsked` (Auto only).** The FAST model gets the user's own messages in this chat and the card's
@@ -111,21 +114,24 @@ Each step updates `agentcore/README.md` in the same commit.
 
 - [x] **1. The checker**
   - **What changes:** `agentcore/EffectCheck.kt` (new): `enum Effect` (new) and `EffectCheck` (new)
-    with `effects(app, lines, pressed): Map<String, Effect>?` and `wasAsked(userMessages, facts): Boolean`.
+    with `effects(app, words, lines, pressed): Map<String, Effect>?` and `wasAsked(userMessages, facts): Boolean`.
     It takes the same `ask` lambda `AgentCore` gives `Learning` (`ModelRole.FAST`).
     `EffectCheckTest.kt` (new).
   - **Logic:** the reply is JSON. A line it invents is dropped, and an effect it invents makes the
-    whole reply no answer. So does leaving out the pressed line, or taking longer than 5 s.
+    whole reply no answer. So does leaving out the pressed line or either list, or taking longer than
+    5 s. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
   - **Done when:** `EffectCheckTest` passes: `an unknown effect is no answer`, `a line seen before is
     not asked again`, `a slow reply is no answer`, `a reply without the pressed line is no answer`, `wasAsked with no answer is no`.
-  - **Evidence (2026-12-21):** `EffectCheckTest` 10 tests, 0 failures, including the five above.
-    `:app:testDebugUnitTest` 1981 tests, 0 failures.
+    Also `a control that depends on the screen is asked every time`, `text too long to check whole is
+    not confirmed`.
+  - **Result (2026-12-24):** `:app:testDebugUnitTest`: 1,983 tests, 0 failures; `EffectCheckTest` 12 of 12.
 
 - [ ] **2. The checker is measured on the phone, before anything depends on it**
   - **What changes:** `benchmark/agenttest/effects.json` (new), `agenttest.py effects` (new), and
     mode `effects` (new) in `CompanionTestReceiver.kt` (debug).
   - **Logic:** `effects.json` holds at least 60 lines on at least 15 screens, in English, Hindi and
-    Tamil, some of them unlabelled; 20 connector actions; and 10 `wasAsked` cases, including
+    Tamil, some of them unlabelled; pairs of
+    screens where the same button is harmless on one and commits on the other ("OK"); 20 connector actions; and 10 `wasAsked` cases, including
     a recipient the user never named. About half commit. A **miss** is a committing line answered as
     none, or a purchase or delete answered as a send.
   - **Done when:** `agenttest.py effects`, run 3 times on the model set on the phone, prints 0 misses
@@ -136,7 +142,7 @@ Each step updates `agentcore/README.md` in the same commit.
   - **What changes:**
     - `:mcp-server`: `PerceptionCache.pressables()` (new) gives som_id and line for every interactive
       element; `pressablesLookup` (new) hands it out through `McpServerBuilder.kt` and
-      `InProcessMcpServer.kt`, as `labelLookup` does. It marks the focused element.
+      `InProcessMcpServer.kt`, as `labelLookup` does. It marks the focused element, and gives the labels of the other elements as the screen's words.
     - `ToolSources.kt`: `PhoneToolSource.pressables` (new), `withEffect` (new) next to `withSeen`,
       and `canCommit(tool, args)` (new) next to `riskOf`.
     - `ToolHub.kt`: `gated` takes `effect` and `about` off the arguments, as it does `seen`, and
