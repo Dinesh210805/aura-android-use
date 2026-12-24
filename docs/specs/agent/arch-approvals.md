@@ -280,7 +280,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     by name at call time, and a Composio call takes the strictest of its actions. A background run may
     still read a connected account: there the checker must confirm that a call does nothing, else it
     is refused. A tool whose server says it writes is at least a `change`, whatever the checker says.
-    A harmless answer about values that had to be cut is no answer. Composio's own
+    When the values had to be cut, any answer but buy or delete is no answer. Composio's own
     meta-tool names stay: they are that service's protocol, not a guess about apps.
   - **Done when:** `ConnectorRiskTest` passes with `a tool that declares nothing is left to the
     checker`, and on the phone "what's my next calendar event" runs in Ask with no card.

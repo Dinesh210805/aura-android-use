@@ -10,11 +10,13 @@ import org.junit.Test
 
 class EffectCheckTest {
     @Test
-    fun `a connector call too long to read whole is never confirmed harmless`() = runBlocking {
-        val check = EffectCheck({ _, _ -> """{"pressed":"none","others":{},"depends":[]}""" })
+    fun `a connector call too long to read whole is confirmed only as something that always asks`() = runBlocking {
         fun call(length: Int) = Press("notes", "update_item", words = "x".repeat(length), wordsDecide = true)
-        assertEquals(Effect.NONE, check.effect(call(100)))
-        assertNull(check.effect(call(20_000)))
+        for (effect in Effect.entries) {
+            val check = EffectCheck({ _, _ -> """{"pressed":"${effect.name.lowercase()}","others":{},"depends":[]}""" })
+            assertEquals(effect, check.effect(call(100)))
+            assertEquals(effect.takeIf { it >= Effect.BUY }, check.effect(call(20_000)))
+        }
     }
 
     private val inputs = mutableListOf<String>()

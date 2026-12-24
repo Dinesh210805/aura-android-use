@@ -49,7 +49,7 @@ enum class Effect {
  * - [named] is false when [pressed] only says what a control looks like ("Button, bottom right"):
  *   the next screen can have another one there, so its answer is never remembered.
  * - [wordsDecide] is true when [words] say what the call does, whatever its name (a connector's
- *   values): a harmless answer about words that had to be cut is then no answer.
+ *   values): when they had to be cut, only an answer that always asks (buy, delete) still counts.
  */
 data class Press(
     val app: String,
@@ -99,8 +99,9 @@ class EffectCheck(
             read.effects.filterKeys { it !in read.depends && (press.named || it != pressed) }.forEach { (line, effect) -> known[place to line] = effect }
         }
         val effect = read.effects.getValue(pressed)
-        // The question that gives this control its meaning may be in the part that was cut.
-        return effect.takeUnless { it == Effect.NONE && (press.wordsDecide || pressed in read.depends) && words.length > MAX_WORDS }
+        if (words.length <= MAX_WORDS) return effect
+        // What was cut may hold something stricter, or the question that gives this control its meaning.
+        return effect.takeUnless { if (press.wordsDecide) it < Effect.BUY else it == Effect.NONE && pressed in read.depends }
     }
 
     /** True when the user's own [userMessages] ask for the step [facts] describes. */
