@@ -155,6 +155,27 @@ class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
         loadSkills()
     }
 
+    /** Every app's map, newest first; null until [loadAppMaps] has read them. */
+    val appMaps = MutableStateFlow<List<AppMaps.AppMap>?>(null)
+
+    /** Package to app name, for the maps whose app is installed. */
+    val appLabels = MutableStateFlow(emptyMap<String, String>())
+
+    fun loadAppMaps() = viewModelScope.launch {
+        withContext(Dispatchers.IO) {
+            val maps = core.appMaps.list()
+            val pm = getApplication<Application>().packageManager
+            appLabels.value = maps.mapNotNull { m ->
+                runCatching { m.pkg to pm.getApplicationLabel(pm.getApplicationInfo(m.pkg, 0)).toString() }.getOrNull()
+            }.toMap()
+            appMaps.value = maps
+        }
+    }
+
+    suspend fun deleteAppMap(pkg: String) {
+        withContext(Dispatchers.IO) { core.appMaps.delete(pkg) }
+    }
+
     fun loadLog() = viewModelScope.launch { log.value = withContext(Dispatchers.IO) { core.telemetry.recent() } }
 
     suspend fun runDetail(id: String): RunDetail = withContext(Dispatchers.IO) {

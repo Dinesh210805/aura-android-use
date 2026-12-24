@@ -16,6 +16,7 @@ import com.aura.aura_ui.ui.theme.LocalAura
 import androidx.compose.material.icons.outlined.Cable
 import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Psychology
@@ -108,6 +109,8 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
             AuraRow("Memory", icon = Icons.Outlined.Memory, onClick = { onOpen(AuraRoutes.AGENT_MEMORY) })
             AuraDivider(ICON_INSET)
             AuraRow("Skills", icon = Icons.Outlined.AutoAwesome, onClick = { onOpen(AuraRoutes.AGENT_SKILLS) })
+            AuraDivider(ICON_INSET)
+            AuraRow("App maps", icon = Icons.Outlined.Map, onClick = { onOpen(AuraRoutes.AGENT_APP_MAPS) })
             AuraDivider(ICON_INSET)
             AuraRow("Connectors", icon = Icons.Outlined.Cable, onClick = { onOpen(AuraRoutes.AGENT_CONNECTORS) })
         }

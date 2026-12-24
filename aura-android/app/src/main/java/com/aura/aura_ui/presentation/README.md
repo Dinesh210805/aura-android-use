@@ -55,9 +55,11 @@ presentation/
 | `agent/brain` | `ProviderSettingsScreen.kt`: LLM provider, model and keys |
 | `agent/tools` | `screens/agent/ToolsScreen.kt`: MCP tool list, read/write/agent tags |
 | `agent/hooks` | `screens/agent/HooksScreen.kt`: the tool-call hook chain |
-| `agent/skills` | `SkillsScreen.kt` + `SkillsViewModel.kt` |
-| `agent/memory` | `MemoryScreen.kt` + `MemoryViewModel.kt`: read-only memory inspector |
-| `agent/mcp_servers` | `McpServersScreen.kt` + `McpServersViewModel.kt`: external MCP servers |
+| `agent/skills` | `SkillsPage` in `agentcore/AgentPages.kt` |
+| `agent/app_maps` | `AppMapsPage` in `agentcore/AppMapPages.kt`: the apps AURA has a map of |
+| `agent/app_maps/{pkg}` | `AppMapPage` in `agentcore/AppMapPages.kt`: one app's screens, controls and leads; delete |
+| `agent/memory` | `MemoryPage` in `agentcore/AgentPages.kt`: edit, pin and forget memories |
+| `agent/connectors` | `ConnectorsPage` in `agentcore/ConnectorsUi.kt` |
 | `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode and Gemini key |
 | `agent/voice` | `VoiceSettingsScreen.kt`: TTS voice and previews (`res/raw/voice_preview_*`) |
 | `activity` | `McpSessionLogScreen.kt`: past sessions, newest first |

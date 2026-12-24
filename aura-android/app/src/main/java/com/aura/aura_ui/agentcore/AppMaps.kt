@@ -35,6 +35,9 @@ class AppMaps(
     ) {
         /** The label, or role and region for an unnamed control; also the key of [Screen.leadsTo]. */
         val key: String get() = label ?: "$role · $region"
+
+        /** Seen often enough that the agent reads it; see [MIN_RUNS]. */
+        val used: Boolean get() = runs.size >= MIN_RUNS
     }
 
     /** Where a tap on a control went: the next screen's layout key, and the runs since in which it went elsewhere. */
@@ -59,7 +62,10 @@ class AppMaps(
         /** The version the map was first recorded on, once the app has been updated since; null before. */
         val recordedOn: String? = null,
         val screens: List<Screen> = emptyList(),
-    )
+    ) {
+        /** When a run last went through any of its screens; 0 for a map with none. */
+        val updatedAtMs: Long get() = screens.maxOfOrNull { it.seenAtMs } ?: 0
+    }
 
     /** One reviewed screen of a run: masked controls, the review's name for it, and its exits by layout key. */
     data class Visit(
@@ -73,6 +79,16 @@ class AppMaps(
     fun read(pkg: String): AppMap? = fileOf(pkg)?.takeIf { it.isFile }?.let { f ->
         runCatching { json.decodeFromString(AppMap.serializer(), f.readText()) }.getOrNull()
     }
+
+    /** Every readable map, the most recently updated first. Blocking file I/O. */
+    fun list(): List<AppMap> = dir.listFiles().orEmpty()
+        .filter { it.name.endsWith(".json") }
+        .mapNotNull { read(it.name.removeSuffix(".json")) }
+        .sortedByDescending { it.updatedAtMs }
+
+    /** Deletes [pkg]'s map; the next reviewed run of that app starts a new one. False when there was none. */
+    @Synchronized
+    fun delete(pkg: String): Boolean = fileOf(pkg)?.delete() == true
 
     /** Fold one run's visits to [pkg] into its map. Blocking file I/O. */
     @Synchronized
@@ -141,7 +157,7 @@ class AppMaps(
         val map = read(pkg) ?: return null
         val byKey = map.screens.associateBy { it.layoutKey }
         val screens = map.screens.mapNotNull { s ->
-            val shown = s.controls.filter { it.runs.size >= MIN_RUNS }
+            val shown = s.controls.filter { it.used }
             if (shown.isEmpty()) return@mapNotNull null
             buildString {
                 append("Screen \"").append(s.name.ifBlank { "unnamed" }).append('"')

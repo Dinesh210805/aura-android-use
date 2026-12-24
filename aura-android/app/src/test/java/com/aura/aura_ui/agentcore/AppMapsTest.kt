@@ -51,6 +51,29 @@ class AppMapsTest {
         AppMaps.Visit(setOf(key), labels.map { AppMaps.Control(it, "button", "top-right") }, "Settings", "All settings.", emptyList())
 
     @Test
+    fun `maps are listed newest first and an unreadable file is skipped`() {
+        var time = 1L
+        val timed = AppMaps(dir, version = { installed }, now = { time++ })
+        assertEquals(emptyList<AppMaps.AppMap>(), AppMaps(File(dir, "none"), version = { null }).list())
+        timed.merge("com.old.app", "r1", listOf(visit(1, "Settings")))
+        timed.merge(insta, "r2", listOf(visit(1, "Settings")))
+        File(dir, "com.broken.app.json").writeText("{")
+        File(dir, "com.half.app.json.tmp").writeText("{}")
+        assertEquals(listOf(insta, "com.old.app"), timed.list().map { it.pkg })
+    }
+
+    @Test
+    fun `a deleted map is gone, and a name that is not a package deletes nothing`() {
+        maps.merge(insta, "r1", listOf(visit(1, "Settings")))
+        val outside = File(dir.parentFile, "${dir.name}-keep.json").apply { writeText("{}") }
+        assertFalse(maps.delete("../${dir.name}-keep"))
+        assertTrue(outside.exists() && outside.delete())
+        assertTrue(maps.delete(insta))
+        assertNull(maps.read(insta))
+        assertFalse(maps.delete(insta))
+    }
+
+    @Test
     fun `a control seen in one run is stored but not shown, and shown after a second run`() {
         maps.merge(insta, "r1", listOf(visit(1, "Settings")))
         assertEquals(listOf("Settings"), maps.read(insta)?.screens?.single()?.controls?.map { it.label })

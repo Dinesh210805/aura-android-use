@@ -1,6 +1,6 @@
 # A page that shows the app maps
 
-> **Status:** planned. **Written:** 2026-12-21. **Branch:** main.
+> **Status:** in progress. **Written:** 2026-12-21. **Branch:** main.
 
 ## Goal
 After a run, AURA saves a map of each app it used: the app's screens, their buttons, and where each
@@ -10,9 +10,8 @@ saves things about the user's apps that the user can't see or delete.
 
 The user wants a separate page for app maps, where they can look at each map and delete it.
 
-**Order:** step 1 starts only after the open phone checks in `docs/specs/agent/fix-prompt-rules.md`
-(step 6) and `docs/specs/agent/feature-simple-approvals.md` (step 5) are ticked and that work is
-committed.
+**Order (changed 2026-12-24):** the user asked for all the code first and one phone session at the
+end, so this no longer waits for other phone checks. Steps 2 and 3 stay unticked until theirs have run.
 
 ## End product
 On-device agent → **Knowledge** has a new row, **App maps**. It opens a page with one row per app,
@@ -62,7 +61,7 @@ Everything is read from files on the phone, so the page works offline.
 Each step's README lines go in the same commit, with that README's **Last reviewed** date bumped
 after checking it against the code.
 
-- [ ] **1. The store can list and delete maps**
+- [x] **1. The store can list and delete maps**
   - **What changes:**
     - `agentcore/AppMaps.kt`: `list()` (new), `delete(pkg)` (new), `AppMap.updatedAtMs` (new,
       computed), `Control.used` (new, computed). `render` uses `Control.used` in place of its own
@@ -83,6 +82,7 @@ after checking it against the code.
   - **Done when:** `./gradlew :app:testDebugUnitTest --tests "*AppMapsTest*"` passes with
     `maps are listed newest first and an unreadable file is skipped` and
     `a deleted map is gone, and a name that is not a package deletes nothing`.
+  - **Result (2026-12-24):** `AppMapsTest` passes, both new tests included.
 
 - [ ] **2. The list page**
   - **What changes:**
@@ -109,6 +109,7 @@ after checking it against the code.
     `adb shell run-as com.aura.aura_ui.feature.debug ls files/agentcore/appmaps`. If the phone has no maps
     yet, the page shows the empty text, and a map is then made by running AURA in one app and
     waiting for the after-run review.
+  - **Code done (2026-12-24), waiting for the phone.**
 
 - [ ] **3. One app's map, and delete**
   - **What changes:**
@@ -140,6 +141,7 @@ after checking it against the code.
       reviewed run of an app AURA has not used before);
     - Cancel in the dialog keeps the map. Delete returns to the list without that app, and
       `adb shell run-as com.aura.aura_ui.feature.debug ls files/agentcore/appmaps` no longer shows its file.
+  - **Code done (2026-12-24), waiting for the phone.**
 
 ## Left out on purpose
 - **Putting maps inside the Skills page:** the user asked for a separate page. A skill is

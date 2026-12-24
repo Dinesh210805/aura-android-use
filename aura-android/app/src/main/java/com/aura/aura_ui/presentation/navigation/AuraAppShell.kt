@@ -95,6 +95,8 @@ import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.presentation.components.LocalBack
 import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agentcore.AllChatsPage
+import com.aura.aura_ui.agentcore.AppMapPage
+import com.aura.aura_ui.agentcore.AppMapsPage
 import com.aura.aura_ui.agentcore.ConnectorsPage
 import com.aura.aura_ui.agentcore.MemoryPage
 import com.aura.aura_ui.agentcore.RunLogsPage
@@ -125,6 +127,10 @@ object AuraRoutes {
     const val AGENT_TOOLS = "agent/tools"
     const val AGENT_HOOKS = "agent/hooks"
     const val AGENT_SKILLS = "agent/skills"
+    const val AGENT_APP_MAPS = "agent/app_maps"
+    const val AGENT_APP_MAP = "agent/app_maps/{pkg}"
+
+    fun appMap(pkg: String) = "agent/app_maps/$pkg"
     const val AGENT_MEMORY = "agent/memory"
     const val AGENT_CONNECTORS = "agent/connectors"
 
@@ -260,6 +266,10 @@ fun AuraAppShell(
             composable(AuraRoutes.SCHEDULES) { SchedulesPage() }
             composable(AuraRoutes.AGENT_MEMORY) { MemoryPage() }
             composable(AuraRoutes.AGENT_SKILLS) { SkillsPage() }
+            composable(AuraRoutes.AGENT_APP_MAPS) { AppMapsPage(onOpen = { navController.navigate(AuraRoutes.appMap(it)) }) }
+            composable(AuraRoutes.AGENT_APP_MAP) { entry ->
+                AppMapPage(entry.arguments?.getString("pkg").orEmpty(), onDeleted = { navController.navigateUp() })
+            }
             composable(AuraRoutes.AGENT_CONNECTORS) { ConnectorsPage() }
             composable(AuraRoutes.ACTIVITY) {
                 McpSessionLogScreen(

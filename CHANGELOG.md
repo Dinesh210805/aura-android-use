@@ -19,6 +19,8 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   the text and ask again.
 - **AURA presses Send** when you asked for a message to be sent, instead of leaving it as a draft.
 - AURA opens only web links that you or a search gave it.
+- **App maps.** See the map AURA keeps of each app, and delete any you don't want, in
+  On-device agent → App maps.
 
 ## 1.0.712 (2026-11-25)
 
