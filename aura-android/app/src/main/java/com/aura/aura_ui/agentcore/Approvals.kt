@@ -156,10 +156,9 @@ object Approvals {
     private fun mentions(text: String?, name: String): Boolean {
         val n = name.trim()
         if (text == null || n.isEmpty()) return false
-        if (n.any(Char::isDigit)) {
-            val digits = n.filter(Char::isDigit).takeLast(PHONE_TAIL)
-            return digits.length >= MIN_DENY_DIGITS && digits in text.filter(Char::isDigit)
-        }
+        // A phone number is written with any spacing and prefix. Fewer digits are part of a name ("1mg").
+        val digits = n.filter(Char::isDigit).takeLast(PHONE_TAIL)
+        if (digits.length >= MIN_DENY_DIGITS && digits in text.filter(Char::isDigit)) return true
         return Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(n) + "(?![\\p{L}\\p{N}])").containsMatchIn(text)
     }
 

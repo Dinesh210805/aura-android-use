@@ -75,6 +75,18 @@ class ApprovalsTest {
     }
 
     @Test
+    fun `a blocked name with a digit in it is a name, and a number needs enough digits`() {
+        val s = SafetySettings(ApprovalMode.BYPASS, deniedApps = setOf("1mg"), deniedContacts = setOf("Ravi 2", "+91 98765 43210"))
+        fun refused(c: ToolCallRequest) = Approvals.refusal(c, RunMode.FOREGROUND, s) != null
+        assertTrue(refused(call(app = "Tata 1mg")))
+        assertTrue(refused(call("launch_app", args = """{"app":"1mg"}""")))
+        assertTrue(refused(call("system_intent", args = """{"to":"Ravi 2"}""")))
+        assertTrue(refused(call("system_intent", args = """{"phone_number":"9876543210"}""")))
+        assertFalse(refused(call("system_intent", args = """{"to":"Ravi 21"}""")))
+        assertFalse(refused(call("system_intent", args = """{"hour":"1","label":"mg"}""")))
+    }
+
+    @Test
     fun `secrets are refused in every mode, wherever they would leave from`() {
         for (mode in ApprovalMode.entries) {
             fun refused(c: ToolCallRequest) = decide(null, mode, c) is Verdict.Deny
