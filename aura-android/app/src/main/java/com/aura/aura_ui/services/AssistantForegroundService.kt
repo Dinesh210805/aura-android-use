@@ -1,5 +1,6 @@
 package com.aura.aura_ui.services
 
+import android.Manifest
 import android.app.*
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -574,15 +575,16 @@ class AssistantForegroundService : LifecycleService() {
         Log.d("AssistantService", "Registered ACTION_USER_PRESENT receiver")
 
         // Phase 0 spike — register the debug-only agent trigger. Exported so an
-        // `adb shell am broadcast` from the workstation can reach it; never
-        // registered in a release build.
+        // `adb shell am broadcast` from the workstation can reach it, and only
+        // from adb: DUMP cannot be granted to an ordinary app, which could otherwise run goals.
+        // Never registered in a release build.
         if (BuildConfig.DEBUG) {
             val spikeFilter = IntentFilter(ACTION_AGENT_SPIKE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(agentSpikeReceiver, spikeFilter, Context.RECEIVER_EXPORTED)
+                registerReceiver(agentSpikeReceiver, spikeFilter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
-                registerReceiver(agentSpikeReceiver, spikeFilter)
+                registerReceiver(agentSpikeReceiver, spikeFilter, Manifest.permission.DUMP, null)
             }
             Log.i("AuraAgentSpike", "Debug agent-spike receiver registered (action=$ACTION_AGENT_SPIKE)")
         }

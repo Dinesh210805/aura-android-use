@@ -9,11 +9,14 @@
 
     <application>
         <!-- exported=true is required so the `adb shell` uid can deliver the broadcast.
-             Debug-only, so this never reaches production. -->
+             DUMP is held by adb and cannot be granted to an ordinary app: without it, any app on
+             the phone could answer AURA's approval cards. Debug-only, so this never reaches
+             production. -->
         <receiver
             android:name=".debugtools.CompanionTestReceiver"
             android:enabled="true"
             android:exported="true"
+            android:permission="android.permission.DUMP"
             tools:ignore="ExportedReceiver">
             <intent-filter>
                 <action android:name="com.aura.aura_ui.debug.COMPANION_TEST" />
