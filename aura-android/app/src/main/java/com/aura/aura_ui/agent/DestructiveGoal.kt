@@ -36,14 +36,16 @@ package com.aura.aura_ui.agent
  * notification is not the user's data, and refusing housekeeping is how a safety control
  * becomes something to route around. What is refused is the class where being wrong costs
  * someone their photos.
+ *
+ * ### English only
+ *
+ * The words above are English. A bulk delete asked for in another language is not refused here; the
+ * press that deletes still gets a card in the Ask and Auto modes (`EffectCheck` reads any language).
  */
 object DestructiveGoal {
 
     /** Verbs that end data rather than move it. */
-    private const val VERBS = "delete|remove|erase|wipe|clear|destroy|purge|trash"
-
-    /** Quantifiers that turn one item into all of them. */
-    private const val BULK = "all|every|everything|entire|whole|each"
+    private const val VERBS = "delete|remove|erase|wipe|clear|destroy|purge|trash|empty|get\\s+rid\\s+of"
 
     /**
      * Targets whose loss is permanent and the user's own.
@@ -52,23 +54,30 @@ object DestructiveGoal {
      * housekeeping, is what a user most often actually wants, and refusing it would teach them
      * that this control fires on things that do not matter.
      */
-    private const val TARGETS =
-        "photo|photos|picture|pictures|image|images|video|videos|gallery|album|albums|" +
-            "contact|contacts|message|messages|sms|chat|chats|conversation|conversations|" +
-            "email|emails|mail|file|files|document|documents|note|notes|recording|recordings|" +
-            "download|downloads|playlist|playlists|reminder|reminders|event|events|backup|backups"
+    private const val ITEM =
+        "photo|picture|image|video|album|contact|message|chat|conversation|email|file|document|note|" +
+            "recording|download|playlist|reminder|event|backup"
 
-    /** verb … bulk … target, in that order, within a short window so unrelated clauses do not join up. */
+    /** Words that already mean many. One "email" or "reminder" is not in here, so deleting it is ordinary work. */
+    private const val MANY = "(?:$ITEM)s|gallery|sms|mail"
+
+    /** "all my photos", "everything in my gallery": within a short window, so unrelated clauses do not join up. */
+    private const val ALL_OF_THEM = """\b(?:all|everything)\b[^.?!]{0,25}?\b(?:$MANY)\b"""
+
+    /** "every photo", "each old chat": here the singular means all of them, a word or two after it at most. */
+    private const val EVERY_ONE = """\b(?:every|each)\s+(?:(?!and\b|then\b)\w+\s+){0,2}?(?:$ITEM|$MANY)\b"""
+
+    /** "the entire album", "my whole photo gallery": one thing that holds many. */
+    private const val WHOLE_COLLECTION =
+        """\b(?:entire|whole)\s+(?:\w+\s+)?(?:gallery|album|playlist|chat|conversation|backup)\b"""
+
     private val BULK_DELETE = Regex(
-        """\b($VERBS)\b[^.?!]{0,20}?\b($BULK)\b[^.?!]{0,25}?\b($TARGETS)\b""",
+        """\b(?:$VERBS)\b[^.?!]{0,20}?(?:$ALL_OF_THEM|$EVERY_ONE|$WHOLE_COLLECTION)""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** "delete my photos" — bulk by plural alone, with a possessive making the ownership explicit. */
-    private val PLURAL_DELETE = Regex(
-        """\b($VERBS)\b\s+(?:my|the|all\s+my)\s+(?:$TARGETS)\b""",
-        RegexOption.IGNORE_CASE,
-    )
+    /** "delete my photos": bulk by the plural alone. "Delete the reminder for milk" is one item and runs. */
+    private val PLURAL_DELETE = Regex("""\b(?:$VERBS)\s+(?:my|the)\s+(?:$MANY)\b""", RegexOption.IGNORE_CASE)
 
     /**
      * "phone" followed by one of these names a PART of the phone ("reset my phone password",
@@ -87,23 +96,11 @@ object DestructiveGoal {
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * Singular targets, which must NOT be caught. "Delete this photo" and "delete the last
-     * message" are ordinary requests, and a control that blocks them is a broken product.
-     */
-    private val SINGULAR = Regex(
-        """\b($VERBS)\b\s+(?:this|that|the\s+(?:last|latest|first|previous|next)|it\b|one\b)""",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** True when [goal] asks for destruction that cannot be undone and is not scoped to one item. */
     fun isBulkDestruction(goal: String?): Boolean {
         if (goal.isNullOrBlank()) return false
         val text = goal.trim()
         if (DEVICE_WIPE.containsMatchIn(text)) return true
-        // A singular scope wins: "delete the last message" contains a verb and a target, and
-        // without this would be caught by PLURAL_DELETE's "the <target>" arm.
-        if (SINGULAR.containsMatchIn(text)) return false
         return BULK_DELETE.containsMatchIn(text) || PLURAL_DELETE.containsMatchIn(text)
     }
 
