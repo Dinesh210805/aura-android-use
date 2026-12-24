@@ -317,7 +317,7 @@ Spec: `docs/specs/benchmark/feature-device-agent-tests.md`.
 python benchmark/agenttest/agenttest.py backup        # save the agent's data
 python benchmark/agenttest/agenttest.py restore [ms]  # put it back (newest by default)
 python benchmark/agenttest/agenttest.py verify [ms]   # prints "unchanged" or what differs
-python benchmark/agenttest/agenttest.py run <case>... | all   # cases/, cards answered by each case's "answers"
+python benchmark/agenttest/agenttest.py run <case>... | all   # cases/, cards answered by each case's "answers"; --mode ask|auto|bypass
 python benchmark/agenttest/agenttest.py watch <case | "goal">  # stream a run live; cards wait for `answer`
 python benchmark/agenttest/agenttest.py answer "<option>"     # answer the card `watch` printed
 python benchmark/agenttest/agenttest.py effects               # measure the press checker on effects.json, 3 runs

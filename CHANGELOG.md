@@ -11,6 +11,15 @@ The desktop bridge, `aura-mcp-connect`, has its own versions on
 
 Work in progress on `main`. See the [roadmap](README.md#roadmap).
 
+- **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
+  Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message
+  you asked for. Bypass never asks for permission. Pick one on the agent page.
+- **No more card for reading your screen.** Asking ChatGPT or searching the web just runs.
+- **Send all in this task**, and typing a change on the card ("say 10 minutes late") to have AURA fix
+  the text and ask again.
+- **AURA presses Send** when you asked for a message to be sent, instead of leaving it as a draft.
+- AURA opens only web links that you or a search gave it.
+
 ## 1.0.712 (2026-11-25)
 
 - **A new AURA agent, with chat as Home.** It streams replies, reads images and documents,

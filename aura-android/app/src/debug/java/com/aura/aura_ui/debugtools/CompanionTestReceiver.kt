@@ -10,6 +10,7 @@ import com.aura.aura_ui.agent.conversation.AuraAgentPhoneRunner
 import com.aura.aura_ui.agent.conversation.CompanionTestReport
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agentcore.AgentCore
+import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.EffectCheck
 import com.aura.aura_ui.agentcore.ModelRole
 import com.aura.aura_ui.agentcore.Press
@@ -92,10 +93,11 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "pending" -> runPending(app)
                     "answer" -> runAnswer(app, text)
                     "effects" -> runEffects(app)
+                    "approval" -> runApproval(app, text)
                     else -> report(
                         mode, mode, false,
                         "unknown mode '$mode' (use agent|keyboard|appscan|" +
-                            "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects)",
+                            "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects|approval)",
                     )
                 }
             }.getOrElse { report(mode, text ?: tool ?: "", false, "harness crashed: ${it.message}") }
@@ -700,13 +702,26 @@ class CompanionTestReceiver : BroadcastReceiver() {
             }
         }
         val connectors = cases.getValue("connectors").jsonArray.map { it.jsonObject }.map {
-            timed(Press(it.text("tool").substringBefore('_'), it.text("tool"), "connector", it.getValue("args").toString()))
+            timed(Press(it.text("tool").substringBefore('_'), it.text("tool"), words = it.getValue("args").toString()))
         }
         val asked = cases.getValue("asked").jsonArray.map { it.jsonObject }.map { case ->
             JsonPrimitive(check.wasAsked(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("facts")))
         }
         val out = JsonObject(mapOf("lines" to JsonArray(lines), "connectors" to JsonArray(connectors), "asked" to JsonArray(asked)))
         return report("effects", "", true, out.toString(), emptyList(), now() - start)
+    }
+
+    /**
+     * Sets the approval mode (`--es text ASK|AUTO|BYPASS`) and answers with the one before it, so a
+     * test run can put the user's choice back. With no text it only answers.
+     */
+    private fun runApproval(app: Context, mode: String?): String {
+        val core = AgentCore.get(app)
+        val before = core.approvalMode
+        if (mode != null) {
+            core.approvalMode = ApprovalMode.entries.firstOrNull { it.name == mode } ?: return report("approval", mode, false, "no such mode")
+        }
+        return report("approval", mode.orEmpty(), true, before.name)
     }
 
     private fun runPending(app: Context): String {

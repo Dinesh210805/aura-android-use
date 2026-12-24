@@ -24,9 +24,9 @@ private const val SILENT_HINT =
         "call this again with the next time; device_next_alarm only ever names the earliest one."
 
 private const val CONFIRM_UI_HINT =
-    "Verify via the post_action_observation block. Where a confirmation UI " +
-        "opened (dialer/composer/calendar/share sheet), the user taps the final " +
-        "button — do not try to tap it yourself unless the user asked you to."
+    "The app is open and filled in, but nothing is sent or saved yet: check it in the " +
+        "post_action_observation block. If the user asked for it to be sent, called or saved, press " +
+        "the app's own button yourself. Otherwise leave that press to them."
 
 /**
  * `system_intent` — Android's standard structured verbs, the way system
@@ -43,13 +43,13 @@ internal fun Server.registerSystemIntentTool(bridge: SystemIntentBridge) {
         description = "Fire a standard Android system verb WITHOUT any screen navigation. " +
             "PREFER THIS over launching apps and tapping whenever the goal matches an action: " +
             "set_alarm (hour, minute?, label?) · set_timer (seconds, label?) · " +
-            "dial (phone_number — opens the dialer pre-filled, user places the call) · " +
-            "compose_sms (body, phone_number? — opens the composer pre-filled, user hits send) · " +
+            "dial (phone_number — opens the dialer pre-filled) · " +
+            "compose_sms (body, phone_number? — opens the composer pre-filled) · " +
             "add_calendar_event (title, start?, end? as ISO local datetime like 2026-07-10T15:00, location?, notes?) · " +
             "share_text (text, subject? — opens the share sheet) · " +
             "navigate (destination, mode? drive/walk/bike/transit — opens maps). " +
-            "Alarms/timers are set directly; every other verb only PRE-FILLS a confirmation UI, " +
-            "so the user makes the final decision.",
+            "Alarms/timers are set directly; every other verb only opens the app with the fields filled in. " +
+            "Nothing is sent, called or saved until its own button is pressed: press it when the user asked for that.",
         inputSchema = ToolSchema(
             properties = JsonObject(
                 mapOf(

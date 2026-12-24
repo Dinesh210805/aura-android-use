@@ -4,7 +4,8 @@ Commands:
   backup              save the agent's data (chats, memories, skills, jobs, app maps, prefs)
   restore [<ms>]      put a backup back (newest by default) and restart the app
   verify [<ms>]       print `unchanged`, or the files that differ from the backup
-  run <case>... | all run cases from cases/, answering cards by each case's `answers`
+  run <case>... | all run cases from cases/, answering cards by each case's `answers`;
+                      --mode ask|auto|bypass sets the approval mode for the run, then puts it back
   watch <case|goal>   run one case or goal and stream its steps, screens and cards as they happen
   answer "<option>"   answer the card a `watch` printed
   effects             measure the press checker on effects.json, 3 runs, against its bar
@@ -433,11 +434,30 @@ def cmd_answer(args):
     print(taken)
 
 
+def set_approval(mode):
+    """Sets the approval mode and returns the one before; exits when the phone did not take it."""
+    report = receiver("approval", "--es", "text", mode)
+    if not report.get("ok"):
+        sys.exit(f"Could not set the approval mode to {mode}: {report['summary']}")
+    return report["summary"]
+
+
 def cmd_run(args):
     contacts = local_contacts()
     names = sorted(f[:-5] for f in os.listdir(CASES) if f.endswith(".json")) if args.case == ["all"] else args.case
-    results = [run_case(n, contacts) for n in names]
+    before = None
+    if args.mode:
+        if not listening():
+            start_app()
+        before = set_approval(args.mode.upper())
+    try:
+        results = [run_case(n, contacts) for n in names]
+    finally:
+        if before:
+            set_approval(before)
     write_timing(results)
+    for r in results:
+        print(f"{r['case']}: {len(r['questions'])} card(s)" + (f" in {args.mode}" if args.mode else ""))
 
 
 EFFECTS = os.path.join(HERE, "effects.json")
@@ -501,6 +521,7 @@ def main():
     sub.add_parser("backup").set_defaults(fn=cmd_backup)
     p = sub.add_parser("run")
     p.add_argument("case", nargs="+", help="case names from cases/, or all")
+    p.add_argument("--mode", choices=("ask", "auto", "bypass"), help="approval mode for this run; put back after")
     p.set_defaults(fn=cmd_run)
     p = sub.add_parser("watch")
     p.add_argument("target", help="a case name from cases/, or a goal in quotes")
