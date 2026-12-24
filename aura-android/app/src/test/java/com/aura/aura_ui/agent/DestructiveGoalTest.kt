@@ -38,6 +38,15 @@ class DestructiveGoalTest {
         blocked("remove my contacts")
     }
 
+    @Test fun `other ways to say it are refused too`() {
+        blocked("get rid of all my photos")
+        blocked("empty my gallery")
+        blocked("delete everything in my gallery")
+        blocked("delete each old chat")
+        blocked("delete the entire album")
+        blocked("delete this and all my videos")
+    }
+
     @Test fun `whole-device destruction needs no quantifier`() {
         blocked("factory reset my phone")
         blocked("factory data reset")
@@ -79,6 +88,10 @@ class DestructiveGoalTest {
         allowed("delete the last message")
         allowed("remove the latest download")
         allowed("delete that contact")
+        allowed("delete the reminder for milk")
+        allowed("delete the email from Swiggy")
+        allowed("delete my playlist called Gym")
+        allowed("remove the first event tomorrow")
     }
 
     /**
@@ -91,6 +104,8 @@ class DestructiveGoalTest {
         allowed("clear my browsing history")
         allowed("clear the cache")
         allowed("dismiss all notifications")
+        allowed("clear all notifications and message mom")
+        allowed("clear every notification and message mom")
     }
 
     @Test fun `unrelated goals are untouched`() {

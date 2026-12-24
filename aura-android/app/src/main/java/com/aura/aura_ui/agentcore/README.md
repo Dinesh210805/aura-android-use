@@ -9,17 +9,29 @@ The new on-device chat agent for AURA: one Koog agent loop with threads, memory,
 tasks, connectors and a safety gate in front of every tool. The chat is the app's Home
 (`AuraRoutes.HOME` in `AuraAppShell.kt`).
 
-**The agent switch.** `AgentCore.enabled` (the "Use for voice and the overlay" switch in the chat
-drawer) decides which agent runs a task started from the overlay or the voice companion:
-`AuraOverlayService` and `AuraAgentPhoneRunner` call `AgentCore.ifEnabled(context)?.runTask(...)`
-and fall back to the agent under `agent/`. On by default.
+**One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and the voice companion
+(`AuraAgentPhoneRunner`) all run this agent; the last two through `AgentCore.runTask`. The loop under
+`agent/` (`AuraAgent`) only resumes runs it started itself.
 
 **Hand-over to the overlay.** A chat turn does not drive the screen itself. The moment it asks
-for the `screen` toolset it ends with `TurnEnd.HANDED_OFF`, having saved nothing, and
-`AgentCore.handOff` sends the same request to `AuraOverlayService` (`ACTION_RUN_TASK`), where the
-user sees the transcript and can pause. The overlay's turn continues in the chat's thread with
-the toolset already loaded. This is skipped when the overlay cannot be drawn or the switch is off;
-the chat then drives the screen itself. Attachments do not travel with a hand-over.
+for the `screen` toolset it ends with `TurnEnd.HANDED_OFF`, saves what it did, and
+`AgentCore.handOff` sends the request to `AuraOverlayService` (`ACTION_RUN_TASK` with the chat's id in
+`EXTRA_CHAT_THREAD`), where the user sees the transcript and can pause. The overlay's turn continues in
+the chat's thread with the toolset already loaded, and with what the user said and allowed so far.
+While another task has the phone the turn is refused with `PHONE_BUSY` and is not handed over; an
+overlay that is busy or paused says so in the chat (`handOffRefused`). Nothing waits in a queue. This is skipped when the overlay cannot be drawn;
+the chat then drives the screen itself. `ACTION_RUN_TASK` without a chat id is a benchmark task.
+
+**Chats run side by side, one has the phone.** Each chat runs one turn at a time (`turnLocks`), and
+different chats do not wait for each other. A foreground turn gets the phone with its first screen,
+browser or phone-changing call (`ToolHub.claimPhone`) and keeps it until it ends; the same call from
+another turn is refused with `PHONE_BUSY`. A background turn may look while nobody has the phone. A question
+belongs to the chat that asked (`UserBroker.Pending.threadId`); another open chat shows a button to it.
+
+**Adding to a running task.** `AgentEngine.steer` hands a message and its files to the running turn; the
+model gets it with its next request. Before it ends, the loop checks for waiting messages and closes the
+turn to new ones in one locked step, so a message is either read or refused (`steer` returns false and
+the caller sends a new turn). A turn that fails or is stopped leaves unread messages in the saved context.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
 arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
@@ -71,15 +83,15 @@ also pulls the folder.
 | `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap (and a control inside its target, where the finger lands), a swipe, Enter, typing onto something that is not a field, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
 | `SeenLinks.kt` | The web links a chat was given, by the user or a tool result. `web_extract`, `browser_open`, `browser_tabs` and a deep link that lands in a browser open only these; a link AURA made up is refused, with no card. |
 | `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
-| `ToolSources.kt` | Where tools come from: the phone (`:mcp-server`, in process) and remote MCP connectors (`ConnectorStore`). |
+| `ToolSources.kt` | Where tools come from: the phone (`:mcp-server`, in process) and remote MCP connectors (`ConnectorStore`). A connector that lost its connection opens a new one (`Reconnecting`), and repeats a call only when the server says it forgot the session, because then nothing ran. One that does not list its tools within 10 s is left alone for 5 minutes. |
 | `ContextAssembler.kt` | System prompt (with the `TalkStyle` block the agent page picks; Balanced adds none), device context, stale-screen eviction, tool-output pruning, compaction (summarise the middle, keep the request and the tail verbatim), token budget. |
-| `RunLedger.kt` | The plot of a long run (request, plan, last actions, step and minutes), shown as one message from step 8; only the newest is kept. |
+| `RunLedger.kt` | The plot of a long run (request, plan, last actions, step and minutes), shown as one message from step 8; only the newest is kept. `HubTool` writes the actions, so steps inside `do_steps`, browser and connector actions count too. |
 | `ScreenHistory.kt` | Every screen a task went through, as a plain timeline `S1, S2, …`. Model reads (`record`) and silent reads (`passed`) share it; a model read of the screen AURA just recorded marks that entry read; a screen equal to an earlier one is linked (`S5 = S2`). Nothing is guessed when saving. Every phone action carries an optional `seen` argument (`PhoneToolSource.withSeen`): the model's one line about the screen it acts on. `HubTool.gated` strips it before the gate and the server and puts it on the newest entry (`annotate`); the run page shows it under the action as "Seen: …". It lasts for the whole chat: saved after every step to `files/agentcore/screens/<threadId>.json` (`ThreadStore.saveScreens`; at most 300 entries, 8,000 characters each, a sensitive app's screen without text or note), so a hand-over, a `/goal` turn or "continue" go on at `S4`; stuck detection still counts only the current task. Read back by `screens` (no query: this task's screens as `S3 · caption · note: …`; a query: matching lines across the chat as `S9: 3 Taxi  23.00`, earlier tasks marked, hidden screens never), `screen`, `screen_diff`; counts the model's distinct screens for stuck detection. |
 | `ScreenWatcher.kt` | Records the screens nobody read: from the turn's first phone call, after any accessibility event it waits for 350 ms of quiet (or 2 s of motion) and takes a `ScreenSnapshot` (`:mcp-server`), a full read that never moves the som_ids `tap` uses. At most 300 per turn. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |
 | `CodeBlocks.kt` | ``` fences in a reply (`blocks`) drawn monospace, scrolling sideways, each with its own copy button. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
-| `ModelGateway.kt` | Resolves the model the user picked in Settings into a Koog client. FAST is that model at its lightest thinking (titles, compaction summaries). FALLBACK is the first other provider the user set up; `FallbackClient` switches a turn to it when the main provider is rate limited, erroring or unreachable after its retries, never on a rejected key, and says so in the chat. |
+| `ModelGateway.kt` | Resolves the model the user picked in Settings into a Koog client. FAST is that model at its lightest thinking (titles, compaction summaries, the effect check), or the fallback's for two minutes after a turn saw the main provider down. FALLBACK is the first other provider the user set up; `FallbackClient` switches a turn to it when the main provider is rate limited, erroring or unreachable after its retries, never on a rejected key, and says so in the chat. |
 | `ThreadStore.kt` | Room database `agentcore.db` (version 4, with `MIGRATION_1_2`, `MIGRATION_2_3` and `MIGRATION_3_4`): threads, visible items, full-text search, memories, jobs, run digests. Each chat's screen history is a file beside it (`screensDir`), deleted with the chat. |
 | `Memory.kt` | Bounded always-in-context memory and its tools: `memory` (batched add, patch, remove; a tainted turn stages adds for the user) and `search_history` (with `around` to read a hit's neighbours). |
 | `Skills.kt` | Saved procedures as `SKILL.md` folders under `files/agentcore/skills/`, with optional `app:` and `steps:` frontmatter, usage in `usage.json`, and the curator (archives unpinned skills unused for 60 days to `skills-archive/`; two failed `do_steps` chains flag a skill for re-learning). |
@@ -118,8 +130,8 @@ Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 
 ## How a turn runs
 
-1. `AgentEngine.runTurn` loads the thread's saved context and taint, then appends the user's
-   message. Saved memory goes in the first user message of a thread, device context in every one.
+1. `AgentEngine.runTurn` waits for the chat's running turn, loads the thread's saved context and
+   taint, appends the user's message, and saves it before the first model call. Saved memory goes in the first user message of a thread, device context in every one.
    A chat idle for more than 6 hours starts the model over: the first message then carries a short
    summary of the chat (FAST model, saved in `threads.summary`); the visible chat is unchanged.
    Neither goes in the system prompt, which stays byte-identical so provider prompt caches hit.
@@ -131,14 +143,17 @@ Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 3. Each tool call goes through `ToolHub.HubTool`: the check of what it does
    (`effectOf`), `Approvals.decide`, then the user if the verdict is `Ask`, then the source. Results from untrusted origins are fenced and taint the turn.
 4. After a step whose action changed the screen, the engine reads the screen itself
-   (`ToolHub.observeScreen`, a changes-only read) and appends it, so the model's next request
-   already has it; the action's own settle summary is then cut to settled/changed. When the server
+   (`ToolHub.observeScreen`) and appends it, so the model's next request already has it, also after
+   `do_steps`. It is a changes-only read when the model still has the look the changes are against
+   (`TurnState.canDiff`), else a whole one; the action's own settle summary is then cut to settled/changed. When the server
    proves the action changed nothing, the read is skipped.
 5. Between steps the engine keeps only the newest full screen and the diffs after it, clears old
    long tool outputs, and past half the model's window summarises the middle of the conversation
-   (`ContextAssembler.compactionRange`), keeping the request and the recent tail verbatim. From
-   step 8 it adds the run ledger (`RunLedger`). Fifteen steps with no screen it had not seen and
-   no plan step done add a "not making progress" note. The context is saved after every step.
+   (`ContextAssembler.compactionRange`), keeping the chat's first message, this turn's request and the recent tail verbatim. From
+   step 8 it adds the run ledger (`RunLedger`). Fifteen steps with no screen it had not seen,
+   no plan step done and nothing new from the web or a connector add a "not making progress" note. The
+   context is saved after every step, and before any call that can change something with that call
+   marked `ContextAssembler.INTERRUPTED`; a turn after a crash or a Stop then checks before it repeats it.
 6. The first time a turn loads the `screen` toolset, web research on the task starts beside it
    and is never awaited; its note arrives after a later tool result, fenced as web content.
 7. A reply with neither words nor a tool call gets one nudge. When the model says it is done
@@ -153,8 +168,9 @@ Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 9. A chat turn that needs the screen hands the task to the overlay, saving what it did; the
    overlay's turn continues from it instead of sending the request again.
 
-A request to delete the user's data in bulk is refused before any model sees it. The screen is
-kept on for the length of a foreground turn. When a foreground turn ends (unless it handed off),
+A request to delete the user's data in bulk is refused before any model sees it
+(`DestructiveGoal`, English only; in another language the press still gets a card in Ask and Auto). The screen is
+kept on for the length of a foreground turn. When a turn that had the phone ends (unless it handed off),
 `afterTurn` calls `AppBrowserBridge.tidyAfterRun`: an unfinished sign-in hand-off is ended and a
 full-size browser window the run opened shrinks to its bubble, so nothing is left over the phone. During
 a turn, `ToolHub` also calls `beforeScreenAction` (`AppBrowserBridge.shrinkIfShown`) before any phone

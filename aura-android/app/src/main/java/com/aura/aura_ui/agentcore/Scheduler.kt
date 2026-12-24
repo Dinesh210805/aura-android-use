@@ -150,11 +150,14 @@ class JobRunner(
         }
         val thread = threads.create(job.prompt.take(TITLE_CHARS))
         val preamble = if (target != null) Heartbeat.PREAMBLE else PREAMBLE
-        val answer = runCatching {
-            turn(thread.id, preamble + job.prompt).toList()
-                .filterIsInstance<AgentEvent.TurnEnded>().lastOrNull()?.message
-        }.getOrNull()
-        val said = answer?.takeIf { it.isNotBlank() && Schedule.SILENT !in it }
+        val ended = runCatching {
+            turn(thread.id, preamble + job.prompt).toList().filterIsInstance<AgentEvent.TurnEnded>().lastOrNull()
+        }.onFailure { rethrowIfCancelled(it) }.getOrNull()
+        val answer = ended?.message
+        // A turn that ran out of steps still found something worth showing for a task, but it says
+        // nothing sure about a condition. A failed turn's message is an error, never an answer.
+        val answered = ended?.end == TurnEnd.ANSWERED || (ended?.end == TurnEnd.LIMIT && target == null)
+        val said = answer?.takeIf { answered && it.isNotBlank() && Schedule.SILENT !in it }
         when {
             said == null -> {
                 jobs.finished(job, answer)

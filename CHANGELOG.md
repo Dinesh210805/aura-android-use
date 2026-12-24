@@ -22,6 +22,13 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   the text and ask again.
 - **AURA presses Send** when you asked for a message to be sent, instead of leaving it as a draft.
 - AURA opens only web links that you or a search gave it.
+- **A chat is kept when its task moves to the overlay.** The whole chat used to be deleted when the
+  task ended.
+- **Nothing you say mid-task is lost.** A message sent while AURA is finishing still reaches it, files
+  included, and "continue" after a stop or a crash knows what may already have been sent.
+- **Chats work side by side.** Writing in one no longer stops another, and only one task at a time
+  uses the screen.
+- **Watches survive a bad connection.** A failed check no longer counts as an answer and ends the watch.
 - **App maps.** See the map AURA keeps of each app, and delete any you don't want, in
   On-device agent → App maps.
 

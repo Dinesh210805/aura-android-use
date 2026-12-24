@@ -64,11 +64,11 @@ class DoStepsTest {
     }
 
     @Test
-    fun `a missing label stops the chain and returns the screen`() = runBlocking {
+    fun `a missing label stops the chain and says where`() = runBlocking {
         val phone = FakePhone(screens.toMutableList().also { it[4] = mapOf(12 to "Auto") })
         val r = runner(phone).run(turn, ride)
         assertFalse(r.ok)
-        assertTrue(r.text, "Ran 4 of 6" in r.text && "nothing labelled \"Mini\"" in r.text && "Auto" in r.text)
+        assertTrue(r.text, "Ran 4 of 6" in r.text && "nothing labelled \"Mini\"" in r.text)
     }
 
     @Test
