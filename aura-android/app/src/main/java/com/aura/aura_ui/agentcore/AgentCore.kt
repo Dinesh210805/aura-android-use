@@ -168,6 +168,7 @@ class AgentCore private constructor(private val app: Context) {
                 pkg?.let(appMaps::render)
             }
         },
+        onPhoneClaimed = phone::startTask,
         onChain = { skill, ok -> skill?.let { withContext(Dispatchers.IO) { skills.noteChain(it, ok) } } },
         toolsetNote = { id ->
             connectors.signedInApps(id).sorted().takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "signed in: ") { slug ->
@@ -245,10 +246,7 @@ class AgentCore private constructor(private val app: Context) {
         profile = { profileBlockOrEmpty(app).takeIf { it.isNotBlank() } },
         telemetry = telemetry,
         files = files,
-        beforeTurn = {
-            importOldMemories()
-            phone.startTask()
-        },
+        beforeTurn = ::importOldMemories,
         skillIndex = skills::index,
         research = ::research,
         refusal = { request -> DestructiveGoal.REFUSAL.takeIf { DestructiveGoal.isBulkDestruction(request) } },
@@ -277,19 +275,21 @@ class AgentCore private constructor(private val app: Context) {
         tidy = ToolCallDebris::clean,
         markRunning = { threadId, request ->
             prefs.edit().apply {
-                if (request == null) remove(KEY_RUNNING) else putString(KEY_RUNNING, "$threadId\n$request")
+                if (request == null) remove(KEY_RUNNING + threadId) else putString(KEY_RUNNING + threadId, request)
             }.apply()
         },
     )
 
     /**
-     * The thread and request of a foreground run the app died in the middle of, or null.
+     * The thread and request of a foreground run the app died in the middle of, or null. With more than
+     * one, the others are offered at the next launches.
      * - Contract: only meaningful at launch, before any turn starts; a running turn also holds the mark.
      */
-    fun interrupted(): Pair<String, String>? =
-        prefs.getString(KEY_RUNNING, null)?.split('\n', limit = 2)?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    fun interrupted(): Pair<String, String>? = prefs.all.entries.firstNotNullOfOrNull { (key, request) ->
+        if (key.startsWith(KEY_RUNNING) && request is String) key.removePrefix(KEY_RUNNING) to request else null
+    }
 
-    fun forgetInterrupted() = prefs.edit().remove(KEY_RUNNING).apply()
+    fun forgetInterrupted(threadId: String) = prefs.edit().remove(KEY_RUNNING + threadId).apply()
 
     /**
      * Answer a `/btw` side question in [threadId] on the FAST model ([Btw]), with no tools.
@@ -371,10 +371,6 @@ class AgentCore private constructor(private val app: Context) {
         if (lock.isPausedByHuman && lock.activeTask == null) lock.resume()
     }
 
-    /** A request the chat handed to the overlay: the thread it belongs to and its exact text. */
-    @Volatile
-    private var handedOff: Pair<String, String>? = null
-
     /**
      * Whether a chat turn should hand screen work to the overlay, where the user sees the
      * transcript and can pause.
@@ -388,19 +384,19 @@ class AgentCore private constructor(private val app: Context) {
      *   [runTask], which picks the thread up from here.
      */
     fun handOff(threadId: String, text: String) {
-        handedOff = threadId to text
         app.startService(
             Intent(app, AuraOverlayService::class.java)
                 .setAction(AuraOverlayService.ACTION_RUN_TASK)
-                .putExtra(AuraOverlayService.EXTRA_TASK_TEXT, text),
+                .putExtra(AuraOverlayService.EXTRA_TASK_TEXT, text.ifBlank { FILES_ONLY })
+                .putExtra(AuraOverlayService.EXTRA_CHAT_THREAD, threadId),
         )
     }
 
     /**
      * Run one request behind the call shape of the agent under `agent/`, so the overlay and the
      * voice companion can use either agent.
-     * - Contract: returns what to say to the user. A request the chat handed off ([handOff])
-     *   continues in the chat's thread. Otherwise requests made within [SURFACE_THREAD_IDLE_MS]
+     * - Contract: returns what to say to the user. A request the chat [fromChat] handed off
+     *   ([handOff]) continues in that chat. Otherwise requests made within [SURFACE_THREAD_IDLE_MS]
      *   of each other share one thread, so "now send it to mom" has its context. A request made
      *   while a turn is running is handed to that turn. Questions the agent asks go to
      *   `AskUserBroker.shared`, which the overlay shows and the companion speaks.
@@ -409,9 +405,12 @@ class AgentCore private constructor(private val app: Context) {
      * - Reads/Writes: `ControlLockStore`: marks a local run for its whole length, which arms
      *   pause-on-touch and shows the Pause pill, and clears the active task when it ends.
      */
-    suspend fun runTask(text: String, remember: Boolean = true, onEvent: (AgentStreamEvent) -> Unit): String {
-        val fromChat = handedOff?.takeIf { it.second == text }?.first
-        handedOff = null
+    suspend fun runTask(
+        text: String,
+        remember: Boolean = true,
+        fromChat: String? = null,
+        onEvent: (AgentStreamEvent) -> Unit,
+    ): String {
         val threadId = fromChat ?: if (remember) surfaceThread() else threads.create().id
         if (fromChat == null && remember && engine.steer(threadId, text)) return "Okay, I'll take that into account."
         surfaceThreads += threadId
@@ -457,7 +456,7 @@ class AgentCore private constructor(private val app: Context) {
             // A question still on screen belongs to a run that is over.
             runCatching { AskUserBroker.shared.cancelAll() }
             lock.noteLocalRunFinished()
-            if (!remember) withContext(NonCancellable) { runCatching { threads.delete(threadId) } }
+            if (!remember && fromChat == null) withContext(NonCancellable) { runCatching { threads.delete(threadId) } }
         }
         // The thread keeps the task for SURFACE_THREAD_IDLE_MS, so "keep going" picks it up.
         val reply = (answer ?: "I couldn't finish that.") + if (outOfTime) KEEP_GOING_HINT else ""
@@ -663,8 +662,13 @@ class AgentCore private constructor(private val app: Context) {
         private const val KEY_ALWAYS_ON = "always_on"
         private const val KEY_APPROVAL_MODE = "approval_mode"
         private const val KEY_TALK_STYLE = "talk_style"
+
+        /** Stands in for the words of a message that was only files, where a task needs some. */
+        private const val FILES_ONLY = "Carry on with the files I sent."
         private const val KEY_SURFACE_THREAD = "surface_thread"
-        private const val KEY_RUNNING = "running_run"
+
+        /** Followed by the thread's id: chats run side by side, so each has its own mark. */
+        private const val KEY_RUNNING = "running_run_"
         private const val REVIEW_MIN_BATTERY = 30
         private const val KEY_IMPORTED = "old_memories_imported"
         private const val KEY_DENIED_APPS = "denied_apps"

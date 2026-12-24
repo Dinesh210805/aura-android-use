@@ -132,6 +132,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -158,8 +160,19 @@ data class Profile(val name: String? = null, val email: String? = null, val phot
     val firstName: String? get() = name?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
 }
 
+/** One chat's run as the screen shows it. [outOfTime] and [plan] stay after it ends, until the next one. */
+private data class ChatRun(
+    val running: Boolean = false,
+    /** Goal mode: several turns with a check between them. */
+    val goal: Boolean = false,
+    val status: String? = null,
+    val live: String? = null,
+    val plan: AgentEvent.PlanUpdated? = null,
+    val outOfTime: Boolean = false,
+)
+
 /**
- * State for the chat screen: the open thread, the running turn, and the model in use.
+ * State for the chat screen: the open thread, each chat's running turn, and the model in use.
  *
  * - Contract: holds no agent logic. It forwards the user's actions to [AgentEngine] and
  *   [UserBroker]. Sending while a turn is running steers that turn instead of starting a second
@@ -171,9 +184,21 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AgentCore.get(app)
     private val keys = ProviderKeyStore(app)
     private val threadId = MutableStateFlow<String?>(null)
-    private var turn: Job? = null
 
-    val threads: StateFlow<List<ThreadRow>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** What is running in each chat. Chats work side by side; `ToolHub` lets one at a time use the phone. */
+    private val runs = MutableStateFlow<Map<String, ChatRun>>(emptyMap())
+
+    /** Each chat's turns that have not ended: the one running and any waiting for it. Main thread only. */
+    private val jobs = mutableMapOf<String, List<Job>>()
+
+    /** [pick] of the open chat's run, for the screen. */
+    private fun <T> ofCurrent(initial: T, pick: (ChatRun) -> T): StateFlow<T> =
+        kotlinx.coroutines.flow.combine(threadId, runs) { id, all -> pick(all[id] ?: ChatRun()) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    private fun update(id: String, change: (ChatRun) -> ChatRun) = runs.update { it + (id to change(it[id] ?: ChatRun())) }
+
+    val threads: StateFlow<List<ThreadHead>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val current: StateFlow<String?> = threadId
 
     /** The current chat's last model request, for the context meter; null before one in this session. */
@@ -183,15 +208,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { id -> id?.let(core.threads::items) ?: flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val prompts: StateFlow<List<UserBroker.Pending>> = core.broker.pending
-    val running = MutableStateFlow(false)
-    val status = MutableStateFlow<String?>(null)
-    val plan = MutableStateFlow<AgentEvent.PlanUpdated?>(null)
+    val running = ofCurrent(false) { it.running }
+    val status = ofCurrent(null) { it.status }
+    val plan = ofCurrent(null) { it.plan }
 
     /** The reply as the model writes it, or null when nothing is being written. */
-    val live = MutableStateFlow<String?>(null)
+    val live = ofCurrent(null) { it.live }
 
     /** The last turn stopped at its time limit; the chat offers "Keep going". */
-    val outOfTime = MutableStateFlow(false)
+    val outOfTime = ofCurrent(false) { it.outOfTime }
 
     /** A run the app died in the middle of, as (thread, request); the chat offers to continue it. */
     val interrupted = MutableStateFlow(core.interrupted()?.takeIf { core.engine.isIdle() })
@@ -297,14 +322,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun open(id: String?) {
         threadId.value = id
-        plan.value = null
     }
 
     /** Continue the run the app died in, from its last saved step; or let it go. */
     fun resume(go: Boolean) {
         val (id, _) = interrupted.value ?: return
         interrupted.value = null
-        core.forgetInterrupted()
+        core.forgetInterrupted(id)
         if (!go) return
         viewModelScope.launch {
             // A benchmark task's thread is deleted after its run; nothing to continue then.
@@ -323,7 +347,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stop() {
-        turn?.cancel()
+        jobs[threadId.value].orEmpty().forEach { it.cancel() }
     }
 
     /** True while the composer holds an edit of the last message: sending replaces that turn. */
@@ -359,20 +383,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val id = threadId.value ?: core.threads.create().id.also { threadId.value = it }
             // Before steering: a side question must not reach the running task.
             Btw.questionIn(text)?.let { core.btw(id, it); return@launch }
-            if (running.value && core.engine.steer(id, text)) return@launch
-            // Running but nothing to steer: a goal between turns (its judge is thinking) or a turn
-            // still starting. The new message replaces it; two turns must never share a thread.
-            if (running.value) turn?.cancelAndJoin()
+            // Also when the turn is not this screen's own: the overlay may be working in this chat.
+            if (core.engine.steer(id, text, files)) return@launch
+            // Nothing took it. A goal between turns (its judge is thinking) is replaced; a turn that is
+            // only finishing is left to finish, and the engine starts this one after it.
+            if (runs.value[id]?.goal == true) jobs[id].orEmpty().forEach { it.cancelAndJoin() }
             core.releaseIdlePause()
-            outOfTime.value = false
-            if (interrupted.value != null) {
+            if (interrupted.value?.first == id) {
                 interrupted.value = null
-                core.forgetInterrupted()
+                core.forgetInterrupted(id)
             }
-            turn = launch {
-                running.value = true
+            val goal = Goals.goalIn(text)
+            val before = jobs[id].orEmpty().filter { it.isActive }
+            jobs[id] = before + launch {
+                before.joinAll()
+                update(id) { ChatRun(running = true, goal = goal != null) }
                 try {
-                    val goal = Goals.goalIn(text)
                     // A goal stays in the chat for all its turns, so the loop keeps control: no hand-off.
                     val turn = if (goal != null) {
                         Goals.goalLoop(
@@ -386,29 +412,24 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     turn.collect { event ->
                         when (event) {
-                            is AgentEvent.TurnStarted -> status.value = "Thinking"
-                            is AgentEvent.ToolStarted -> {
-                                live.value = null
-                                status.value = StepPhrase.of(event.tool, event.argsPreview, null)
-                            }
-                            is AgentEvent.Streaming -> live.value = event.text.takeIf { it.isNotBlank() }
-                            is AgentEvent.ToolFinished -> status.value = "Thinking"
-                            is AgentEvent.PlanUpdated -> plan.value = event
+                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking") }
+                            is AgentEvent.ToolStarted -> update(id) { it.copy(live = null, status = StepPhrase.of(event.tool, event.argsPreview, null)) }
+                            is AgentEvent.Streaming -> update(id) { it.copy(live = event.text.takeIf(String::isNotBlank)) }
+                            is AgentEvent.ToolFinished -> update(id) { it.copy(status = "Thinking") }
+                            is AgentEvent.PlanUpdated -> update(id) { it.copy(plan = event) }
                             // Work on the screen happens on the overlay, where it can be watched and paused.
                             is AgentEvent.TurnEnded -> when (event.end) {
                                 TurnEnd.HANDED_OFF -> core.handOff(id, text)
-                                TurnEnd.LIMIT -> outOfTime.value = true
+                                TurnEnd.LIMIT -> update(id) { it.copy(outOfTime = true) }
                                 else -> Unit
                             }
                             // The written reply is in the transcript now; the live copy goes.
-                            is AgentEvent.AssistantText -> live.value = null
+                            is AgentEvent.AssistantText -> update(id) { it.copy(live = null) }
                             is AgentEvent.Card, is AgentEvent.UserPromptRequested -> Unit
                         }
                     }
                 } finally {
-                    running.value = false
-                    status.value = null
-                    live.value = null
+                    update(id) { it.copy(running = false, goal = false, status = null, live = null) }
                 }
             }
         }
@@ -517,7 +538,7 @@ fun AgentChatScreen(
                     if (items.isEmpty()) {
                         Welcome(profile.firstName, Modifier.fillMaxSize().padding(insets), onPrompt = { draft = it })
                     } else {
-                        val redo = if (!running && threads.firstOrNull { it.id == current }?.undo != null) {
+                        val redo = if (!running && threads.firstOrNull { it.id == current }?.canUndo == true) {
                             Redo(vm::regenerate) { text ->
                                 draft = text
                                 vm.startEdit()

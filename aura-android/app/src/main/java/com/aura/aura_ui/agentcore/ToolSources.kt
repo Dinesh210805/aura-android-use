@@ -40,15 +40,17 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.request.header
 import io.modelcontextprotocol.kotlin.sdk.client.Client
+import io.modelcontextprotocol.kotlin.sdk.client.StreamableHttpError
 import io.modelcontextprotocol.kotlin.sdk.client.mcpStreamableHttpTransport
 import io.modelcontextprotocol.kotlin.sdk.types.ImageContent
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -81,9 +83,6 @@ class PhoneToolSource(context: Context) : ToolSource {
     private val connecting = Mutex()
     private var handle: InProcessMcpHandle? = null
     private var client: Client? = null
-
-    @Volatile
-    private var secret: String? = null
 
     @Volatile
     private var labelOf: (Int) -> String? = { null }
@@ -362,13 +361,62 @@ data class ConnectorConfig(
 )
 
 /**
+ * One connection, opened when first needed and opened again after a call on it failed.
+ *
+ * - Contract: a call is repeated only when [neverRan] says the server did not run it. After any other
+ *   failure (a timeout, a dropped line) a message may already have gone out, so the error is thrown and
+ *   only the next call gets a new connection.
+ */
+internal class Reconnecting<C : Any>(
+    private val open: suspend () -> C,
+    private val close: suspend (C) -> Unit,
+    private val neverRan: (Exception) -> Boolean,
+) {
+    private val opening = Mutex()
+    private var current: C? = null
+
+    suspend fun <T> use(call: suspend (C) -> T): T {
+        val connection = connection()
+        return try {
+            call(connection)
+        } catch (e: Exception) {
+            drop(connection)
+            rethrowIfCancelled(e)
+            if (!neverRan(e)) throw e
+            val fresh = connection()
+            try {
+                call(fresh)
+            } catch (again: Exception) {
+                drop(fresh)
+                throw again
+            }
+        }
+    }
+
+    suspend fun closeNow() = opening.withLock { current.also { current = null } }?.let { quietly(it) } ?: Unit
+
+    private suspend fun connection(): C = opening.withLock { current ?: open().also { current = it } }
+
+    private suspend fun drop(connection: C) = withContext(NonCancellable) {
+        opening.withLock { if (current === connection) current = null }
+        quietly(connection)
+    }
+
+    private suspend fun quietly(connection: C) {
+        runCatching { close(connection) }
+    }
+}
+
+/**
  * A remote MCP server as a tool source.
  *
  * - Contract: only tools whose current definition matches what the user approved are listed
  *   ([ConnectorPins]); the rest stay hidden until re-approved in Settings. Tool names are
  *   prefixed with the connector id, so two connectors cannot collide.
- * - Fails: [list] throws when the server is unreachable or rejects the token; `ToolHub.refresh`
- *   treats that as no tools and tries again next turn.
+ * - Fails: [list] throws when the server is unreachable, rejects the token or takes longer than
+ *   [LIST_TIMEOUT_MS]; `ToolHub.refresh` treats that as no tools. It is then left alone for
+ *   [RETRY_AFTER_MS], so a dead server does not hold up every turn. A lost connection is opened again
+ *   ([Reconnecting]).
  * - Reads/Writes: network host [ConnectorConfig.url] only.
  */
 class ConnectorToolSource(
@@ -379,31 +427,49 @@ class ConnectorToolSource(
     private val turnedOff: () -> Set<String> = { emptySet() },
     /** Hears apps a call of the model's found signed in, so the Connectors page shows them on. */
     private val onActive: (Set<String>) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
 ) : ToolSource {
 
     override val id: String = config.id
 
     /** The MCP transport streams over SSE; without the plugin every connect fails. */
     private val http by lazy { HttpClient(OkHttp) { install(io.ktor.client.plugins.sse.SSE) } }
-    private var client: Client? = null
+
+    /** 404 is how a server says it no longer knows this session: by the MCP spec nothing ran. */
+    private val connection = Reconnecting(::open, { it.close() }) { it is StreamableHttpError && it.code == 404 }
 
     @Volatile
     private var secret: String? = null
+
+    @Volatile
     private var specs: List<ToolSpec>? = null
 
+    @Volatile
+    private var retryAtMs = 0L
+
     /** Every tool the server lists now, name to fingerprint. Throws when it cannot be reached. */
-    suspend fun fingerprints(): Map<String, String> = connected().listTools()?.tools.orEmpty()
+    suspend fun fingerprints(): Map<String, String> = connected { it.listTools() }?.tools.orEmpty()
         .associate { it.name to ConnectorPins.fingerprint(it.name, it.description.orEmpty(), it.inputSchema.toString()) }
 
     /**
-     * - Contract: asks the server once per process and keeps the answer, so a slow or dead
-     *   connector costs one turn, not every turn.
+     * - Contract: asks the server once per process and keeps the answer. A server that failed is asked
+     *   again only after [RETRY_AFTER_MS].
      */
-    override suspend fun list(): List<ToolSpec> = specs ?: fetch().also { specs = it }
+    override suspend fun list(): List<ToolSpec> {
+        specs?.let { return it }
+        check(now() >= retryAtMs) { "${config.displayName} did not answer a moment ago." }
+        return try {
+            (withTimeoutOrNull(LIST_TIMEOUT_MS) { fetch() } ?: error("${config.displayName} took too long to answer.")).also { specs = it }
+        } catch (e: Exception) {
+            rethrowIfCancelled(e)
+            retryAtMs = now() + RETRY_AFTER_MS
+            throw e
+        }
+    }
 
     private suspend fun fetch(): List<ToolSpec> {
         require(config.url.startsWith("https://")) { "Connector ${config.id} must use https." }
-        val tools = connected().listTools()?.tools.orEmpty()
+        val tools = connected { it.listTools() }?.tools.orEmpty()
         val current = tools.associate { it.name to ConnectorPins.fingerprint(it.name, it.description.orEmpty(), it.inputSchema.toString()) }
         val approved = ConnectorPins.approved(current, config.approvedTools)
         return tools.filter { it.name in approved && it.name !in ConnectorRisk.HIDDEN }.map { tool ->
@@ -449,19 +515,19 @@ class ConnectorToolSource(
      * - Contract: for calls the user started on a settings page, never for the model's.
      */
     suspend fun callDirect(tool: String, args: JsonObject): SourceResult {
-        val result = connected().callTool(name = tool, arguments = args)
+        val result = connected { it.callTool(name = tool, arguments = args) }
         return SourceResult(
             text = result?.content.orEmpty().filterIsInstance<TextContent>().joinToString("\n") { it.text.orEmpty() },
             isError = result?.isError == true,
         )
     }
 
-    private suspend fun connected(): Client {
+    private suspend fun <T> connected(call: suspend (Client) -> T): T {
         secret = token()
-        return client ?: open()
+        return connection.use(call)
     }
 
-    private suspend fun open(): Client = run {
+    private suspend fun open(): Client {
         val transport = http.mcpStreamableHttpTransport(config.url, requestBuilder = {
             val secret = secret
             if (!secret.isNullOrBlank()) {
@@ -469,18 +535,19 @@ class ConnectorToolSource(
                 if (name == null) header("Authorization", "Bearer $secret") else header(name, secret)
             }
         })
-        Client(clientInfo = Implementation(name = "aura-agentcore", version = "1")).also {
-            it.connect(transport)
-            client = it
-        }
+        return Client(clientInfo = Implementation(name = "aura-agentcore", version = "1")).also { it.connect(transport) }
     }
 
     override suspend fun close() {
-        runCatching { client?.close() }
+        connection.closeNow()
         runCatching { http.close() }
     }
 
-    private companion object {
+    internal companion object {
+        /** A turn waits this long for a connector's tool list, at most. */
+        const val LIST_TIMEOUT_MS = 10_000L
+        const val RETRY_AFTER_MS = 5 * 60_000L
+
         /** A connector's description is third-party text in the prompt; keep it short. */
         const val MAX_DESCRIPTION_CHARS = 600
     }
@@ -552,9 +619,8 @@ class ConnectorStore(
         if (token.isNullOrBlank()) keys.clearKey(keyFor(id)) else keys.setKey(keyFor(id), token)
         save(configs().filterNot { it.id == id } + ConnectorConfig(id, name.trim(), url.trim(), pins, header, oauth))
         Result.success(pins.size)
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: Exception) {
+        rethrowIfCancelled(e)
         Result.failure(e)
     }
 
@@ -566,9 +632,8 @@ class ConnectorStore(
         val config = configs().firstOrNull { it.id == id } ?: return 0
         return try {
             ConnectorPins.needsReview(fingerprintsOf(config), config.approvedTools).size
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowIfCancelled(e)
             0
         }
     }

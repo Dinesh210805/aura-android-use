@@ -226,6 +226,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         const val ACTION_RUN_TASK = "com.aura.RUN_TASK"
         const val EXTRA_TASK_TEXT = "task_text"
 
+        /** The chat [ACTION_RUN_TASK] continues. Without it the task is a benchmark's, kept out of memory. */
+        const val EXTRA_CHAT_THREAD = "chat_thread"
+
         /** A button on [QuestionNotification]: answers [EXTRA_QUESTION_ID] with [EXTRA_ANSWER]. */
         const val ACTION_ANSWER_QUESTION = "com.aura.ANSWER_QUESTION"
         const val EXTRA_QUESTION_ID = "question_id"
@@ -524,7 +527,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     /**
-     * The goal an ACTION_RUN_TASK intent handed us — the eval cockpit and AndroidWorld's only door.
+     * The goal an ACTION_RUN_TASK intent without [EXTRA_CHAT_THREAD] handed us — the eval cockpit and AndroidWorld's only door.
      * A run whose text matches it is a benchmark task, not something the person asked for, so it
      * stays out of memory.
      */
@@ -642,19 +645,30 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * Python `/ws/device` path. Renders the user message + THINKING, runs the
      * agent loop, then shows the final answer (or a friendly error) and returns
      * to IDLE. The run is cancellable via the overlay/notification cancel buttons
-     * ([agentRunJob]); only one run is active at a time.
+     * ([agentRunJob]); only one run is active at a time, and a second request is ignored.
+     * A task handed over by the chat [fromChat] is not ignored, because the chat has already let go
+     * of it: it starts when the active run ends. Cancelling then cancels both.
      *
      * Note: this is the always-works *typed* floor (Phase 3 slice 1). Speaking the
      * result (TTS) and spoken input (STT) are the next slices.
      */
-    private fun runOnDeviceAgent(text: String, source: String = "text") {
+    private fun runOnDeviceAgent(text: String, source: String = "text", fromChat: String? = null) {
         if (text.isBlank()) return
 
-        if (agentRunJob?.isActive == true) {
+        val active = agentRunJob?.takeIf { it.isActive }
+        if (active != null && fromChat == null) {
             Log.d(TAG, "runOnDeviceAgent: a run is already active — ignoring '$text'")
             return
         }
-        agentRunJob = serviceScope.launch { executeAgent(text, source) }
+        agentRunJob = serviceScope.launch {
+            try {
+                active?.join()
+            } catch (e: CancellationException) {
+                active?.cancel()
+                throw e
+            }
+            executeAgent(text, source, fromChat)
+        }
     }
 
 
@@ -690,7 +704,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
 
     /** @param source `text`, `voice` or `external`, for the `agent_task` analytics event */
-    private suspend fun executeAgent(text: String, source: String) {
+    private suspend fun executeAgent(text: String, source: String, fromChat: String? = null) {
         // Before anything else, including the control-command parser below: an answer is not a
         // command and must not be reinterpreted as one. See [answerPendingQuestion].
         if (answerPendingQuestion(text)) return
@@ -722,7 +736,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (lock.isPausedByHuman) lock.resume()
         lock.noteTaskStarted(text)
 
-        val remember = harnessTaskText != text
+        val remember = fromChat != null || harnessTaskText != text
         if (!remember) harnessTaskText = null
 
         conversationViewModel.clearAgentOutputs()
@@ -758,7 +772,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                     onAgentStreamEvent(event)
                 }
-                com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).runTask(text, remember, onEvent)
+                com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).runTask(text, remember, fromChat, onEvent)
             }
         } catch (ce: CancellationException) {
             com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(
@@ -1368,12 +1382,15 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     Log.w(TAG, "ACTION_RUN_TASK with no $EXTRA_TASK_TEXT — nothing to run")
                 } else {
                     Log.i(TAG, "Run task requested externally: \"$task\"")
-                    harnessTaskText = task
-                    episodeWriter.excludeCurrentConversation()
+                    val fromChat = intent.getStringExtra(EXTRA_CHAT_THREAD)
+                    if (fromChat == null) {
+                        harnessTaskText = task
+                        episodeWriter.excludeCurrentConversation()
+                    }
                     // Show the overlay first: the caller asked for the real user experience, and
                     // half of that is being able to watch it and hit pause.
                     showOverlay()
-                    runOnDeviceAgent(task, source = "external")
+                    runOnDeviceAgent(task, source = if (fromChat == null) "external" else "text", fromChat = fromChat)
                 }
             }
             ACTION_ATTACH_RUN_SURFACE -> Unit

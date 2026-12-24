@@ -16,15 +16,20 @@ import ai.koog.serialization.kotlinx.toKotlinxJsonObject
 import ai.koog.serialization.typeToken
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.bridge.BrowserSessionMode
 import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.tools.ScreenSnapshot
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +56,17 @@ import kotlinx.serialization.json.jsonPrimitive
  *   one, so a check placed anywhere else is advisory.
  * - Change together: `ToolSources.kt` (where specs come from), `Approvals.kt`, `README.md`.
  */
+
+/**
+ * Call first when catching everything: throws when this coroutine was cancelled, and returns when
+ * [e] is a failure like any other.
+ * - Why not "is it a CancellationException": a library's own timeout (the MCP client's, after 60 s) is
+ *   one too, and rethrowing it would end the whole turn in silence.
+ */
+internal suspend fun rethrowIfCancelled(e: Throwable) {
+    currentCoroutineContext().ensureActive()
+    if (e is Error) throw e
+}
 
 /** What a tool returned, as the model reads it. */
 @Serializable
@@ -185,6 +201,9 @@ class TurnState(
     @Volatile
     var sendAll: Boolean = false
 
+    /** Something the user added while the turn was running. */
+    class Added(val text: String, val files: List<Attachment>)
+
     /** One thing the user said; [question] is AURA's own text, kept apart so it never counts as theirs. */
     private data class Said(val text: String, val question: String?)
 
@@ -222,6 +241,7 @@ class TurnState(
     @Synchronized
     fun continueFrom(chatTurn: TurnState) {
         said += synchronized(chatTurn) { chatTurn.said.toList() }
+        steering += chatTurn.endSteering()
         sendAll = chatTurn.sendAll
         typingAllowed += chatTurn.typingAllowed
     }
@@ -234,14 +254,26 @@ class TurnState(
     fun heard(text: String, question: String? = null) {
         seenLinks.user(text)
         said += Said(text, question)
+        // The user may have just fixed what made a call fail, such as a permission.
+        failures.clear()
     }
+
+    /**
+     * True while the model was shown the phone server's latest look and still has it in its context,
+     * so a changes-only read says something it can use.
+     * - Why: the server compares with its own last look, and not every look reaches the model whole
+     *   (another turn's, a `query`, one inside `do_steps`), and compaction removes old ones.
+     */
+    @Volatile
+    var canDiff: Boolean = false
 
     /** Estimated prompt size right after the last compaction; see `AgentEngine.compactIfOver`. */
     @Volatile
     var compactedAt: Int = 0
     private val toolsets = mutableSetOf(ToolHub.CORE)
     private val images = ArrayDeque<ByteArray>()
-    private val steering = ArrayDeque<String>()
+    private val steering = ArrayDeque<Added>()
+    private var steeringClosed = false
     private val notes = ArrayDeque<String>()
     private val failures = mutableMapOf<String, Int>()
 
@@ -292,15 +324,31 @@ class TurnState(
         images.addLast(png)
     }
 
-    /** Queue something the user said while the turn was running; it is shown after the next tool result. */
+    /**
+     * Queue something the user said while the turn was running; the model gets it with its next request.
+     * Returns false once the turn is past its last request: the caller sends it as a new turn.
+     */
     @Synchronized
-    fun steer(text: String) {
+    fun steer(text: String, files: List<Attachment> = emptyList()): Boolean {
+        if (steeringClosed) return false
         heard(text)
-        steering.addLast(text)
+        steering.addLast(Added(text, files))
+        return true
     }
 
     @Synchronized
-    fun drainSteering(): List<String> = steering.toList().also { steering.clear() }
+    fun drainSteering(): List<Added> = steering.toList().also { steering.clear() }
+
+    /**
+     * What is waiting, for a loop about to end. With nothing waiting the turn is closed to [steer] in
+     * the same locked step, so a message is either returned here or refused there, never lost between.
+     */
+    @Synchronized
+    fun drainSteeringOrClose(): List<Added> = drainSteering().also { if (it.isEmpty()) steeringClosed = true }
+
+    /** Closes the turn to [steer] and returns what the model never got to see. */
+    @Synchronized
+    fun endSteering(): List<Added> = drainSteering().also { steeringClosed = true }
 
     /** Count a failed call and return how many times this exact call has failed this turn. */
     @Synchronized
@@ -308,6 +356,13 @@ class TurnState(
 
     @Synchronized
     fun failuresOf(callKey: String): Int = failures[callKey] ?: 0
+
+    /**
+     * Start counting again: something changed, so the same call may work now. "som_id 5" on the next
+     * screen is another button.
+     */
+    @Synchronized
+    fun forgetFailures() = failures.clear()
 
     /** The screenshots produced since the last call, oldest first. */
     @Synchronized
@@ -435,7 +490,31 @@ class ToolHub(
     private val snapshot: suspend () -> ScreenSnapshot.Snapshot? = { null },
     /** The rendered map ([AppMaps.render]) of the app a name or package names, or null when it has none. */
     private val appMap: suspend (app: String) -> String? = { null },
+    /** Runs when a turn becomes the one that has the phone ([claimPhone]): `PhoneToolSource.startTask`. */
+    private val onPhoneClaimed: suspend () -> Unit = {},
 ) {
+    /** The foreground turn that has the phone's screen and AURA's browser, from its first use to its end. */
+    private val phoneOwner = AtomicReference<TurnState?>(null)
+
+    /** True while [turn] has the phone. */
+    fun hasPhone(turn: TurnState): Boolean = phoneOwner.get() === turn
+
+    /** Lets the next turn have the phone. Returns whether [turn] had it. */
+    fun releasePhone(turn: TurnState): Boolean = phoneOwner.compareAndSet(turn, null)
+
+    /**
+     * True when [turn] may use the screen now.
+     * - Contract: one foreground turn at a time. A background turn may look while nobody has the phone,
+     *   and never holds it, so it cannot keep the user's own task waiting.
+     */
+    private suspend fun claimPhone(turn: TurnState): Boolean {
+        val owner = phoneOwner.get()
+        if (owner != null || turn.mode == RunMode.BACKGROUND) return owner == null || owner === turn
+        if (!phoneOwner.compareAndSet(null, turn)) return false
+        onPhoneClaimed()
+        return true
+    }
+
     /** Where screen watchers run: apart from any tool call, so a call never waits on one. */
     private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -467,6 +546,8 @@ class ToolHub(
     /** Runs [name] as if the model had called it: gate, run log and chat events included. Null when there is no such tool. */
     private suspend fun runStep(turn: TurnState, name: String, args: JsonObject): ToolOutcome? =
         catalog[name]?.let { (spec, source) -> HubTool(spec, source, turn).run(args) }
+            // The chain looked, not the model: it is shown the screen once, whole, when the chain ends.
+            .also { turn.canDiff = false }
 
     private val links = ConcurrentHashMap<String, SeenLinks>()
 
@@ -479,21 +560,22 @@ class ToolHub(
     /**
      * Re-read every source's tool list.
      * - Contract: call once before a turn. The first source to claim a name keeps it, so a
-     *   connector can never shadow a phone or native tool.
+     *   connector can never shadow a phone or native tool. Sources are asked side by side, so the
+     *   turn waits for the slowest one and not for their sum.
      */
     suspend fun refresh() {
         val merged = LinkedHashMap<String, Pair<ToolSpec, ToolSource>>()
-        (listOf(control) + sources()).forEach { source ->
-            val specs = try {
-                source.list()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                emptyList()
-            }
-            specs.forEach { spec -> merged.putIfAbsent(spec.name, spec to source) }
-        }
+        coroutineScope {
+            (listOf(control) + sources()).map { source -> async { source to specsOf(source) } }.awaitAll()
+        }.forEach { (source, specs) -> specs.forEach { spec -> merged.putIfAbsent(spec.name, spec to source) } }
         catalog = merged
+    }
+
+    private suspend fun specsOf(source: ToolSource): List<ToolSpec> = try {
+        source.list()
+    } catch (e: Exception) {
+        rethrowIfCancelled(e)
+        emptyList()
     }
 
     /**
@@ -506,7 +588,7 @@ class ToolHub(
         // Only what changed when the screen is the same one; the server sends the whole screen
         // when the app changed or most of it did. `ContextAssembler.evictStaleScreens` keeps the
         // full screen a diff is relative to.
-        val args = JsonObject(mapOf("changes_only" to JsonPrimitive(true)))
+        val args = JsonObject(mapOf(CHANGES_ONLY to JsonPrimitive(true)))
         return HubTool(spec, source, turn).gated(args).takeIf { !it.isError }?.text
     }
 
@@ -530,6 +612,13 @@ class ToolHub(
             if (entry.startsWith("set:")) specs.filter { it.toolset == name } else listOfNotNull(catalog[name]?.first)
         }.distinctBy { it.name }.map { it.descriptor }
     }
+
+    /** True when none of these calls can change anything, so running one twice does no harm. */
+    fun onlyReads(names: List<String>): Boolean = names.all { catalog[it]?.first?.risk == ToolRisk.READ && it != StepRunner.NAME }
+
+    /** True for a tool that brings information from off the screen: the web, a connector, files. */
+    fun bringsNews(name: String): Boolean =
+        catalog[name]?.first?.let { it.resultOrigin != null && it.toolset != SCREEN } == true && name !in ContextAssembler.SCREEN_CHANGING
 
     /**
      * True when every call in a reply may run at once: reads that do not touch the screen and
@@ -624,9 +713,12 @@ class ToolHub(
         val names = runCatching { args["names"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull().orEmpty()
         val (known, unknown) = names.distinct().partition { it in catalog }
         if (known.size > MAX_LOAD_TOOLS) return@NativeTool SourceResult("Load at most $MAX_LOAD_TOOLS tools at a time.", isError = true)
-        known.forEach(turn::loadTool)
+        // Screen tools only work together, with the guide and the read after each action.
+        val (screen, single) = known.partition { catalog[it]?.first?.toolset == SCREEN }
+        val guide = if (screen.isNotEmpty() && turn.load(SCREEN)) "\n\n" + SystemPrompt.SCREEN_GUIDE else ""
+        single.forEach(turn::loadTool)
         val note = if (unknown.isEmpty()) "" else " Not found: ${unknown.joinToString()}."
-        SourceResult(if (known.isEmpty()) "Nothing loaded.$note" else "Loaded: ${known.joinToString()}.$note", isError = known.isEmpty())
+        SourceResult(if (known.isEmpty()) "Nothing loaded.$note" else "Loaded: ${known.joinToString()}.$note$guide", isError = known.isEmpty())
     }
 
     private fun askUserTool() = NativeTool(
@@ -756,19 +848,17 @@ class ToolHub(
         descriptor = spec.descriptor,
         metadata = emptyMap(),
     ) {
-        /** What the call now running pressed. Calls in a turn run one at a time. */
+        /** What this call pressed. One [HubTool] runs one call: reads may run side by side ([parallelSafe]). */
         private var shot: StepShot? = null
 
-        /** Where the call now running spent its time, in ms by part (see `StepRecord.timing`). */
+        /** Where this call spent its time, in ms by part (see `StepRecord.timing`). */
         private val timing = HashMap<String, Long>()
 
-        override suspend fun execute(args: JSONObject): ToolOutcome = run(args.toKotlinxJsonObject())
+        override suspend fun execute(args: JSONObject): ToolOutcome = HubTool(spec, source, turn).run(args.toKotlinxJsonObject())
 
         suspend fun run(json: JsonObject): ToolOutcome {
             val callId = UUID.randomUUID().toString()
             val started = System.nanoTime()
-            shot = null
-            timing.clear()
             turn.emit(AgentEvent.ToolStarted(callId, spec.name, SecretPatterns.redact(json.toString()).take(PREVIEW_CHARS)))
             val outcome = gated(json)
             val tookMs = (System.nanoTime() - started) / 1_000_000
@@ -792,16 +882,19 @@ class ToolHub(
          * still journals [raw], notes included.
          */
         suspend fun gated(raw: JsonObject): ToolOutcome {
-            val args = if (spec.origin == ToolOrigin.PHONE) JsonObject(raw - NOTE_PARAMS) else raw
+            val args = argsFor(raw)
             if (spec.origin == ToolOrigin.PHONE) {
                 (raw[PhoneToolSource.SEEN_PARAM] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
                     ?.let { turn.screens.annotate(it.take(MAX_NOTE_CHARS)) }
             }
-            val wantsScreen = spec.toolset == SCREEN ||
-                (spec.name == LOAD_TOOLSET && args["name"]?.jsonPrimitive?.contentOrNull == SCREEN)
+            val wantsScreen = wantsScreen(args)
             if (turn.handsOffScreen && wantsScreen) {
                 turn.handedOff = true
                 return ToolOutcome("Handing this task to the overlay.")
+            }
+            if ((wantsScreen || spec.name in ContextAssembler.SCREEN_CHANGING || spec.name.startsWith(BROWSER_PREFIX)) && !claimPhone(turn)) {
+                journal?.note(turn.runId, "Another task has the phone; refused ${spec.name}", ok = false)
+                return ToolOutcome(PHONE_BUSY, isError = true)
             }
             val traceLabel = (args["som_id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let(elementLabel)
             val argsText = args.toString()
@@ -841,8 +934,32 @@ class ToolHub(
             if (!outcome.isError) {
                 if (spec.origin == ToolOrigin.PHONE && spec.risk != ToolRisk.READ) turn.trace += Step.of(spec.name, args, traceLabel)
                 if (spec.name == SKILL_VIEW) turn.skillUsed = args["name"]?.jsonPrimitive?.contentOrNull
+                // The call only, never its result: a result can carry screen text, and the ledger
+                // reaches the model in an app-voiced message.
+                if (!onlyRead) {
+                    turn.ledger.action("${spec.name} ${argsText.take(MAX_LEDGER_ARGS)} -> ok")
+                    turn.forgetFailures()
+                }
+                // A background turn does not hold the phone, so another turn's look can come between its own.
+                if (spec.name == READ_SCREEN) turn.canDiff = "query" !in args && hasPhone(turn)
             }
             return outcome
+        }
+
+        /**
+         * What the source is sent: the agent's notes taken off a phone call, and `changes_only` taken
+         * off a look the model could not read as changes ([TurnState.canDiff]).
+         */
+        private fun argsFor(raw: JsonObject): JsonObject = when {
+            spec.origin != ToolOrigin.PHONE -> raw
+            spec.name == READ_SCREEN && !turn.canDiff -> JsonObject(raw - NOTE_PARAMS - CHANGES_ONLY)
+            else -> JsonObject(raw - NOTE_PARAMS)
+        }
+
+        private fun wantsScreen(args: JsonObject): Boolean = when (spec.name) {
+            LOAD_TOOLSET -> (args["name"] as? JsonPrimitive)?.contentOrNull == SCREEN
+            LOAD_TOOLS -> (args["names"] as? JsonArray).orEmpty().any { catalog[(it as? JsonPrimitive)?.contentOrNull]?.first?.toolset == SCREEN }
+            else -> spec.toolset == SCREEN
         }
 
         private suspend fun requestFor(args: JsonObject, argsText: String, limits: SafetySettings): ToolCallRequest {
@@ -1061,9 +1178,8 @@ class ToolHub(
             val called = System.nanoTime()
             val result = try {
                 source.call(spec.name, onKnownPage(args), turn)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowIfCancelled(e)
                 SourceResult("${spec.name} failed: ${e.message ?: e::class.simpleName}", isError = true)
             }.let { if (it.isError && PhoneAccess.OFF_ERROR in it.text) SourceResult(PhoneAccess.MODEL_MESSAGE, isError = true) else it }
             noteCallTime(msSince(called), AuraAccessibilityService.GLIDE_MS.get() - glideBefore, result.text)
@@ -1139,6 +1255,11 @@ class ToolHub(
 
         private const val READ_SCREEN = "read_screen"
         private const val LOAD_TOOLSET = "load_toolset"
+        private const val LOAD_TOOLS = "load_tools"
+        private const val CHANGES_ONLY = "changes_only"
+        private const val MAX_LEDGER_ARGS = 80
+        internal const val PHONE_BUSY = "Another AURA task is using the phone's screen right now. Do any part that needs no screen, " +
+            "then tell the user this waits until the other task is done."
         const val APP_MAP = "app_map"
 
         /**
@@ -1168,7 +1289,7 @@ class ToolHub(
         private val TYPING = setOf("type_text", "set_value")
 
         /** Reads that still run one at a time: they wait on the user or change the turn's tools. */
-        private val SEQUENTIAL = setOf("ask_user", "load_toolset", "update_plan")
+        private val SEQUENTIAL = setOf("ask_user", LOAD_TOOLSET, LOAD_TOOLS, "update_plan")
         private const val MAX_RESULT_CHARS = 12_000
         private const val PREVIEW_CHARS = 240
         private const val MAX_OPTIONS = 4

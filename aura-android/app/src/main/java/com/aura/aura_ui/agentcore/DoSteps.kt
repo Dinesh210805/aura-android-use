@@ -18,7 +18,8 @@ import kotlinx.serialization.json.contentOrNull
  *   without a read could match the previous screen. Every action goes through [call], the
  *   hub's own gated path, so approvals, deny lists, taint and commit cards apply exactly as to a
  *   call the model makes. The chain stops at the first refused or failed step, or when a step's
- *   [Step.expect] is not on the screen after it, and returns what ran plus the current screen.
+ *   [Step.expect] is not on the screen after it. It returns what ran, and when it stopped, why; the
+ *   engine shows the model the screen after it, as after any action.
  * - Why not the server's `run_steps`: that runs inside the phone server, past [Approvals].
  * - Fails: closed. An action outside [CHAIN_ACTIONS] or an unfilled `<text>` stops the chain
  *   before it acts.
@@ -39,7 +40,7 @@ class StepRunner(
         suspend fun look(): String? = call(turn, READ_SCREEN, JsonObject(emptyMap()))?.takeIf { !it.isError }?.text
             ?.also { screen = it; looked = true }
 
-        fun stop(i: Int, why: String): Result = Result(report(done, steps.size, "Stopped at step ${i + 1}: $why", screen), ok = false)
+        fun stop(i: Int, why: String): Result = Result(report(done, steps.size, "Stopped at step ${i + 1}: $why"), ok = false)
 
         for ((i, s) in steps.withIndex()) {
             if (s.action !in CHAIN_ACTIONS) return stop(i, "${s.action} cannot run in do_steps; call it on its own.")
@@ -67,16 +68,15 @@ class StepRunner(
             }
             done += "${i + 1}. ${s.action}${s.target?.let { " \"$it\"" }.orEmpty()} ok"
         }
-        return Result(report(done, steps.size, null, screen), ok = true)
+        return Result(report(done, steps.size, null), ok = true)
     }
 
     private fun shows(text: String, want: String) = want.trim().lowercase() in text.lowercase()
 
-    private fun report(done: List<String>, of: Int, stopped: String?, screen: String): String = buildString {
+    private fun report(done: List<String>, of: Int, stopped: String?): String = buildString {
         append("Ran ${done.size} of $of steps.\n")
         done.forEach { append(it).append('\n') }
-        stopped?.let { append(it).append(" Later steps did not run; continue from the screen below.\n") }
-        if (screen.isNotBlank()) append("Screen now:\n").append(screen)
+        stopped?.let { append(it).append(" Later steps did not run; continue by hand from the screen as it is now.") }
     }.trim()
 
     companion object {
@@ -151,6 +151,6 @@ private const val DO_STEPS_DESCRIPTION =
     "Run up to 20 phone actions in one call. Use it only when you already know the steps: from a skill's " +
         "`steps:` line or from the screen you just read. Never use it to guess. Each `target` is the " +
         "element's label exactly as the screen shows it. Replace every `<text>` with the real text to type. " +
-        "It stops at the first step that fails, or whose label or `expect` text is missing, and returns the " +
-        "screen; continue by hand from there. Set `effect` and `about` on a step that sends, posts, buys or deletes; the app may show the user a card for it. " +
+        "It stops at the first step that fails, or whose label or `expect` text is missing, and tells you " +
+        "why; you are then shown the screen, so continue by hand from there. Set `effect` and `about` on a step that sends, posts, buys or deletes; the app may show the user a card for it. " +
         "Pass `skill` when the steps came from a skill."
