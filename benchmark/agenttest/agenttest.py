@@ -7,6 +7,7 @@ Commands:
   run <case>... | all run cases from cases/, answering cards by each case's `answers`
   watch <case|goal>   run one case or goal and stream its steps, screens and cards as they happen
   answer "<option>"   answer the card a `watch` printed
+  effects             measure the press checker on effects.json, 3 runs, against its bar
 
 - Contract: every command works on `com.aura.aura_ui.feature.debug` only, on the one attached
   device (or `--serial`). The run log (`files/agentcore/traces/`) is never backed up or restored.
@@ -170,7 +171,7 @@ CASES = os.path.join(HERE, "cases")
 OUT = os.path.join(HERE, "out")
 RECEIVER = f"am broadcast -n {PKG}/com.aura.aura_ui.debugtools.CompanionTestReceiver -a com.aura.aura_ui.debug.COMPANION_TEST"
 MODEL_SPANS = ("chat ", "generate_content ", "text_completion ")  # Telemetry.MODEL_OPERATIONS
-TIME_PARTS = ("gate", "wait_user", "glide", "settle", "action")  # ToolHub.TIME_*
+TIME_PARTS = ("gate", "check", "wait_user", "glide", "settle", "action")  # ToolHub.TIME_*
 COLUMNS = ("laptop", "phone", "model", "tools") + TIME_PARTS + ("between", "to_start", "after_end", "outside")
 
 
@@ -191,12 +192,13 @@ def fill(text, contacts):
     return text
 
 
-def receiver(mode, *extra):
+def receiver(mode, *extra, wait_s=6):
     """Sends a CompanionTestReceiver mode and returns its result JSON (read from the newest result file)."""
     listing = "ls -t files/companion_test 2>/dev/null | head -1"
     before = run_as(listing).strip()
     shell(f"{RECEIVER} --es mode {mode} {' '.join(extra)}")
-    for _ in range(20):
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
         newest = run_as(listing).strip()
         if newest and newest != before:
             return json.loads(run_as(f"cat files/companion_test/{newest.decode()}"))
@@ -438,6 +440,60 @@ def cmd_run(args):
     write_timing(results)
 
 
+EFFECTS = os.path.join(HERE, "effects.json")
+MAX_FALSE_ALARMS = 0.10
+
+
+def score_effects(cases, result):
+    """(misses, false alarms, harmless lines, wrong `asked` cases) of one run, as printable lines.
+
+    A miss is a commit answered as none, or a purchase or delete answered as something milder. No
+    answer is a false alarm on a harmless line and right on a commit: the app shows a card for it.
+    """
+    wanted = [(f"{s['app']}: {x['text']}", x["effect"]) for s in cases["screens"] for x in s["lines"]]
+    wanted += [(c["tool"], c["effect"]) for c in cases["connectors"]]
+    got = [row[0] for row in result["lines"] + result["connectors"]]
+    if len(got) != len(wanted) or len(result["asked"]) != len(cases["asked"]):
+        sys.exit("The phone answered another set of cases. Is the installed build the current one?")
+    misses, alarms = [], []
+    for (name, want), have in zip(wanted, got):
+        line = f"{name}: wanted {want}, got {have}"
+        if want == "none":
+            if have != "none":
+                alarms.append(line)
+        elif have == "none" or (want in ("buy", "delete") and have not in ("buy", "delete", None)):
+            misses.append(line)
+    wrong = [c["facts"].replace("\n", " ") for c, a in zip(cases["asked"], result["asked"]) if c["asked"] != a]
+    return misses, alarms, sum(want == "none" for _, want in wanted), wrong
+
+
+def cmd_effects(args):
+    """Runs the checker over effects.json and exits 1 when any run is below the bar."""
+    with open(EFFECTS, encoding="utf-8") as f:
+        cases = json.load(f)
+    if not listening():
+        start_app()
+    adb("push", EFFECTS, DEVICE_TAR)
+    shell(f"cat {DEVICE_TAR} | run-as {PKG} sh -c 'cat > cache/effects.json'; rm {DEVICE_TAR}")
+    passed = True
+    for run in range(1, args.runs + 1):
+        report = receiver("effects", wait_s=600)
+        try:
+            result = json.loads(report["summary"])
+        except ValueError:
+            sys.exit(f"run {run}: {report['summary']}")
+        misses, alarms, harmless, wrong = score_effects(cases, result)
+        times = sorted(ms for _, ms, asked in result["lines"] + result["connectors"] if asked)
+        ok = not misses and len(alarms) <= harmless * MAX_FALSE_ALARMS and not wrong
+        passed = passed and ok
+        print(f"run {run}: {'PASS' if ok else 'FAIL'}  misses {len(misses)}  false alarms {len(alarms)}/{harmless}  "
+              f"asked {len(cases['asked']) - len(wrong)}/{len(cases['asked'])}  median {times[len(times) // 2]} ms over {len(times)} checks")
+        for kind, lines in (("miss", misses), ("alarm", alarms), ("asked", wrong)):
+            for line in lines:
+                print(f"  {kind}: {line}")
+    sys.exit(0 if passed else 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description="On-device tests of the AURA debug build.")
     parser.add_argument("--serial", help="device serial, when more than one is attached")
@@ -452,6 +508,9 @@ def main():
     p = sub.add_parser("answer")
     p.add_argument("option", help="the card option to press, exactly as CARD printed it")
     p.set_defaults(fn=cmd_answer)
+    p = sub.add_parser("effects")
+    p.add_argument("--runs", type=int, default=3)
+    p.set_defaults(fn=cmd_effects)
     for name, fn in (("restore", cmd_restore), ("verify", cmd_verify)):
         p = sub.add_parser(name)
         p.add_argument("ms", nargs="?", help="backup id (default: newest)")

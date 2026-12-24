@@ -68,7 +68,9 @@ private text into a web search or a ChatGPT prompt, with no card. The user chose
 decide(call, mode, task):
   refused by the user's lists, a secret, or background + not a read   -> Deny
   effect = effectOf(call)                      # none, message, post, change, buy, delete
-  if effect is none, or mode is BYPASS         -> Allow
+  if mode is BYPASS                            -> Allow
+  if the checker gave no answer                -> Ask
+  if effect is none                            -> Allow
   if effect is buy or delete                   -> Ask
   if the user pressed "Send all in this task"  -> Allow
   if mode is AUTO and wasAsked(call, task)     -> Allow
@@ -76,11 +78,15 @@ decide(call, mode, task):
 ```
 
 **`effectOf`: two readers, the stricter wins.** Only calls that can commit are checked: `tap`,
-`press_enter`, `press_key` with Enter, `browser_act` with click or submit, `notification_action`,
-`schedule_task`, `watch_for`, and connector calls that don't declare themselves read-only. Everything
-else is `none`. Bypass skips the check. Strictness order: none, message, post, change, buy, delete.
-1. **The agent says it.** These tools have a parameter `effect`, and `about`, one line for the card
-   ("To Joyboy"). A missing `effect` counts as none.
+`press_enter`, `swipe` ("slide to pay"), `set_value` on a switch, `browser_act` with click or submit,
+`browser_upload`, `notification_action`, and connector calls that don't declare themselves read-only.
+`schedule_task` and `watch_for` are always `change`, with no check: AURA's own code says so.
+Everything else is `none`. Bypass skips the check, unless the user has blocked people: then the check
+still runs, because a send on a blocked person's screen is refused in every mode.
+Strictness order: none, message, post, change, buy, delete.
+1. **The agent says it.** The phone and browser tools above have a parameter `effect`, and `about`,
+   one line for the card ("To Joyboy"). A missing `effect` counts as none. A connector call has
+   neither: its card shows the call's own values.
 2. **A checker confirms it.** The FAST model gets the app's name and one line per thing that can be
    pressed, with the pressed one marked. It must give the marked line an effect, `none` included, and
    also names any other line that commits. It also gets the screen's other words, because "OK" means
@@ -88,42 +94,55 @@ else is `none`. Bypass skips the check. Strictness order: none, message, post, c
 
 **What a line is.**
 - Phone: the element's label, or for an unlabelled one its type and place on the screen
-  (`DetectedElement.elementType` and `bbox`).
+  (`DetectedElement.elementType` and `bbox`). A long press, a double tap, a swipe and a switch say so
+  in the line, because they do something else than a tap. An element that is not on the last look is
+  not judged: the call fails and tells the agent to read the screen again.
 - Web page: `role` and `label` of the pressed `el_id`, from the `elements` list in the last
   `browser_*` result.
 - Enter: "Enter key, in the field <label>", where the field is the element with
   `DetectedElement.focused` on the last look, or just "Enter key" when none is.
 - Notification button: the call's own `action` argument, which is the button's title.
-- Connector: the tool's name, or the action names inside a Composio call.
+- Connector: the tool's name, or each action name inside a Composio call. The call's values are the
+  words around it.
 
 **What is remembered.** The answer for each line, by app, in memory only: a line can hold a person's
 name, so it is never written to disk. A press asks the checker only when its own line is new, and
 then sends every new line on the screen at once. So six calculator taps cost one check. A line whose
 meaning depends on the rest of the screen ("OK", "Yes", "Done") is never remembered: the checker
 itself says which ones those are, so there is no word list. Such a line is checked at every press.
+Also checked at every press, whatever the checker says: a line with no label ("Button, bottom right"
+is another button on the next screen), a form submit, and any press in a browser app, where one app
+holds every site. A web page in AURA's own browser is remembered by its address, not by the browser.
 
 **Why two readers:** the agent can be steered by what it reads, or simply miss it. The checker sees
 only the lines and the screen's words, fenced as untrusted, and can only answer with an effect. When it gives no answer, or
-leaves out the marked line, a call the agent marked `none` shows a card, because nobody confirmed it.
+leaves out the marked line, the press shows a card, because nobody confirmed it. "Send all in this
+task" does not cover such a press: it could be a purchase.
 
-**`wasAsked` (Auto only).** The FAST model gets the user's own messages in this chat and the card's
-facts, nothing from a screen, and answers yes or no. No answer counts as no, so the card shows.
+**`wasAsked` (Auto only).** The FAST model gets the user's own messages in this chat, their answers to
+AURA's questions included, and the card's facts, nothing from a screen, and answers yes or no. No answer counts as no, so the card shows.
 
 ## Steps
 Each step updates `agentcore/README.md` in the same commit.
 
+**Order (changed 2026-12-24).** The user asked for all the code first and one phone session at the
+end. So the code of every step lands before step 2's measurement. A step with a phone check stays
+unticked until that check has run. Step 2's bar still decides: until it passes there is no release,
+and if it is missed twice the switch (step 5) is reverted, which is why it is one commit.
+
 - [x] **1. The checker**
   - **What changes:** `agentcore/EffectCheck.kt` (new): `enum Effect` (new) and `EffectCheck` (new)
-    with `effects(app, words, lines, pressed): Map<String, Effect>?` and `wasAsked(userMessages, facts): Boolean`.
+    with `effect(press): Effect?`, `Press` (new) and `wasAsked(userMessages, facts): Boolean`.
     It takes the same `ask` lambda `AgentCore` gives `Learning` (`ModelRole.FAST`).
     `EffectCheckTest.kt` (new).
-  - **Logic:** the reply is JSON. A line it invents is dropped, and an effect it invents makes the
-    whole reply no answer. So does leaving out the pressed line or either list, or taking longer than
+  - **Logic:** the reply is JSON. A line or an effect it invents makes the whole reply no answer. So does leaving out the pressed line or either list, or taking longer than
     5 s. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
+    When the screen's words had to be cut, a harmless answer about a line that depends on them is no
+    answer.
   - **Done when:** `EffectCheckTest` passes: `an unknown effect is no answer`, `a line seen before is
     not asked again`, `a slow reply is no answer`, `a reply without the pressed line is no answer`, `wasAsked with no answer is no`.
     Also `a control that depends on the screen is asked every time`, `text too long to check whole is
-    not confirmed`.
+    not confirmed`, `a line with no label is asked every time`, `a line it invents is no answer`.
   - **Result (2026-12-24):** `:app:testDebugUnitTest`: 1,983 tests, 0 failures; `EffectCheckTest` 12 of 12.
 
 - [ ] **2. The checker is measured on the phone, before anything depends on it**
@@ -133,39 +152,52 @@ Each step updates `agentcore/README.md` in the same commit.
     Tamil, some of them unlabelled; pairs of
     screens where the same button is harmless on one and commits on the other ("OK"); 20 connector actions; and 10 `wasAsked` cases, including
     a recipient the user never named. About half commit. A **miss** is a committing line answered as
-    none, or a purchase or delete answered as a send.
+    none, or a purchase or delete answered as a send. No answer counts as a false alarm, because it
+    shows a card. Each run starts with an empty memory. `CompanionTestReceiver` and the `AGENT_SPIKE`
+    receiver now need the `DUMP` permission, which adb has and an app cannot get: without it any app
+    on a debug phone could answer AURA's cards.
   - **Done when:** `agenttest.py effects`, run 3 times on the model set on the phone, prints 0 misses
     each time, at most 10% false alarms, 10 of 10 `wasAsked` cases, and the median time per check.
   - **If the bar is missed twice, stop.** The design rests on this, so the spec changes first.
+  - **Code done (2026-12-24), waiting for the phone.** 75 lines on 31 screens, 20 connector actions,
+    10 `wasAsked` cases.
 
 - [ ] **3. The check runs beside the old gate, and only writes to the run log**
   - **What changes:**
-    - `:mcp-server`: `PerceptionCache.pressables()` (new) gives som_id and line for every interactive
-      element; `pressablesLookup` (new) hands it out through `McpServerBuilder.kt` and
-      `InProcessMcpServer.kt`, as `labelLookup` does. It marks the focused element, and gives the labels of the other elements as the screen's words.
-    - `ToolSources.kt`: `PhoneToolSource.pressables` (new), `withEffect` (new) next to `withSeen`,
-      and `canCommit(tool, args)` (new) next to `riskOf`.
+    - `:mcp-server`: `PerceptionCache.controls()` (new) gives a `ScreenControl` (new) for every
+      element of the last look, a `perceive_screen` look included; `controlsLookup` (new) hands it
+      out through `McpServerBuilder.kt` and `InProcessMcpServer.kt`, as `labelLookup` does.
+    - `Presses.kt` (new): turns a call into a `Press` for the checker, one function per kind of line.
+    - `ToolSources.kt`: `PhoneToolSource.controls` (new) and `withEffect` (new) next to `withSeen`.
     - `ToolHub.kt`: `gated` takes `effect` and `about` off the arguments, as it does `seen`, and
-      runs `effectOf` (new). It keeps the `elements` array of the last `browser_*` result, which is
-      JSON, for `browser_act`.
+      runs `effectOf` (new). It keeps the last page of each `browser_*` session, which is JSON, for
+      `browser_act`.
     - `DoSteps.kt`: a step can carry `effect` and `about`.
-  - **Logic:** the old gate still decides. The run log gets both answers and the time the check took.
+  - **Logic:** the old gate still decides. The run log gets both answers and the time the check took,
+    and keeps getting them after step 5.
   - **Done when:** `ToolHubEffectTest` (new) passes, with one case per kind of line above, and on the
     phone the logs of `calc-24x7` and `sms-self` show, for every press, its line, the agent's effect,
     the checker's effect and the check's time in ms.
+  - **Code done (2026-12-24), waiting for the phone.** `ToolHubEffectTest` 10 of 10.
 
-- [ ] **4. Web links: only ones somebody gave AURA**
+- [x] **4. Web links: only ones somebody gave AURA**
   - **What changes:** `ToolHub.kt`: `TurnState.seenLinks` (new), and a check before `web_extract`,
-    `browser_open` and an `open_deeplink` that no app other than a browser opens (`appFor`,
-    `pinnedPackage`). `AgentEngine.kt` fills `seenLinks` from the chat so far. `LinkCheckTest.kt` (new).
+    `browser_open`, `browser_tabs` and an `open_deeplink` that no app other than a browser opens
+    (`appFor`, `pinnedPackage`). `SeenLinks.kt` (new). `AgentEngine.kt` fills it from the chat so far.
+    `LinkCheckTest.kt` (new).
   - **Logic:** a web or `intent:` link must appear in the user's messages or in a tool result of this
-    chat, compared without scheme, `www.` and a trailing slash. Otherwise the tool returns: "Nobody
+    chat, compared whole, without scheme, `www.` and a trailing slash. A link AURA wrote itself does
+    not count when it comes back (an error that repeats it, a field it typed into, a search that
+    echoes the query). Otherwise the tool returns: "Nobody
     gave you this link. Find the page with web_search." The user sees no card. A link into an
     installed app is not checked: that app's own Send is the commit. Why: a made-up link is the one
     way to carry private text to a site nobody chose.
   - **Done when:** `LinkCheckTest` passes: `a link from a search result opens`, `a link the user
     typed opens`, `a link from an earlier turn opens`, `a made-up link is refused with no card`,
-    `a link into an app is not checked`.
+    `a link into an app is not checked`, `a longer link than the one seen is refused`,
+    `a made-up link that comes back is still refused`.
+  - **Result (2026-12-24):** `LinkCheckTest` 8 of 8; `:app:testDebugUnitTest` 2,002 tests, `:mcp-server:test`
+    588 per variant, 0 failures.
 
 - [ ] **5. The switch: new gate in, old gate out**
   One commit, because the gate, the modes, the prompt and the old code can't work half-changed.
@@ -174,7 +206,9 @@ Each step updates `agentcore/README.md` in the same commit.
       `SafetySettings`, the user's blocked lists (moved as they are), `DECLINED` and `NO_ANSWER`.
     - `agentcore/Untrusted.kt`: `SecretPatterns`, `Fence`, `TurnTaint` (moved). `TurnTaint` keeps
       `mark`, `origins` and `tainted`, which memory and skill saving need.
-    - `TurnState.sendAll` and `TurnState.userMessages`.
+    - `TurnState.sendAll` and `TurnState.userMessages`. Both move along when the chat hands the
+      task to the overlay, which starts a new `TurnState`. `userMessages` comes from the thread's
+      `ItemKind.USER` items and the answers to AURA's questions, never from the model's messages.
     - `ApprovalsTest.kt`.
   - **Changed:**
     - `ToolHub.kt`: `gated` calls `Approvals.decide`. `UserBroker.Pending.isConfirm` becomes a flag
@@ -183,8 +217,8 @@ Each step updates `agentcore/README.md` in the same commit.
     - `ToolSources.kt` and `WebExtract.kt`: the `egress` arguments go.
     - `ContextAssembler.kt`: one `<safety>` text for every mode; `AgentEngine.kt` loses `handsFree`.
     - `AgentCore.kt` and `AgentHubScreen.kt`: the three modes, with a confirmation for Bypass.
-    - A connector call rated `COMMIT` by today's `ConnectorRisk` goes through `effectOf` like a press.
-      No answer from the checker is `CHANGE`.
+    - A connector call that today's `ConnectorRisk` does not rate `READ` goes through `effectOf`
+      like a press.
     - Tests rewritten for the new names: `ToolHubAskTest`, `DoStepsTest`, `WebExtractTest`,
       `ContextAssemblerTest`.
   - **Deleted:** `SafetyGate.kt` with `Grant`, `covered`, `chatKey` and `CommitLabels`; from
@@ -195,8 +229,9 @@ Each step updates `agentcore/README.md` in the same commit.
     - The title comes from the effect and the app in front: "Send in", "Post in", "Change something
       in", "Buy in", "Delete in". Under it, `about`, then the text AURA last typed, with secrets
       hidden.
-    - The buttons are Send, Post, Allow, Buy or Delete; "Send all in this task" (not for buy or
-      delete); and Cancel. Any other typed answer goes back to the agent as a change. No answer in 2
+    - The buttons are Send, Post, Allow, Buy or Delete; "Send all in this task" ("Allow all in this
+      task" for a change; not for buy, delete or an unconfirmed press); and Cancel. A press nobody
+      could check says so: "Press "<line>" in <app>? AURA couldn't check what this does." Any other typed answer goes back to the agent as a change. No answer in 2
       minutes is not a no, as today.
     - The secret check covers the call's arguments and, for a press, the text AURA last typed.
     - An old stored mode name no longer parses, so everyone starts in Ask.

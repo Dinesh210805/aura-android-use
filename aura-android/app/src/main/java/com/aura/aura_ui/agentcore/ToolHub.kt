@@ -17,6 +17,8 @@ import ai.koog.serialization.kotlinx.toKotlinxJsonObject
 import ai.koog.serialization.typeToken
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import com.aura.mcp.bridge.BrowserSessionMode
+import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.tools.ScreenSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -132,6 +134,10 @@ class TurnState(
 
     val taint = TurnTaint(inheritedTaint)
 
+    /** The web links this chat was given; `ToolHub.linksOf` hands the chat's own set to each turn. */
+    @Volatile
+    var seenLinks: SeenLinks = SeenLinks()
+
     /** Every screen this chat went through; read by the `screens`, `screen` and `screen_diff` tools. */
     val screens = ScreenHistory(runId, earlierScreens)
 
@@ -161,6 +167,9 @@ class TurnState(
     fun cite(url: String, title: String) {
         sources.putIfAbsent(url, title)
     }
+
+    /** The last page of each browser session (`scratch`, `mine`), which `browser_act` numbers refer to. */
+    val pages: MutableMap<String, JsonObject> = ConcurrentHashMap()
 
     /** The skill this turn read with `skill_view`, if any; kept in the run digest. */
     @Volatile
@@ -203,6 +212,7 @@ class TurnState(
     /** Queue reference text found in the background; it is shown after the next tool result. */
     @Synchronized
     fun note(text: String) {
+        seenLinks.result("web_search", "", text)
         notes.addLast(text)
     }
 
@@ -235,6 +245,7 @@ class TurnState(
     /** Queue something the user said while the turn was running; it is shown after the next tool result. */
     @Synchronized
     fun steer(text: String) {
+        seenLinks.user(text)
         steering.addLast(text)
     }
 
@@ -318,10 +329,26 @@ class UserBroker(
     }
 }
 
+/**
+ * What one call does to the outside world, as two readers saw it.
+ * - [confirmed] is false when the checker gave no usable answer: [effect] is then only the agent's word.
+ * - [missing] is true when the call's target is not on the last look, so there was nothing to check.
+ */
+class Judged(val effect: Effect, val confirmed: Boolean, val line: String, val missing: Boolean = false)
+
 class ToolHub(
     /** Read at every [refresh], so a connector added mid-session shows up on the next turn. */
     private val sources: () -> List<ToolSource>,
     private val broker: UserBroker,
+    /** Says what a press does. Null in tests that press nothing. */
+    private val effects: EffectCheck? = null,
+    /** Everything on the phone's latest look, for [effects]. */
+    private val controls: () -> List<ScreenControl> = { emptyList() },
+    /**
+     * What the checker's answers about the app in front are remembered under: its package, or null
+     * for a browser (one app that holds every site) and when the app is unknown.
+     */
+    private val screenPlace: suspend () -> String? = { null },
     private val settings: () -> SafetySettings = { SafetySettings() },
     /** Label of the element a gesture call targets, read from the last screen. Null when unknown. */
     private val targetLabel: suspend (tool: String, args: JsonObject) -> String? = { _, _ -> null },
@@ -335,6 +362,11 @@ class ToolHub(
      * Fails closed: null when unsure.
      */
     private val appFor: (url: String, pkg: String?) -> InstalledApp? = { _, _ -> null },
+    /**
+     * True when a link lands in a browser, or may: such a link must be one somebody gave AURA.
+     * Fails closed: true when unsure.
+     */
+    private val opensWeb: (url: String, pkg: String?) -> Boolean = { _, _ -> true },
     /** The package `open_deeplink` would pin for an `app_name`, or null when no app matches. */
     private val packageFor: (name: String) -> String? = { null },
     /** The som_ids carrying a label on the latest screen read, for `do_steps`. */
@@ -406,6 +438,11 @@ class ToolHub(
     private fun grant(threadId: String, vararg add: Grant) {
         grants.merge(threadId, add.toList()) { old, new -> old + new }
     }
+
+    private val links = ConcurrentHashMap<String, SeenLinks>()
+
+    /** The links chat [threadId] was given so far; outlives a turn and a hand-off to the overlay. */
+    fun linksOf(threadId: String): SeenLinks = links.getOrPut(threadId) { SeenLinks() }
 
     @Volatile
     private var catalog: Map<String, Pair<ToolSpec, ToolSource>> = emptyMap()
@@ -592,7 +629,10 @@ class ToolHub(
         journal?.ask(turn.runId, question)
         when (val answer = broker.ask(turn, question, options)) {
             null -> SourceResult("The user did not answer. Do not take the step you asked about.", isError = true)
-            else -> SourceResult("The user answered: $answer")
+            else -> {
+                turn.seenLinks.user(answer)
+                SourceResult("The user answered: $answer")
+            }
         }
     }
 
@@ -791,17 +831,16 @@ class ToolHub(
         }
 
         /**
-         * The gate, then the source. [raw]'s `seen` note is taken off first and put on the newest
-         * screen, so a note never changes a safety decision, reaches the phone server, or makes a
-         * repeated failing call look new. `run` still journals [raw], note included.
+         * The gate, then the source. The agent's notes on a phone call ([NOTE_PARAMS]) are taken off
+         * first, so they never reach the phone server or make a repeated failing call look new.
+         * `seen` goes on the newest screen; `effect` is one of the two readers in [effectOf]. `run`
+         * still journals [raw], notes included.
          */
         suspend fun gated(raw: JsonObject): ToolOutcome {
-            val args = if (spec.origin == ToolOrigin.PHONE && PhoneToolSource.SEEN_PARAM in raw) {
-                raw[PhoneToolSource.SEEN_PARAM]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            val args = if (spec.origin == ToolOrigin.PHONE) JsonObject(raw - NOTE_PARAMS) else raw
+            if (spec.origin == ToolOrigin.PHONE) {
+                (raw[PhoneToolSource.SEEN_PARAM] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
                     ?.let { turn.screens.annotate(it.take(MAX_NOTE_CHARS)) }
-                JsonObject(raw - PhoneToolSource.SEEN_PARAM)
-            } else {
-                raw
             }
             val wantsScreen = spec.toolset == SCREEN ||
                 (spec.name == LOAD_TOOLSET && args["name"]?.jsonPrimitive?.contentOrNull == SCREEN)
@@ -833,6 +872,13 @@ class ToolHub(
                     isError = true,
                 )
             }
+            if (!linkAllowed(args)) {
+                turn.noteFailure(callKey(args))
+                journal?.note(turn.runId, "Refused a link nobody gave", argsText, ok = false)
+                return ToolOutcome(MADE_UP_LINK, isError = true)
+            }
+            turn.seenLinks.call(argsText)
+            effectOf(raw, args)
             val gateStarted = System.nanoTime()
             val verdict = SafetyGate.evaluate(request, turn.mode, turn.taint, settings())
             timing[TIME_GATE] = msSince(gateStarted)
@@ -889,6 +935,70 @@ class ToolHub(
             return outcome
         }
 
+        /** False when this call opens a web page at an address nobody gave AURA ([SeenLinks]). */
+        private fun linkAllowed(args: JsonObject): Boolean {
+            fun arg(name: String) = (args[name] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+            val url = when (spec.name) {
+                in OPENS_PAGES -> arg("url")
+                "open_deeplink" -> arg("uri")?.takeIf { uri -> runCatching { opensWeb(uri, pinnedPackage(args, packageFor)) }.getOrDefault(true) }
+                else -> null
+            }
+            return url == null || turn.seenLinks.allows(url)
+        }
+
+        /**
+         * What this call does to the outside world: the stricter of what the agent says (`effect` in
+         * [raw]) and what [effects] says. Null when it cannot commit anything.
+         * - Contract: writes what both said, and how long the check took, to the run log.
+         */
+        private suspend fun effectOf(raw: JsonObject, args: JsonObject): Judged? {
+            val risk = spec.riskFor?.invoke(args) ?: spec.risk
+            if (risk == ToolRisk.READ) return null
+            val presses = when (val built = pressesOf(args)) {
+                Presses.Built.Harmless -> return null
+                // AURA's own tools (a schedule, a watch): the code knows what they do.
+                null -> return if (risk == ToolRisk.COMMIT) Judged(Effect.CHANGE, confirmed = true, line = spec.name) else null
+                Presses.Built.Unknown -> return Judged(Effect.NONE, confirmed = false, line = spec.name, missing = true)
+                is Presses.Built.Check -> built.presses
+            }
+            val said = Effect.of((raw[PhoneToolSource.EFFECT_PARAM] as? JsonPrimitive)?.contentOrNull)
+            val started = System.nanoTime()
+            // Every press is checked, so the log and the answer cover all of them; none at all is no answer.
+            val checked = presses.map { effects?.effect(it) }
+            timing[TIME_CHECK] = msSince(started)
+            val judged = Judged(
+                effect = (checked.filterNotNull() + (said ?: Effect.NONE)).max(),
+                confirmed = checked.isNotEmpty() && null !in checked,
+                line = presses.joinToString(" + ") { it.pressed },
+            )
+            journal?.note(
+                turn.runId,
+                "Press check: ${judged.effect.name.lowercase()}" + if (judged.confirmed) "" else ", not confirmed",
+                "line: ${judged.line}\nagent: ${said?.name?.lowercase() ?: "nothing"}\n" +
+                    "checker: ${checked.joinToString { it?.name?.lowercase() ?: "no answer" }}\ntook: ${timing[TIME_CHECK]} ms",
+            )
+            return judged
+        }
+
+        /** This call as [Presses], or null when it is one of AURA's own tools. */
+        private suspend fun pressesOf(args: JsonObject): Presses.Built? = when {
+            spec.origin == ToolOrigin.CONNECTOR -> {
+                val name = spec.name.substringAfter("__")
+                Presses.onConnector(spec.toolset, if (ConnectorRisk.isMeta(name)) ConnectorRisk.slugs(args) else listOf(name), args)
+            }
+            spec.origin == ToolOrigin.NATIVE -> null
+            spec.name !in Presses.TOOLS -> Presses.Built.Harmless
+            spec.name == NOTIFICATION_ACTION -> Presses.onNotification(args)
+            spec.name.startsWith(BROWSER_PREFIX) -> Presses.onPage(spec.name, args, turn.pages[sessionOf(args)])
+            else -> Presses.onScreen(
+                spec.name, args, controls(),
+                app = runCatching { appLabel() }.getOrNull() ?: "an app",
+                place = runCatching { screenPlace() }.getOrNull(),
+            )
+        }
+
+        private fun sessionOf(args: JsonObject): String = BrowserSessionMode.parse((args["session"] as? JsonPrimitive)?.contentOrNull).name
+
         /**
          * Splits a source call's [callMs] into `glide` (the cursor's lead, [glideMs]), `settle` (the
          * `settle_ms` the phone server writes into an action's result) and `action` (the rest).
@@ -918,12 +1028,17 @@ class ToolHub(
             }.let { if (it.isError && PhoneAccess.OFF_ERROR in it.text) SourceResult(PhoneAccess.MODEL_MESSAGE, isError = true) else it }
             noteCallTime(msSince(called), AuraAccessibilityService.GLIDE_MS.get() - glideBefore, result.text)
             spec.resultOrigin?.let(turn.taint::mark)
+            if (!result.isError) turn.seenLinks.result(spec.name, args.toString(), result.text)
             result.imagePng?.let(turn::stashImage)
             shot = result.shot
             if (!result.isError && turn.mode == RunMode.FOREGROUND) {
                 ChatCard.fromToolResult(spec.name, result.text)?.let { turn.emit(AgentEvent.Card(it)) }
             }
             if (!result.isError && spec.risk != ToolRisk.READ && spec.origin == ToolOrigin.PHONE) turn.noteAction()
+            if (spec.name.startsWith(BROWSER_PREFIX)) {
+                runCatching { json.parseToJsonElement(result.text) as JsonObject }.getOrNull()
+                    ?.takeIf { "elements" in it && "url" in it }?.let { turn.pages[sessionOf(args)] = it }
+            }
             val repeat = if (result.isError) turn.noteFailure(callKey(args)) else 0
             val hint = if (repeat >= WARN_AFTER_FAILURES) "\nThis exact call has now failed $repeat times. Do not repeat it." else ""
             // Each look gets an id in the task's screen history, so the model can come back to it.
@@ -969,6 +1084,7 @@ class ToolHub(
         private const val BROWSER_PREFIX = "browser_"
 
         const val TIME_GATE = "gate"
+        const val TIME_CHECK = "check"
         const val TIME_WAIT_USER = "wait_user"
         const val TIME_GLIDE = "glide"
         const val TIME_SETTLE = "settle"
@@ -1164,6 +1280,14 @@ class ToolHub(
         private const val MAX_OPTIONS = 4
         private const val WARN_AFTER_FAILURES = 2
         private const val BLOCK_AFTER_FAILURES = 4
+
+        /** Tools whose `url` is fetched as it is. */
+        private val OPENS_PAGES = setOf("web_extract", "browser_open", "browser_tabs")
+        internal const val MADE_UP_LINK = "Nobody gave you this link. Find the page with web_search."
+        private const val NOTIFICATION_ACTION = "notification_action"
+
+        /** What the agent adds to a phone call for AURA, not for the phone. */
+        private val NOTE_PARAMS = setOf(PhoneToolSource.SEEN_PARAM, PhoneToolSource.EFFECT_PARAM, PhoneToolSource.ABOUT_PARAM)
 
         /** A `seen` note is one line; anything longer is cut before it reaches the screen history. */
         private const val MAX_NOTE_CHARS = 200

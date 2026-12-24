@@ -171,6 +171,8 @@ object InProcessMcpServer {
         boundsLookup: ((somId: Int) -> com.aura.mcp.bridge.BBox?) -> Unit = {},
         /** Forwarded to [McpServerBuilder.build]. */
         targetLookup: ((label: String) -> List<Int>) -> Unit = {},
+        /** Forwarded to [McpServerBuilder.build]. */
+        controlsLookup: (() -> List<com.aura.mcp.cache.ScreenControl>) -> Unit = {},
     ): InProcessMcpHandle {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -199,6 +201,7 @@ object InProcessMcpServer {
             labelLookup = labelLookup,
             boundsLookup = boundsLookup,
             targetLookup = targetLookup,
+            controlsLookup = controlsLookup,
         )
 
         // Client end runs in a plain context; server end carries the principal

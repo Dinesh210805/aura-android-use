@@ -102,6 +102,8 @@ internal class PerceptionCache(
         /** The elements as numbered, and their app: what `read_screen changes_only` compares against. */
         val elements: List<DetectedElement>,
         val pkg: String?,
+        /** What the som_ids mean right now, a `perceive_screen` look included; see [controls]. */
+        val current: List<DetectedElement>,
     )
 
     @Volatile
@@ -117,6 +119,7 @@ internal class PerceptionCache(
         fingerprints = emptyMap(),
         elements = emptyList(),
         pkg = null,
+        current = emptyList(),
     )
 
     /**
@@ -165,6 +168,7 @@ internal class PerceptionCache(
             fingerprints = elements.associate { it.somId to it.fingerprint() },
             elements = if (baseline) elements else prev.elements,
             pkg = if (baseline) pkg else prev.pkg,
+            current = elements,
         )
     }
 
@@ -339,6 +343,36 @@ internal class PerceptionCache(
     fun labelFor(somId: Int): String? = capture.labels[somId]
 
     /**
+     * Every element of the last look, for a host that judges a press before it happens.
+     * - Why not [previous]: after a `perceive_screen` look that still describes the tree look
+     *   before it, while `tap` already resolves against the new numbers.
+     */
+    fun controls(): List<ScreenControl> {
+        val now = capture.current
+        val width = now.maxOfOrNull { it.bbox.x2 } ?: return emptyList()
+        val height = now.maxOf { it.bbox.y2 }
+        return now.map { e ->
+            val label = e.label.trim()
+            ScreenControl(
+                somId = e.somId,
+                line = label.ifEmpty { "${e.elementType.substringAfterLast('.').ifBlank { "Element" }}, ${place(e.bbox, width, height)}" },
+                named = label.isNotEmpty(),
+                interactive = e.interactive,
+                focused = e.focused,
+                editable = e.editable,
+                bounds = e.bbox,
+            )
+        }
+    }
+
+    /** "top left" to "bottom right", by thirds of the screen. */
+    private fun place(box: BBox, width: Int, height: Int): String {
+        val row = listOf("top", "middle", "bottom")[(box.centerY * 3 / maxOf(height, 1)).coerceIn(0, 2)]
+        val column = listOf("left", "centre", "right")[(box.centerX * 3 / maxOf(width, 1)).coerceIn(0, 2)]
+        return "$row $column"
+    }
+
+    /**
      * The som_ids at the last look whose label is [label] (case and spacing aside) and that
      * nothing covers; interactive ones only, when any match. No staleness check: the caller acts
      * through `tap`, which still refuses a stale id.
@@ -393,6 +427,7 @@ internal class PerceptionCache(
             fingerprints = emptyMap(),
             elements = emptyList(),
             pkg = null,
+            current = emptyList(),
         )
     }
 

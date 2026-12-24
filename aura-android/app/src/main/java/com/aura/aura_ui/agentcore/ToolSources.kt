@@ -29,6 +29,7 @@ import com.aura.aura_ui.services.ControlLockStore
 import com.aura.mcp.bridge.BBox
 import com.aura.mcp.bridge.CaptureResult
 import com.aura.mcp.bridge.McpScope
+import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.server.ActionGuard
 import com.aura.mcp.server.InProcessMcpHandle
 import com.aura.mcp.server.InProcessMcpServer
@@ -93,6 +94,12 @@ class PhoneToolSource(context: Context) : ToolSource {
     @Volatile
     private var idsOf: (String) -> List<Int> = { emptyList() }
 
+    @Volatile
+    private var controlsOf: () -> List<ScreenControl> = { emptyList() }
+
+    /** Everything on the latest look, for judging a press before it happens. */
+    fun controls(): List<ScreenControl> = controlsOf()
+
     /** The som_ids carrying [label] on the latest screen read; see `PerceptionCache.idsFor`. */
     fun idsFor(label: String): List<Int> = idsOf(label)
 
@@ -111,7 +118,9 @@ class PhoneToolSource(context: Context) : ToolSource {
         connected().listTools()?.tools.orEmpty().filterNot { it.name in HIDDEN }.map { tool ->
             val risk = riskOf(tool.name)
             ToolSpec(
-                descriptor = McpToolSchemaParser.parse(tool).let { if (risk != ToolRisk.READ) withSeen(it) else it },
+                descriptor = McpToolSchemaParser.parse(tool)
+                    .let { if (risk != ToolRisk.READ) withSeen(it) else it }
+                    .let { if (tool.name in Presses.TOOLS) withEffect(it) else it },
                 risk = risk,
                 origin = ToolOrigin.PHONE,
                 toolset = toolsetOf(tool.name),
@@ -229,6 +238,7 @@ class PhoneToolSource(context: Context) : ToolSource {
                 labelLookup = { labelOf = it },
                 boundsLookup = { boundsOf = it },
                 targetLookup = { idsOf = it },
+                controlsLookup = { controlsOf = it },
             )
             Client(clientInfo = Implementation(name = "aura-agentcore", version = "1")).also {
                 it.connect(server.clientTransport)
@@ -292,6 +302,31 @@ class PhoneToolSource(context: Context) : ToolSource {
                         ToolParameterDescriptor(SEEN_PARAM, "One line: the screen you are acting on and why this action.", ToolParameterType.String),
                 )
             }
+
+        /** What the agent says a press does; `ToolHub` strips both before the gate and the server. */
+        const val EFFECT_PARAM = "effect"
+        const val ABOUT_PARAM = "about"
+
+        /**
+         * [descriptor] with optional [EFFECT_PARAM] and [ABOUT_PARAM] added, for [Presses.TOOLS].
+         * - Why optional: a call without them must still run; [EffectCheck] judges it either way.
+         */
+        internal fun withEffect(descriptor: ToolDescriptor): ToolDescriptor = descriptor.copy(
+            optionalParameters = descriptor.optionalParameters + listOf(
+                ToolParameterDescriptor(
+                    EFFECT_PARAM,
+                    "What this press does outside the phone. none: nothing. message: words or files go to a person or group. " +
+                        "post: many people will see it. change: something in an online account changes. buy: money is spent or promised. " +
+                        "delete: something is removed. A press that only opens the next step is none.",
+                    ToolParameterType.Enum(Effect.entries.map { it.name.lowercase() }.toTypedArray()),
+                ),
+                ToolParameterDescriptor(
+                    ABOUT_PARAM,
+                    "When effect is not none: one line for the user, who it goes to, or the item and its price.",
+                    ToolParameterType.String,
+                ),
+            ),
+        )
 
         internal fun riskOf(tool: String): ToolRisk = when {
             tool in COMMIT_TOOLS -> ToolRisk.COMMIT

@@ -185,6 +185,11 @@ class AgentEngine(
             send(event)
         }
         turn.request = text
+        turn.seenLinks = hub.linksOf(threadId).also { links ->
+            threads.userTexts(threadId).forEach(links::user)
+            links.user(text)
+            replayLinks(links, stored.messages)
+        }
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
         journal?.start(turn.runId, text, main.label)
         val run = TurnRun(stored.messages)
@@ -246,6 +251,18 @@ class AgentEngine(
         val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
         // In the background: the answer must not wait for a model call that only names the chat.
         if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
+    }
+
+    /** Puts the links of the stored tool results back after a restart, by the rule a live call follows. */
+    private fun replayLinks(links: SeenLinks, messages: List<Message>) {
+        val calls = mutableMapOf<String?, String>()
+        messages.flatMap { it.parts }.forEach { part ->
+            when (part) {
+                is MessagePart.Tool.Call -> part.args.toString().let { calls[part.id] = it; links.call(it) }
+                is MessagePart.Tool.Result -> if (!part.isError) links.result(part.tool, calls[part.id].orEmpty(), part.output)
+                else -> Unit
+            }
+        }
     }
 
     /** What a turn has produced so far, kept outside the agent so a cancelled turn can still be saved. */
@@ -655,10 +672,16 @@ class AgentEngine(
         vision: Boolean = true,
     ): String =
         buildString {
-            if (firstTurn) memory.block()?.let { append(it).append("\n\n") }
+            if (firstTurn) memory.block()?.let {
+                turn.seenLinks.result("memory", "", it)
+                append(it).append("\n\n")
+            }
             if (firstTurn && carried != null) append(Fence.wrap(Origin.HISTORY, "Earlier in this chat (a summary):\n$carried")).append("\n\n")
             append(DeviceContext.render(device())).append("\n\n")
-            runCatching { preamble(text) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
+            runCatching { preamble(text) }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                turn.seenLinks.user(it)
+                append(it).append("\n\n")
+            }
             // Loaded before the first request only when the turn continues a hand-off; the guide
             // would otherwise have arrived as the result of loading the toolset.
             if (ToolHub.SCREEN in turn.loaded()) append(SystemPrompt.SCREEN_GUIDE).append("\n\n")
@@ -685,6 +708,7 @@ class AgentEngine(
     private suspend fun fileBlock(turn: TurnState, file: Attachment): String {
         val chunk = files?.text(file, 0) ?: return "[attached file ${file.displayName} (${file.mimeType}) cannot be read as text]"
         turn.taint.mark(Origin.FILE)
+        turn.seenLinks.result("file", "", chunk.text)
         val block = Fence.wrap(Origin.FILE, "${file.displayName}:\n${chunk.text}")
         if (!chunk.more) return block
         val total = chunk.total?.toString() ?: "more than ${chunk.end}"

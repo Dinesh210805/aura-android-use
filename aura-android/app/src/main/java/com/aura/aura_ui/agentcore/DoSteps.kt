@@ -117,6 +117,8 @@ fun doStepsTool(runner: StepRunner, onChain: suspend (skill: String?, ok: Boolea
             ToolParameterDescriptor("app", "For launch_app.", ToolParameterType.String),
             ToolParameterDescriptor("direction", "For scroll and swipe.", ToolParameterType.String),
             ToolParameterDescriptor("key", "For press_key.", ToolParameterType.String),
+            ToolParameterDescriptor("effect", "For a press that commits: message, post, change, buy or delete, as in tap.", ToolParameterType.String),
+            ToolParameterDescriptor("about", "With effect: one line for the user, who it goes to, or the item and its price.", ToolParameterType.String),
         ),
         requiredProperties = listOf("action"),
     )

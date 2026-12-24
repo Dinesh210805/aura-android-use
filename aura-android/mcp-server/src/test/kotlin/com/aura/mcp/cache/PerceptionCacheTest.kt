@@ -34,6 +34,21 @@ class PerceptionCacheTest {
     }
 
     @Test
+    fun `controls describe the look the som_ids come from, a vision look included`() {
+        val cache = PerceptionCache()
+        fun el(id: Int, label: String, box: BBox, type: String = "android.widget.ImageButton") =
+            DetectedElement(somId = id, bbox = box, elementType = type, label = label, confidence = 1f, interactive = true)
+        cache.update(listOf(el(1, "Back", BBox(0, 0, 100, 100)), el(2, " ", BBox(900, 1900, 1000, 2000))))
+        assertEquals(listOf("Back" to true, "ImageButton, bottom right" to false), cache.controls().map { it.line to it.named })
+        cache.update(listOf(el(1, "Pay now", BBox(0, 0, 100, 100))), baseline = false)
+        assertEquals(listOf("Pay now"), cache.controls().map { it.line })
+        // The diff baseline still is the tree look.
+        assertEquals("Back", cache.previous().first.first().label)
+        cache.clear()
+        assertEquals(emptyList(), cache.controls())
+    }
+
+    @Test
     fun `update stores som_id to coordinates mapping`() {
         val cache = PerceptionCache()
         val elements = listOf(

@@ -320,6 +320,7 @@ python benchmark/agenttest/agenttest.py verify [ms]   # prints "unchanged" or wh
 python benchmark/agenttest/agenttest.py run <case>... | all   # cases/, cards answered by each case's "answers"
 python benchmark/agenttest/agenttest.py watch <case | "goal">  # stream a run live; cards wait for `answer`
 python benchmark/agenttest/agenttest.py answer "<option>"     # answer the card `watch` printed
+python benchmark/agenttest/agenttest.py effects               # measure the press checker on effects.json, 3 runs
 ```
 
 - `run` writes `out/<case>/<ms>/` (`steps.jsonl`, `spans.jsonl`, `final.png`, `result.json` with the

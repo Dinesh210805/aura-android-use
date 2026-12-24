@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-12-21.
+> **Last reviewed:** 2026-12-24.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -66,7 +66,9 @@ also pulls the folder.
 | `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
 | `SafetyGate.kt` | Allow, ask or deny for every tool call; taint tracking; secret patterns; the fence for untrusted text. |
-| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by app and control, except for controls whose meaning depends on the screen ("OK"), which are asked every time; no usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step. Not wired into the hub yet: `docs/specs/agent/arch-approvals.md`. |
+| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step. Measured by `benchmark/agenttest/effects.json`. |
+| `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap, a swipe, Enter, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
+| `SeenLinks.kt` | The web links a chat was given, by the user or a tool result. `web_extract`, `browser_open`, `browser_tabs` and a deep link that lands in a browser open only these; a link AURA made up is refused, with no card. |
 | `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
 | `ToolSources.kt` | Where tools come from: the phone (`:mcp-server`, in process) and remote MCP connectors (`ConnectorStore`). |
 | `ContextAssembler.kt` | System prompt (with the `TalkStyle` block the agent page picks; Balanced adds none), device context, stale-screen eviction, tool-output pruning, compaction (summarise the middle, keep the request and the tail verbatim), token budget. |

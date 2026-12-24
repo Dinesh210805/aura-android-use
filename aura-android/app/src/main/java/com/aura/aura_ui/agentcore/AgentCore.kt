@@ -73,7 +73,7 @@ class AgentCore private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val phone = PhoneToolSource(app)
 
-    private val models = SavedSettingsModelProvider(app)
+    internal val models = SavedSettingsModelProvider(app)
     private val keepAwake = RunKeepAwake(app)
     private val foregroundTurns = AtomicInteger()
     private val lock = ControlLockStore.shared
@@ -147,11 +147,15 @@ class AgentCore private constructor(private val app: Context) {
     private val hub = ToolHub(
         sources = { listOf(native, phone) + connectors.sources() },
         broker = broker,
+        effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
+        controls = phone::controls,
+        screenPlace = { AppDeviceBridge(app).foregroundPackage()?.takeIf { it != app.packageName && it !in browserPackages() } },
         targetLabel = phone::targetLabel,
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },
         appFor = ::appFor,
+        opensWeb = ::opensWeb,
         packageFor = { name -> AppDeviceBridge(app).lookupApp(name).takeIf { it.found }?.packageName },
         findTarget = phone::idsFor,
         elementLabel = phone::labelAt,
@@ -190,6 +194,20 @@ class AgentCore private constructor(private val app: Context) {
         if (handler.packageName == "android" || handler.packageName in browserPackages()) return null
         val label = handler.applicationInfo.loadLabel(pm).toString()
         return InstalledApp(label, handler.packageName, version = null)
+    }
+
+    /**
+     * True when [url] lands in a browser, or nothing says it does not: a web link no app claims for
+     * itself, an `intent:` link (it names its own target), or a browser's own scheme.
+     * - Any other scheme (`geo:`, `spotify:`) stays in an app, whichever of them the user picks.
+     */
+    private fun opensWeb(url: String, pkg: String?): Boolean {
+        val scheme = url.substringBefore(':', "").lowercase()
+        if (scheme == "http" || scheme == "https" || scheme == "intent") return appFor(url, pkg) == null
+        if (scheme.isEmpty()) return false
+        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { if (pkg != null) setPackage(pkg) }
+        val browsers = browserPackages()
+        return app.packageManager.queryIntentActivities(view, 0).any { it.activityInfo.packageName in browsers }
     }
 
     /** Every installed app that opens a plain https page: the browsers. */

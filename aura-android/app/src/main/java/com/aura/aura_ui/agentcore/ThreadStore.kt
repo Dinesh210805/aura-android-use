@@ -411,6 +411,10 @@ class ThreadStore(
         return dao.search(terms.joinToString(" ") { "\"$it\"" }, limit)
     }
 
+    /** The chat's newest [limit] messages from the user, oldest first. */
+    suspend fun userTexts(threadId: String, limit: Int = 60): List<String> =
+        dao.recentMessages(threadId, limit).reversed().filter { it.kind == ItemKind.USER.name }.map { it.text }
+
     /** The last [limit] user and assistant messages of a thread, oldest first, as "user: ..." lines. */
     suspend fun recentTranscript(threadId: String, limit: Int = 40): String =
         dao.recentMessages(threadId, limit).reversed().joinToString("\n") { row ->

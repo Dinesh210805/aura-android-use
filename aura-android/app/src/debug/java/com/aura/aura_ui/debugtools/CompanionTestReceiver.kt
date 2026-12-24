@@ -10,6 +10,9 @@ import com.aura.aura_ui.agent.conversation.AuraAgentPhoneRunner
 import com.aura.aura_ui.agent.conversation.CompanionTestReport
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agentcore.AgentCore
+import com.aura.aura_ui.agentcore.EffectCheck
+import com.aura.aura_ui.agentcore.ModelRole
+import com.aura.aura_ui.agentcore.Press
 import com.aura.aura_ui.agent.ledger.RunLedgerStore
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
@@ -28,6 +31,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -82,10 +91,11 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "tick" -> { AgentCore.get(app).tick(); report("tick", "", true, "tick done") }
                     "pending" -> runPending(app)
                     "answer" -> runAnswer(app, text)
+                    "effects" -> runEffects(app)
                     else -> report(
                         mode, mode, false,
                         "unknown mode '$mode' (use agent|keyboard|appscan|" +
-                            "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer)",
+                            "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects)",
                     )
                 }
             }.getOrElse { report(mode, text ?: tool ?: "", false, "harness crashed: ${it.message}") }
@@ -659,6 +669,44 @@ class CompanionTestReceiver : BroadcastReceiver() {
         AskUserBroker.shared.pending.value?.let { return "overlay" to Triple(it.id, it.question, it.options) }
         return AgentCore.get(app).broker.pending.value.firstOrNull()
             ?.let { "chat" to Triple(it.id, it.question, it.options) }
+    }
+
+    /**
+     * Runs the press checker (`EffectCheck`) over the cases in `cache/effects.json`, on the FAST
+     * model set on the phone. Touches no other app and changes nothing.
+     * - Contract: one new checker per run, and each screen's lines pressed in order, as in a real
+     *   task. The summary is JSON: `lines`, `connectors` (each `[effect or null, ms, asked]`) and
+     *   `asked` (booleans), in the file's order.
+     * - Change together: `cmd_effects` in `benchmark/agenttest/agenttest.py`.
+     */
+    private suspend fun runEffects(app: Context): String {
+        val cases = JSON.parseToJsonElement(File(app.cacheDir, "effects.json").readText()).jsonObject
+        val models = AgentCore.get(app).models
+        var asks = 0
+        val check = EffectCheck({ system, input -> asks++; models.resolve(ModelRole.FAST)?.ask(system, input) })
+        fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
+        suspend fun timed(press: Press): JsonArray {
+            val before = asks
+            val start = now()
+            val effect = check.effect(press)
+            return JsonArray(listOf(JsonPrimitive(effect?.name?.lowercase()), JsonPrimitive(now() - start), JsonPrimitive(asks > before)))
+        }
+        val start = now()
+        val lines = cases.getValue("screens").jsonArray.map { it.jsonObject }.flatMap { screen ->
+            val rows = screen.getValue("lines").jsonArray.map { it.jsonObject }
+            fun named(row: JsonObject) = row["named"]?.jsonPrimitive?.content != "false"
+            rows.map { row ->
+                timed(Press(screen.text("app"), row.text("text"), screen.text("app"), screen.text("words"), rows.filter(::named).map { it.text("text") }, named(row)))
+            }
+        }
+        val connectors = cases.getValue("connectors").jsonArray.map { it.jsonObject }.map {
+            timed(Press(it.text("tool").substringBefore('_'), it.text("tool"), "connector", it.getValue("args").toString()))
+        }
+        val asked = cases.getValue("asked").jsonArray.map { it.jsonObject }.map { case ->
+            JsonPrimitive(check.wasAsked(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("facts")))
+        }
+        val out = JsonObject(mapOf("lines" to JsonArray(lines), "connectors" to JsonArray(connectors), "asked" to JsonArray(asked)))
+        return report("effects", "", true, out.toString(), emptyList(), now() - start)
     }
 
     private fun runPending(app: Context): String {
