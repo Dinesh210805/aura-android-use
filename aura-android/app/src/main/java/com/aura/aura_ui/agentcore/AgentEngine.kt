@@ -190,9 +190,9 @@ class AgentEngine(
             replayLinks(links, stored.messages)
         }
         val chatTurn = handedOff.remove(threadId)?.takeIf { continuesHandOff }
-        turn.sendAll = chatTurn?.sendAll == true
+        if (chatTurn != null) turn.continueFrom(chatTurn) else threads.userTexts(threadId).forEach { turn.heard(it) }
         // A goal's own "keep going" is AURA talking, so it is not counted as the user's words.
-        (chatTurn?.userMessages ?: threads.userTexts(threadId)).let { said -> if (quiet || text in said) said else said + text }.forEach(turn::heard)
+        if (!quiet && text !in turn.userMessages) turn.heard(text)
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
         journal?.start(turn.runId, text, main.label)
         val run = TurnRun(stored.messages)

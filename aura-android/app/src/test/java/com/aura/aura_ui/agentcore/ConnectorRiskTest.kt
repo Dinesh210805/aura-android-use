@@ -6,6 +6,8 @@ import io.modelcontextprotocol.kotlin.sdk.types.ToolSchema
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectorRiskTest {
@@ -19,6 +21,15 @@ class ConnectorRiskTest {
         assertEquals(ToolRisk.COMMIT, ConnectorRisk.of(tool("list_things", ToolAnnotations(readOnlyHint = false))))
         assertEquals(ToolRisk.COMMIT, ConnectorRisk.of(tool("list_issues")))
         assertEquals(ToolRisk.COMMIT, ConnectorRisk.of(tool("create_issue")))
+    }
+
+    @Test
+    fun `a server's own word that a tool writes is kept`() {
+        assertTrue(ConnectorRisk.declaresWrite(tool("sync", ToolAnnotations(readOnlyHint = false))))
+        assertTrue(ConnectorRisk.declaresWrite(tool("sync", ToolAnnotations(destructiveHint = true))))
+        assertFalse(ConnectorRisk.declaresWrite(tool("sync")))
+        assertFalse(ConnectorRisk.declaresWrite(tool("sync", ToolAnnotations(readOnlyHint = true))))
+        assertFalse(ConnectorRisk.declaresWrite(tool("COMPOSIO_MULTI_EXECUTE_TOOL", ToolAnnotations(readOnlyHint = false, destructiveHint = true))))
     }
 
     @Test

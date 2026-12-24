@@ -49,7 +49,7 @@ presentation/
 ### Routes → screens
 | Route | Screen |
 |---|---|
-| `home` | `agentcore/ChatUi.kt` (outside this folder): the chat with the agent, with its own light and dark theme (`agentcore/ChatTheme.kt`). The bottom bar is hidden here; the chat's drawer links to the other screens |
+| `home` | `agentcore/ChatUi.kt` (outside this folder): the chat with the agent. The bottom bar is hidden here; the chat's drawer links to the other screens |
 | `home/dashboard` | `screens/home/AuraHomeScreen.kt` (+ `AppPromptMarquee.kt`, the scrolling example prompts): the status dashboard, opened from the chat's drawer |
 | `agent` | `screens/agent/AgentHubScreen.kt`, the hub linking to everything below |
 | `agent/brain` | `ProviderSettingsScreen.kt`: LLM provider, model and keys |
@@ -62,6 +62,8 @@ presentation/
 | `agent/connectors` | `ConnectorsPage` in `agentcore/ConnectorsUi.kt` |
 | `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode and Gemini key |
 | `agent/voice` | `VoiceSettingsScreen.kt`: TTS voice and previews (`res/raw/voice_preview_*`) |
+| `chats`, `run_logs`, `run_logs_keep`, `schedules` | `AllChatsPage`, `RunLogsPage`, `LogKeepPage`, `SchedulesPage` in `agentcore/AgentPages.kt` |
+| `run_log/{id}` | `RunDetailPage` in `agentcore/`: one run |
 | `activity` | `McpSessionLogScreen.kt`: past sessions, newest first |
 | `activity/session/{sessionId}` | `McpSessionDetailScreen.kt`; agent runs render through `AgentTraceScreen.kt` |
 | `activity/retention` | `McpLogRetentionScreen.kt` |
@@ -70,7 +72,8 @@ presentation/
 | `settings/mcp_center` | `McpCenterScreen.kt`: the phone-as-MCP-server controls |
 | `settings/trusted_devices` | `TrustedDevicesScreen.kt`: computers allowed to drive the phone, and the optional tool groups (`Toolset`) each one gets |
 | `settings/restricted_apps` | `RestrictedAppsScreen.kt`: apps AURA must stay out of |
-| `settings/tavily` | `TavilyKeyScreen.kt`: key for the `web_search` tool |
+| `settings/api_keys` | `screens/settings/ApiKeysScreen.kt`: every provider key, and the one for the `web_search` tool |
+| `settings/appearance` | `AppearanceScreen`: the app's look |
 | `settings/privacy`, `/terms`, `/licenses` | `screens/legal/LegalScreens.kt`; text in `LegalCopy.kt` |
 | `eval` (debug builds) | `screens/eval/EvalSuiteScreen.kt` + `EvalRunPicker.kt` + `EvalTaskSheet.kt` |
 
@@ -86,7 +89,6 @@ story view). Every build records, shows and exports the same full log.
 | `overlay/AgentStatusOverlay.kt` | The strip at the top (`services/AgentStatusRegistry`): a small centered "Thinking…" pill while the model thinks, nothing while a task drives the phone, and a rounded glass card for what the person said and what AURA is saying |
 | `overlay/PausePillOverlay.kt` | Pause/stop controls, shown only while a run acts on the phone (`AgentStatusRegistry.acting`), not while it only thinks. A paused on-device run's Resume and Cancel move onto the prompt box (`PausedRunControls` in `screens/VoiceAssistantOverlay.kt`) and this window hides, so the two never overlap. The browser window reads its geometry. |
 | `overlay/RunReportOverlay.kt` | The report card when a run ends (done, partial, failed, stopped, or a remote client went quiet) or the user presses Pause on a remote run. Draws the `end_session` `report` markdown via `overlay/ReportMarkdown.kt`, else AURA's reply, else the last steps. State comes from `services/RemoteRun.kt`, which also puts remote runs on the status strip and run controls. On-device runs reach it through `agent/OnDeviceReport.kt`: from `AuraAgent.runSpike`, and from the overlay when a task it ran drove the phone (`OnDeviceReport.forTurn`, steps in the cursor's words from `services/StepPill`). AURA's own reports are drawn on the prompt box in `VoiceAssistantOverlay` (this window is for remote runs). Tasks the chat handed off get a chat card instead, and benchmark runs none. The next task closes it. |
-| `overlay/OverlayOpenCue.kt` | One-shot sound (`res/raw/overlay_open_chime.mp3`) + haptic when the overlay opens |
 
 ### `components/`
 | File | What it is |

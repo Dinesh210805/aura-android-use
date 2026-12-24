@@ -9,6 +9,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EffectCheckTest {
+    @Test
+    fun `a connector call too long to read whole is never confirmed harmless`() = runBlocking {
+        val check = EffectCheck({ _, _ -> """{"pressed":"none","others":{},"depends":[]}""" })
+        fun call(length: Int) = Press("notes", "update_item", words = "x".repeat(length), wordsDecide = true)
+        assertEquals(Effect.NONE, check.effect(call(100)))
+        assertNull(check.effect(call(20_000)))
+    }
+
     private val inputs = mutableListOf<String>()
 
     private fun check(reply: String?, timeoutMs: Long = 5_000L) = EffectCheck({ _, input -> inputs += input; reply }, timeoutMs)

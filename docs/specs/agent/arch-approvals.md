@@ -130,7 +130,9 @@ Each step updates `agentcore/README.md` in the same commit.
 **Order (changed 2026-12-24).** The user asked for all the code first and one phone session at the
 end. So the code of every step lands before step 2's measurement. A step with a phone check stays
 unticked until that check has run. Step 2's bar still decides: until it passes there is no release,
-and if it is missed twice the switch (step 5) is reverted, which is why it is one commit.
+and if it is missed twice the switch (step 5) is reverted, which is why it is one commit. Later steps
+edit the same files, so revert newest first: every commit after `5350c8f` that touches `agentcore/`
+gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
 
 - [x] **1. The checker**
   - **What changes:** `agentcore/EffectCheck.kt` (new): `enum Effect` (new) and `EffectCheck` (new)
@@ -277,7 +279,8 @@ and if it is missed twice the switch (step 5) is reverted, which is why it is on
   - **Logic:** `readOnlyHint` still gives READ. Every other tool is `COMMIT`, so the checker decides
     by name at call time, and a Composio call takes the strictest of its actions. A background run may
     still read a connected account: there the checker must confirm that a call does nothing, else it
-    is refused. Composio's own
+    is refused. A tool whose server says it writes is at least a `change`, whatever the checker says.
+    A harmless answer about values that had to be cut is no answer. Composio's own
     meta-tool names stay: they are that service's protocol, not a guess about apps.
   - **Done when:** `ConnectorRiskTest` passes with `a tool that declares nothing is left to the
     checker`, and on the phone "what's my next calendar event" runs in Ask with no card.

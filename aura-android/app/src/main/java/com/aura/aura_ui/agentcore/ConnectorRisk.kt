@@ -37,6 +37,13 @@ object ConnectorRisk {
         else -> ToolRisk.COMMIT
     }
 
+    /**
+     * True when the server itself says [tool] changes something, so no answer of the checker can make
+     * it a read. Not for a tool that runs others: its label says nothing about the one it runs.
+     */
+    fun declaresWrite(tool: Tool): Boolean = tool.name !in META_READ && tool.name !in META_EXECUTE &&
+        (tool.annotations?.readOnlyHint == false || tool.annotations?.destructiveHint == true) && tool.annotations?.readOnlyHint != true
+
     /** True for a Composio tool that returns only its own catalog or a sign-in link, never app data. */
     fun isCatalog(tool: String): Boolean = tool in META_READ
 

@@ -421,6 +421,7 @@ class ConnectorToolSource(
                 // Catalog lookups return tool schemas and sign-in links, like the tool descriptions
                 // already in the prompt; app data (an email, an event) is stranger text.
                 resultOrigin = if (ConnectorRisk.isCatalog(tool.name)) null else Origin.CONNECTOR,
+                declaresWrite = ConnectorRisk.declaresWrite(tool),
             )
         }
     }

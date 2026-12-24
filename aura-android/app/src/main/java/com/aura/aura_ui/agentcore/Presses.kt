@@ -177,7 +177,7 @@ object Presses {
      *   confirms it and the user is asked.
      */
     fun onConnector(connector: String, actions: List<String>, args: JsonObject): Built = Built.Check(
-        actions.distinct().map { Press(connector, it, words = args.toString()) },
+        actions.distinct().map { Press(connector, it, words = args.toString(), wordsDecide = true) },
     )
 
     private fun hash(text: String): String =

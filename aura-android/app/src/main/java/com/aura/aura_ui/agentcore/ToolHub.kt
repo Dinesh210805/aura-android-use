@@ -73,6 +73,8 @@ data class ToolSpec(
     val toolset: String,
     /** What kind of untrusted text the result carries, or null when the harness wrote it. */
     val resultOrigin: Origin?,
+    /** True when a connector's server says this tool changes something; it then counts as [Effect.CHANGE] at least. */
+    val declaresWrite: Boolean = false,
 ) {
     val name: String get() = descriptor.name
 }
@@ -181,10 +183,26 @@ class TurnState(
     @Volatile
     var sendAll: Boolean = false
 
-    private val said = mutableListOf<String>()
+    /** One thing the user said; [question] is AURA's own text, kept apart so it never counts as theirs. */
+    private data class Said(val text: String, val question: String?)
 
-    /** What the user themselves said in this chat, oldest first: messages, answers, changes typed on a card. */
-    val userMessages: List<String> @Synchronized get() = said.toList()
+    private val said = mutableListOf<Said>()
+
+    /**
+     * What the user themselves said in this chat, oldest first: messages, answers, changes typed on a
+     * card. AURA's question follows an answer in square brackets, which it cannot close itself.
+     */
+    val userMessages: List<String>
+        @Synchronized get() = said.map { (text, question) ->
+            if (question == null) text else "$text [answer to the assistant's question: ${question.replace(Regex("[\\[\\]\\s]+"), " ").take(ToolHub.MAX_QUESTION)}]"
+        }
+
+    /** Takes over what the user said and allowed in [chatTurn], which handed its task to this turn. */
+    @Synchronized
+    fun continueFrom(chatTurn: TurnState) {
+        said += synchronized(chatTurn) { chatTurn.said.toList() }
+        sendAll = chatTurn.sendAll
+    }
 
     /**
      * Records the user's own words. [question] is what AURA asked to get them: it gives a short
@@ -193,7 +211,7 @@ class TurnState(
     @Synchronized
     fun heard(text: String, question: String? = null) {
         seenLinks.user(text)
-        said += if (question == null) text else "$text [answer to the assistant's question: ${question.replace(Regex("\\s+"), " ")}]"
+        said += Said(text, question)
     }
 
     /** Estimated prompt size right after the last compaction; see `AgentEngine.compactIfOver`. */
@@ -891,7 +909,8 @@ class ToolHub(
                 Presses.Built.Unknown -> return Judged(Effect.NONE, confirmed = false, line = spec.name, missing = true)
                 is Presses.Built.Check -> built.presses
             }
-            val said = Effect.of((raw[PhoneToolSource.EFFECT_PARAM] as? JsonPrimitive)?.contentOrNull)
+            // A connector has no agent's word; its server's own word takes that place.
+            val said = if (spec.declaresWrite) Effect.CHANGE else Effect.of((raw[PhoneToolSource.EFFECT_PARAM] as? JsonPrimitive)?.contentOrNull)
             val started = System.nanoTime()
             // Every press is checked, so the log and the answer cover all of them; none at all is no answer.
             val checked = presses.map { effects?.effect(it) }
@@ -906,7 +925,7 @@ class ToolHub(
             journal?.note(
                 turn.runId,
                 "Press check: ${judged.effect.name.lowercase()}" + if (judged.confirmed) "" else ", not confirmed",
-                "line: ${judged.line}\nagent: ${said?.name?.lowercase() ?: "nothing"}\n" +
+                "line: ${judged.line}\n${if (spec.origin == ToolOrigin.CONNECTOR) "server" else "agent"}: ${said?.name?.lowercase() ?: "nothing"}\n" +
                     "checker: ${checked.joinToString { it?.name?.lowercase() ?: "no answer" }}\ntook: ${timing[TIME_CHECK]} ms",
             )
             return judged
@@ -1026,6 +1045,9 @@ class ToolHub(
     }
 
     companion object {
+        /** AURA's question is context for a short answer, so its start is enough. */
+        internal const val MAX_QUESTION = 300
+
         /** Always loaded. */
         const val CORE = "core"
 
