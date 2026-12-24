@@ -1,6 +1,8 @@
 # Simple approvals: two modes, cards only where they matter
 
-> **Status:** in progress. **Written:** 2026-11-26. **Branch:** main.
+> **Status:** dropped. **Written:** 2026-11-26. **Branch:** main.
+>
+> Replaced by `arch-approvals.md`, which designs approvals again from scratch.
 
 ## Goal
 The user runs AURA on everyday phone tasks and is stopped by cards that make no sense. In the

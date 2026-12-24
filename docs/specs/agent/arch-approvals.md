@@ -283,11 +283,13 @@ and if it is missed twice the switch (step 5) is reverted, which is why it is on
     checker`, and on the phone "what's my next calendar event" runs in Ask with no card.
   - **Code done (2026-12-24), waiting for the phone.** `ConnectorRiskTest` 2 of 2.
 
-- [ ] **8. Close the specs this replaces**
+- [x] **8. Close the specs this replaces**
   - **What changes:** `feature-simple-approvals.md` becomes `dropped`. In `fix-safety-approvals.md`,
     steps 6 and 7 are marked replaced. In `fix-prompt-rules.md`, step 3 is marked replaced. Each
     names this spec.
   - **Done when:** `grep -l "arch-approvals.md" docs/specs/agent/*.md` lists the three files.
+  - **Result (2026-12-24):** it lists `feature-simple-approvals.md`, `fix-prompt-rules.md` and
+    `fix-safety-approvals.md`.
 
 ## Left out on purpose
 - **A list of button words as a safety net:** English only, and "Share" or "Order" mean different

@@ -270,7 +270,7 @@ this spec's hunks there.
     - `ForegroundGuardCoverageTest` passes: every name in `ALLOWED_IN_FRONT` is a registered
       tool, so a typo can't open a hole.
 
-- [ ] **6. A send approval covers a link by where it opens, not by a host list.**
+- **6. Replaced by `arch-approvals.md` (steps 4 and 5).** A send approval covers a link by where it opens, not by a host list.
   - **What changes:** `SafetyGate.kt` (`APP_LINKS` removed; `linkCarriesOnly` and `covered` take
     `appLabel: (url: String) -> String?`), `ToolHub.kt` (passes `{ appFor(it)?.label }`, step 1's
     resolver), `SafetyGateTest`.
@@ -281,7 +281,7 @@ this spec's hunks there.
   - **Done when:** `SafetyGateTest` passes: a `wa.me` link where `appLabel` returns "WhatsApp" is
     covered, and the same link where `appLabel` returns null is not.
 
-- [ ] **7. The approval modes are one rule in code.**
+- **7. Replaced by `arch-approvals.md` (step 5).** The approval modes are one rule in code.
   - **What changes:** `SafetyGate.kt` (`needsCard(kind, mode, strangerText)` (new) replaces
     `asks` and the separate ASK_OFTEN open rule in `evaluate`), `ApprovalMode` KDoc,
     `SafetyGateTest`.

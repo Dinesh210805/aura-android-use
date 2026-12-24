@@ -93,7 +93,7 @@ Outside guidance agrees on the direction:
   - **Evidence (2026-11-26):** `ContextAssemblerTest` 24 tests, 0 failures, including `the prompt
     states the do_steps exception and looks things up only after a failure`.
 
-- [ ] **3. The send rule follows the approval mode**
+- **3. Replaced by `arch-approvals.md` (step 5): one safety text for every mode.** The send rule follows the approval mode
   - **What changes:**
     - `agentcore/ContextAssembler.kt`: `SystemPrompt.build` gains `handsFree: Boolean = false`.
       `<safety>` gets a fixed commit line, and the `propose_action` paragraph moves into
