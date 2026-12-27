@@ -29,7 +29,7 @@ import kotlinx.serialization.json.put
  */
 @Serializable
 data class StepRecord(
-    /** The turn this belongs to: [TurnState.runId]. */
+    /** The task this belongs to: [TurnState.runId]. */
     val run: String,
     val atMs: Long,
     /** One of the `TYPE_` constants in [RunJournal]. */
@@ -348,6 +348,8 @@ data class ModelCall(
     val output: String = "",
     val input: String = "",
     val metadata: String = "",
+    /** The run that made it, or null for a call stored without one. */
+    val run: String? = null,
 )
 
 /**
@@ -376,18 +378,18 @@ object LogKeep {
 object RunLogBuilder {
 
     /**
-     * Group journal records into runs, newest first, and place each model call in the run whose
-     * time span contains it.
-     * - Contract: pure. A run with no start record (its day file was pruned) is left out. A chat
-     *   turn that handed its request to the overlay is kept, so what it did before the hand-off
-     *   (a deep link, a question) is visible; the overlay's run follows it as its own run.
+     * Group journal records into runs, newest first, and place each model call in the run that
+     * made it ([SpanOwner]).
+     * - Contract: pure. A run with no start record (its day file was pruned) is left out. A task
+     *   the chat handed to the overlay is one run: both parts write under one run id, and its end is
+     *   the last one written.
      */
     fun build(records: List<StepRecord>, calls: List<ModelCall>, image: (String) -> File, limit: Int = 30): List<RunLog> =
         records.groupBy { it.run }.values.mapNotNull { group ->
             val start = group.firstOrNull { it.type == RunJournal.TYPE_START } ?: return@mapNotNull null
             val end = group.lastOrNull { it.type == RunJournal.TYPE_END }
             val last = group.maxOf { it.atMs + it.durationMs }
-            val model = calls.filter { it.atMs in start.atMs..last }.map {
+            val model = calls.filter { SpanOwner.isIn(it.run, it.atMs, setOf(start.run), listOf(start.atMs..last)) }.map {
                 LogStep(
                     atMs = it.atMs,
                     kind = LogKind.MODEL,

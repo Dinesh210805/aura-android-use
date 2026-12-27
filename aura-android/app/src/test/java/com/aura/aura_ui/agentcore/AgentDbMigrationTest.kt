@@ -23,6 +23,9 @@ class AgentDbMigrationTest {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             V1.forEach(db::execSQL)
             db.execSQL("INSERT INTO threads VALUES ('t1', 'Cab', 1, 2, NULL, '')")
+            db.execSQL("INSERT INTO threads VALUES ('t2', 'New chat', 1, 2, NULL, '')")
+            db.execSQL("INSERT INTO threads VALUES ('t3', 'New chat', 1, 2, NULL, '')")
+            db.execSQL("INSERT INTO items (threadId, atMs, kind, text) VALUES ('t2', 1, 'USER', 'Set an alarm for six'), ('t2', 2, 'USER', 'and one for seven')")
             db.execSQL("INSERT INTO memories (kind, text, createdAtMs) VALUES ('USER', 'Lives in Chennai', 3)")
             db.execSQL("INSERT INTO jobs (prompt, everyMinutes, nextRunMs) VALUES ('Check mail', 30, 4)")
             db.version = 1
@@ -30,6 +33,8 @@ class AgentDbMigrationTest {
         val dao = AgentCoreDatabase.get(context).dao()
         assertEquals("Cab", dao.thread("t1")?.title)
         assertNull(dao.thread("t1")?.summary)
+        assertEquals(listOf("Cab" to "MODEL", "Set an alarm for six" to "REQUEST", "New chat" to "NONE"), listOf("t1", "t2", "t3").map { id -> dao.thread(id)!!.let { it.title to it.titleBy } })
+        assertFalse(dao.thread("t1")!!.pinned || dao.thread("t1")!!.voice)
         val memory = dao.memories().single()
         assertEquals(MemorySource.SAID.name, memory.source)
         assertFalse(memory.staged)

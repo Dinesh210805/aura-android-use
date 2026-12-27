@@ -766,7 +766,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     }
                     onAgentStreamEvent(event)
                 }
-                com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).runTask(text, remember, fromChat, onEvent)
+                com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).runTask(text, remember, fromChat, voice = source == "voice", onEvent = onEvent)
             }
         } catch (ce: CancellationException) {
             com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(

@@ -22,7 +22,7 @@ class AuraAgentPhoneRunner(private val context: Context) : PhoneTaskRunner {
     override suspend fun run(task: String, onProgress: (String) -> Unit): String =
         minimizedBrowser {
             LiveSessionScope.expectRun {
-                AgentCore.get(context).runTask(task) { onProgress(it.toProgress()) }
+                AgentCore.get(context).runTask(task, voice = true) { onProgress(it.toProgress()) }
             }
         }
 

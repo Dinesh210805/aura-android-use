@@ -133,7 +133,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -200,6 +199,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     val threads: StateFlow<List<ThreadHead>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val current: StateFlow<String?> = threadId
+
+    /** The chats a task is running in, on this screen or on the overlay. */
+    val runningThreads: StateFlow<Set<String>> = core.engine.runningThreads
+    val chats = ChatListActions(core, viewModelScope)
 
     /** The current chat's last model request, for the context meter; null before one in this session. */
     val usage: StateFlow<Usage?> = kotlinx.coroutines.flow.combine(threadId, core.engine.usage) { id, all -> id?.let { all[it] } }
@@ -387,7 +390,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(text: String, files: List<Attachment>) {
         viewModelScope.launch {
-            val id = threadId.value ?: core.threads.create().id.also { threadId.value = it }
+            // The open chat may have been deleted from the list.
+            val id = threadId.value?.takeIf { core.threads.thread(it) != null } ?: core.threads.create().id.also { threadId.value = it }
             // Before steering: a side question must not reach the running task.
             Btw.questionIn(text)?.let { core.btw(id, it); return@launch }
             // Also when the turn is not this screen's own: the overlay may be working in this chat.
@@ -402,9 +406,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val goal = Goals.goalIn(text)
             val before = jobs[id].orEmpty().filter { it.isActive }
+            if (before.isEmpty()) update(id) { ChatRun(running = true, goal = goal != null) }
             jobs[id] = before + launch {
-                before.joinAll()
-                update(id) { ChatRun(running = true, goal = goal != null) }
                 try {
                     // A goal stays in the chat for all its turns, so the loop keeps control: no hand-off.
                     val turn = if (goal != null) {
@@ -419,7 +422,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     turn.collect { event ->
                         when (event) {
-                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking") }
+                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking", goal = goal != null) }
                             is AgentEvent.ToolStarted -> update(id) { it.copy(live = null, status = StepPhrase.of(event.tool, event.argsPreview, null)) }
                             is AgentEvent.Streaming -> update(id) { it.copy(live = event.text.takeIf(String::isNotBlank)) }
                             is AgentEvent.ToolFinished -> update(id) { it.copy(status = "Thinking") }
@@ -436,7 +439,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 } finally {
-                    update(id) { it.copy(running = false, goal = false, status = null, live = null) }
+                    val self = coroutineContext[Job]
+                    val waiting = jobs[id].orEmpty().any { it.isActive && it !== self }
+                    update(id) { if (waiting) ChatRun(running = true) else it.copy(running = false, goal = false, status = null, live = null) }
                 }
             }
         }
@@ -482,6 +487,7 @@ fun AgentChatScreen(
     val prompts by vm.prompts.collectAsState()
     val askingElsewhere by vm.askingElsewhere.collectAsState()
     val running by vm.running.collectAsState()
+    val runningThreads by vm.runningThreads.collectAsState()
     val status by vm.status.collectAsState()
     val plan by vm.plan.collectAsState()
     val live by vm.live.collectAsState()
@@ -555,7 +561,10 @@ fun AgentChatScreen(
                         } else {
                             null
                         }
-                        Transcript(items, vm::pick, insets, Modifier.fillMaxSize(), live, redo, found = matches.getOrNull(findAt).takeIf { finding != null })
+                        Transcript(items, vm::pick, insets, Modifier.fillMaxSize(), live, redo, found = matches.getOrNull(findAt).takeIf { finding != null },
+                            runningRun = if (current in runningThreads) items.lastOrNull { it.kind == ItemKind.RUN.name }?.text else null,
+                            onLog = { onNavigate(AuraRoutes.runLog(it)) },
+                        )
                     }
                 }
                 if (finding != null) {
@@ -826,6 +835,28 @@ private sealed interface Entry {
     data class Steps(val rows: List<ItemRow>) : Entry {
         override val key get() = -rows.first().rowid
     }
+
+    /** The end of one task: how it went, and its log. */
+    data class Run(val row: ItemRow) : Entry {
+        override val key get() = row.rowid
+    }
+}
+
+/**
+ * [items] in the order they are drawn. A finished task's [ItemKind.RUN] row is already where it ended
+ * ([ThreadStore.endRun]). One without an end is still where it started, so it moves to where the next
+ * message or task begins, or to the end of the chat. Pure.
+ */
+internal fun inTaskOrder(items: List<ItemRow>): List<ItemRow> = buildList {
+    var open: ItemRow? = null
+    items.forEach { row ->
+        if (row.kind == ItemKind.USER.name || row.kind == ItemKind.RUN.name) {
+            open?.let(::add)
+            open = null
+        }
+        if (row.kind == ItemKind.RUN.name && row.tool == null) open = row else add(row)
+    }
+    open?.let(::add)
 }
 
 private fun entries(items: List<ItemRow>): List<Entry> = buildList {
@@ -834,12 +865,12 @@ private fun entries(items: List<ItemRow>): List<Entry> = buildList {
         if (steps.isNotEmpty()) add(Entry.Steps(steps.toList()))
         steps.clear()
     }
-    items.forEach { row ->
+    inTaskOrder(items).forEach { row ->
         if (row.kind == ItemKind.TOOL.name) {
             steps += row
         } else {
             flush()
-            add(Entry.One(row))
+            add(if (row.kind == ItemKind.RUN.name) Entry.Run(row) else Entry.One(row))
         }
     }
     flush()
@@ -855,6 +886,9 @@ private fun Transcript(
     redo: Redo? = null,
     /** The find match in view: scrolled to and marked. */
     found: Long? = null,
+    /** The run id of the task still running here, or null. */
+    runningRun: String? = null,
+    onLog: (runId: String) -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val shown = remember(items) { entries(items) }
@@ -873,6 +907,7 @@ private fun Transcript(
         items(shown, key = { it.key }) { entry ->
             when (entry) {
                 is Entry.Steps -> StepsFold(entry.rows)
+                is Entry.Run -> if (entry.row.text != runningRun) RunFooter(TaskState.of(entry.row.tool, running = false)) { onLog(entry.row.text) }
                 is Entry.One -> Box(if (entry.row.rowid == found) Modifier.background(aura.label.copy(alpha = FOUND_TINT)) else Modifier) {
                     ItemView(
                         entry.row,
@@ -890,6 +925,22 @@ private fun Transcript(
                 RichText(text, AuraType.body, aura.label, Modifier.padding(horizontal = 12.dp).onPage().padding(horizontal = 6.dp, vertical = 2.dp))
             }
         }
+    }
+}
+
+/** Under a finished task: how it ended when it did not simply answer, and the way to its log. */
+@Composable
+private fun RunFooter(state: TaskState?, onLog: () -> Unit) {
+    val aura = LocalAura.current
+    val tint = if (aura.sky != null) aura.onSkyMuted else aura.tertiary
+    Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        state?.let { Text("${it.label} · ", style = AuraType.footnote, color = if (it == TaskState.FAILED) aura.danger else tint) }
+        Text(
+            "View log",
+            Modifier.clip(AuraShape.Pill).clickable(role = Role.Button, onClick = onLog).padding(vertical = 10.dp, horizontal = 4.dp),
+            style = AuraType.footnote,
+            color = if (aura.sky != null) aura.onSky else aura.secondary,
+        )
     }
 }
 
@@ -932,6 +983,7 @@ private fun ItemView(item: ItemRow, onPick: (String) -> Unit, redo: Redo? = null
             }
             ReplyActions(item.text, copy, redo?.regenerate)
         }
+        ItemKind.RUN.name -> Unit
         ItemKind.CARD.name -> ChatCard.decode(item.text)?.let { CardView(it, onPick) }
         ItemKind.PROMPT.name -> Text(
             "Asked: ${item.text}",

@@ -162,9 +162,9 @@ internal fun OutcomePill(end: TurnEnd?) {
     val aura = LocalAura.current
     val (text, tint) = when (end) {
         TurnEnd.ANSWERED -> "Done" to aura.label
-        TurnEnd.CANCELLED -> "Stopped" to aura.secondary
-        TurnEnd.LIMIT -> "Stopped at a limit" to aura.warning
-        TurnEnd.FAILED -> "Failed" to aura.danger
+        TurnEnd.CANCELLED -> TaskState.STOPPED.label to aura.secondary
+        TurnEnd.LIMIT -> TaskState.AT_LIMIT.label to aura.warning
+        TurnEnd.FAILED -> TaskState.FAILED.label to aura.danger
         TurnEnd.HANDED_OFF, null -> "Did not finish" to aura.secondary
     }
     Row(Modifier.clip(AuraShape.Pill).background(tint.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

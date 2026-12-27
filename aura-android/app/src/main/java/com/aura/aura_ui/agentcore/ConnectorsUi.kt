@@ -257,7 +257,7 @@ private object AppLogos {
 }
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, hint: String = "Search apps", onChange: (String) -> Unit) {
     val aura = LocalAura.current
     Row(
         Modifier.fillMaxWidth().padding(top = 6.dp).clip(AuraShape.Pill).background(aura.well).padding(horizontal = 14.dp, vertical = 11.dp),
@@ -266,7 +266,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
         Icon(Icons.Rounded.Search, contentDescription = null, tint = aura.tertiary, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) Text("Search apps", style = AuraType.body, color = aura.tertiary)
+            if (query.isEmpty()) Text(hint, style = AuraType.body, color = aura.tertiary)
             BasicTextField(query, onChange, Modifier.fillMaxWidth(), textStyle = AuraType.body.copy(color = aura.label), cursorBrush = SolidColor(aura.label), singleLine = true)
         }
     }
