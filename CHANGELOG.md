@@ -30,6 +30,8 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   uses the screen.
 - **Every task stays in its chat**, also one you cancel before it starts. Under each finished task is
   **View log**, with "Stopped", "Failed" or "Interrupted" when it did not finish.
+- **Stop means stop.** After you stop a task, your next message no longer makes AURA finish it as well.
+  Say "continue" when you want it back.
 - **Chats get a real name at once**, from what you asked, and a better one after the first task. Hold a
   chat to rename, pin or delete it, and search your chats by name or by what was said.
 - **Voice tasks are chats too.** A follow-up goes on in the same chat; a new topic starts its own.

@@ -263,12 +263,14 @@ class AgentEngine(
                     journal?.end(turn.runId, TurnEnd.CANCELLED, null)
                     withContext(NonCancellable) {
                         keepUnread(turn, run)
+                        noteUnfinished(run, stored)
                         save(turn, run)
                     }
                     throw e
                 }
                 journal?.note(turn.runId, "Error: ${e::class.simpleName}", e.stackTraceToString(), ok = false)
                 run.end = TurnEnd.FAILED
+                noteUnfinished(run, stored)
                 AgentEvent.TurnEnded(TurnEnd.FAILED, failureMessage(e))
             } finally {
                 turn.stopWatching()
@@ -294,6 +296,14 @@ class AgentEngine(
             running.remove(threadId, turn)
             _runningThreads.update { it - threadId }
         }
+    }
+
+    /**
+     * Says in the saved context that the request before this point is over, unless nothing was added to [stored].
+     * - Why: the model would else see an open request and do it along with the next one.
+     */
+    private fun noteUnfinished(run: TurnRun, stored: List<Message>) {
+        if (run.messages != stored) run.messages += ContextAssembler.userText(UNFINISHED)
     }
 
     /** What the user said too late for this turn's last request goes into the saved context, for the next turn. */
@@ -929,6 +939,7 @@ class AgentEngine(
 
         /** Compact again only after the prompt grows by this fraction of the budget past the last compaction. */
         const val REGROW_SHARE = 3
+        const val UNFINISHED = "[This request was stopped before it was finished. Do not go on with it unless the user asks you to.]"
         const val CONTINUE_ON_SCREEN = "[Continue this request on the phone's screen now; you have the screen tools.]"
         const val PAUSED_TOO_LONG =
             "You took the phone back and I waited, so I've stopped here. Say continue when you want me to pick it up."

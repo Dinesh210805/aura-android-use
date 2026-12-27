@@ -31,7 +31,8 @@ belongs to the chat that asked (`UserBroker.Pending.threadId`); another open cha
 **Adding to a running task.** `AgentEngine.steer` hands a message and its files to the running turn; the
 model gets it with its next request. Before it ends, the loop checks for waiting messages and closes the
 turn to new ones in one locked step, so a message is either read or refused (`steer` returns false and
-the caller sends a new turn). A turn that fails or is stopped leaves unread messages in the saved context.
+the caller sends a new turn). A turn that fails or is stopped leaves unread messages in the saved context,
+and a note that its request is over unless the user asks for it again.
 
 **A chat keeps every task it was given.** Each task leaves one `ItemKind.RUN` item in its chat with its run
 id and how it ended, also when it was stopped, failed or the app died; a hand-over's two parts share it. A

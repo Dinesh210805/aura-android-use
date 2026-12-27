@@ -1,6 +1,6 @@
 # Every task is a chat you can find again
 
-> **Status:** in progress. **Written:** 2026-12-27. **Branch:** feat/chat-list.
+> **Status:** done. **Written:** 2026-12-27. **Branch:** feat/chat-list.
 
 ## Goal
 The user: "Sometimes I give a task and cancel it and it is not showing in chat. Chats must be properly
@@ -102,7 +102,7 @@ Delete.
     parameters.
   - **Done when:** `SameTopicTest` (new): "continues", "new", nonsense, an error and a timeout each give the
     chat described above.
-- [ ] **5. "View log" under each task.**
+- [x] **5. "View log" under each task.**
   - **What changes:** `ChatUi.kt` (`entries`, `Entry.Run` (new)), `AgentChatScreen` (`onNavigate` with
     `AuraRoutes.runLog`), `RunLogUi.kt` (the end's words, shared); README.
   - **Logic:** When a task ends, its `RUN` item moves to that moment, so a `/btw` or a message that never
@@ -112,7 +112,7 @@ Delete.
     found". Chats from before this change have no button.
   - **Done when:** `ChatListTest` (new): the mark lands at the end of its own task for one task, two
     tasks, and a stopped one; and on the phone the button opens that task's log.
-- [ ] **6. The chat list.**
+- [x] **6. The chat list.**
   - **What changes:** `ThreadHead` (`pinned`, `voice`, `lastEnd`); `AgentDao.threads`, `setPinned` (new);
     `AgentEngine.runningThreads` (new, a `StateFlow`); `ThreadStore.find` (new); `ChatDrawer.kt`;
     `ChatList.kt` (new): `AllChatsPage` and `groupByDay`, moved out of `AgentPages.kt`, and `ChatRow` with
@@ -124,8 +124,9 @@ Delete.
   - **Done when:** `ThreadStoreTest`: pinned order, last end, and a search that finds one chat by name and
     another by a word said in it. `AgentEngineTest`: a chat is in `runningThreads` only while its turn
     runs. And on the phone the example under End product looks as drawn.
-- [ ] **7. On the phone.**
-  - **What changes:** `CHANGELOG.md`.
+- [x] **7. On the phone.**
+  - **What changes:** `CHANGELOG.md`; `AgentEngine.noteUnfinished` (new), found here: after a stopped task
+    the model did that task together with the next message, because its history did not say it was over.
   - **Done when:** on the phone, a cancelled chat task, a spoken task, its follow-up and an unrelated spoken
     task show as the end product describes, and each "View log" opens its own task.
 

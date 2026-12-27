@@ -113,6 +113,7 @@ class AgentEngineTest {
         down = false
         engine.runTurn(chat, "try again").toList()
         assertTrue(prompts.last(), "Book a cab to the airport" in prompts.last())
+        assertTrue(prompts.last(), "stopped before it was finished" in prompts.last().substringBefore("try again"))
     }
 
     @Test
@@ -206,6 +207,8 @@ class AgentEngineTest {
         fastUp = true
         next = { say("Ordered.") }
         engine.runTurn(chat, "continue").toList()
+        // The model knows what was asked, and that it is no longer to be done unasked.
+        assertTrue(prompts.last(), Regex("order a pizza for me.*stopped before it was finished.*continue", RegexOption.DOT_MATCHES_ALL).containsMatchIn(prompts.last()))
         withTimeout(20_000) { while (threads.thread(chat)?.title != "Pizza order") delay(20) }
         assertTrue(named.last(), "order a pizza for me" in named.last())
     }
