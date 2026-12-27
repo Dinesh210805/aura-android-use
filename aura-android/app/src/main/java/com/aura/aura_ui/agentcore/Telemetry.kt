@@ -74,19 +74,19 @@ class AgentTelemetry(
         runCatching {
             val span = Json.parseToJsonElement(line).jsonObject
             val start = span.getValue("start_ns").jsonPrimitive.long / NS_PER_MS
-            if (start !in run.startMs..run.startMs + run.durationMs) return@runCatching null
+            if (!SpanOwner.isIn(span["run"]?.jsonPrimitive?.content, start, setOf(run.id), listOf(run.startMs..run.startMs + run.durationMs))) return@runCatching null
             span["attributes"]?.jsonObject?.get("system_instructions")?.jsonPrimitive?.content
         }.getOrNull()
     }
 
-    /** Deletes [ids]' steps, pictures and the spans recorded while they ran. */
+    /** Deletes [ids]' steps, pictures and spans ([SpanOwner]). */
     suspend fun delete(ids: Set<String>) = withContext(Dispatchers.IO) {
-        device.deleteWithin(journal.delete(ids))
+        device.deleteRuns(ids, journal.delete(ids))
     }
 
     /**
      * Zips the raw log files into [outDir] and returns the zip: for [ids], only their step lines,
-     * pictures and the spans recorded while they ran, plus a readable `run-<id>.md` each; for
+     * pictures and spans ([SpanOwner]), plus a readable `run-<id>.md` each; for
      * null, the whole traces folder. Blocking file I/O.
      */
     fun export(ids: Set<String>?, outDir: File): File =
@@ -121,6 +121,7 @@ class AgentTelemetry(
         fun tokens(suffix: String) = attributes.entries.firstOrNull { it.key.endsWith(suffix) }?.value?.jsonPrimitive?.content?.toLongOrNull() ?: 0
         ModelCall(
             atMs = start / NS_PER_MS,
+            run = span["run"]?.jsonPrimitive?.content,
             durationMs = (span.getValue("end_ns").jsonPrimitive.long - start) / NS_PER_MS,
             model = name.substringAfter(' ', name),
             ok = !span.getValue("status").jsonPrimitive.content.contains("error", ignoreCase = true),
@@ -133,10 +134,10 @@ class AgentTelemetry(
         )
     }.getOrNull()
 
-    /** Call inside `install(OpenTelemetry) { ... }` when building the agent for a turn. */
-    fun configure(config: OpenTelemetryConfig) {
+    /** Call inside `install(OpenTelemetry) { ... }` when building the agent for a turn; its spans are stored as [runId]'s. */
+    fun configure(config: OpenTelemetryConfig, runId: String) {
         config.setServiceInfo(SERVICE_NAME, appVersion)
-        config.addSpanExporter(device)
+        config.addSpanExporter(device.forRun(runId))
         val collector = remote()?.takeIf { it.endpoint.startsWith("https://") }
         collector?.let { config.addSpanExporter(OtlpJsonSpanExporter(it.endpoint, it.headers)) }
         // Full prompts, replies, tool arguments and results: a log without the prompt cannot
@@ -153,36 +154,57 @@ class AgentTelemetry(
 }
 
 /**
+ * Which run a stored span belongs to: the run id written on it. Tasks can run side by side, so time
+ * alone does not tell; it decides only for a span stored without an id.
+ */
+internal object SpanOwner {
+    fun isIn(run: String?, startMs: Long, ids: Set<String>, windows: List<LongRange>): Boolean =
+        if (run != null) run in ids else windows.any { startMs in it }
+
+    /** The same for a stored line; false for one that does not parse. */
+    fun isIn(line: String, ids: Set<String>, windows: List<LongRange>): Boolean = runCatching {
+        val span = Json.parseToJsonElement(line).jsonObject
+        isIn(span["run"]?.jsonPrimitive?.content, span.getValue("start_ns").jsonPrimitive.long / 1_000_000, ids, windows)
+    }.getOrDefault(false)
+}
+
+/**
  * Writes finished spans as JSON lines, one file per day, and deletes files older than
  * [keepDays] days (0 keeps them).
  *
  * - Contract: every string attribute passes through [SecretPatterns.redact] before it is written,
- *   and none is shortened. Safe to share across turns: [shutdown] flushes nothing and closes nothing.
+ *   and none is shortened. Shared by all turns; each writes through its own [forRun].
  */
 class DeviceSpanExporter(
     private val dir: File,
     private val keepDays: () -> Long = { LogKeep.DEFAULT },
     private val today: () -> LocalDate = LocalDate::now,
-) : SpanExporter {
+) {
 
     private val lock = Mutex()
 
-    override suspend fun export(telemetry: List<SpanData>): OperationResultCode = withContext(Dispatchers.IO) {
+    /** The exporter one turn installs: every span it writes carries [runId]. */
+    fun forRun(runId: String): SpanExporter = object : SpanExporter {
+        override suspend fun export(telemetry: List<SpanData>): OperationResultCode = write(runId, telemetry)
+
+        override suspend fun forceFlush(): OperationResultCode = OperationResultCode.Success
+
+        override suspend fun shutdown(): OperationResultCode = OperationResultCode.Success
+    }
+
+    private suspend fun write(runId: String, telemetry: List<SpanData>): OperationResultCode = withContext(Dispatchers.IO) {
         runCatching {
             lock.withLock {
                 dir.mkdirs()
-                File(dir, "spans-${today()}.jsonl").appendText(telemetry.joinToString("") { line(it).toString() + "\n" })
+                File(dir, "spans-${today()}.jsonl").appendText(telemetry.joinToString("") { line(runId, it).toString() + "\n" })
                 pruneLocked()
             }
         }.fold({ OperationResultCode.Success }, { OperationResultCode.Failure })
     }
 
-    override suspend fun forceFlush(): OperationResultCode = OperationResultCode.Success
-
-    override suspend fun shutdown(): OperationResultCode = OperationResultCode.Success
-
-    private fun line(span: SpanData): JsonObject = buildJsonObject {
+    private fun line(runId: String, span: SpanData): JsonObject = buildJsonObject {
         put("name", span.name)
+        put("run", runId)
         put("trace_id", span.spanContext.traceId)
         put("span_id", span.spanContext.spanId)
         put("parent_span_id", span.parent.spanId)
@@ -206,18 +228,15 @@ class DeviceSpanExporter(
     suspend fun prune() = lock.withLock { runCatching { pruneLocked() } }
 
     /**
-     * Drops every span that started inside one of [windows] (epoch ms): a deleted run's model
-     * calls hold its prompts and replies, so deleting the run must delete them too.
+     * Drops the spans of [ids], which ran in [windows] (epoch ms), by [SpanOwner]: a deleted run's
+     * model calls hold its prompts and replies, so deleting the run must delete them too.
      */
-    suspend fun deleteWithin(windows: List<LongRange>) {
+    suspend fun deleteRuns(ids: Set<String>, windows: List<LongRange>) {
         if (windows.isEmpty()) return
         lock.withLock {
             runCatching {
                 dir.listFiles { file -> file.name.startsWith("spans-") }.orEmpty().forEach { file ->
-                    val kept = file.readLines().filterNot { line ->
-                        val startMs = runCatching { Json.parseToJsonElement(line).jsonObject.getValue("start_ns").jsonPrimitive.long / 1_000_000 }.getOrNull()
-                        startMs != null && windows.any { startMs in it }
-                    }
+                    val kept = file.readLines().filterNot { SpanOwner.isIn(it, ids, windows) }
                     if (kept.isEmpty()) file.delete() else file.writeText(kept.joinToString("") { "$it\n" })
                 }
             }
@@ -236,8 +255,8 @@ class DeviceSpanExporter(
  * Packs raw log files into one zip the user can share, so a run can be read off the phone exactly
  * as it was recorded.
  * - Contract: the zip holds the files as stored (already redacted), never reformatted. A selected
- *   run brings its `steps-*.jsonl` lines, its pictures, the `spans-*.jsonl` lines that started
- *   while it ran, and `run-<id>.md` from [markdown]. Older exports in [outDir] are deleted first.
+ *   run brings its `steps-*.jsonl` lines, its pictures, its `spans-*.jsonl` lines
+ *   ([SpanOwner]), and `run-<id>.md` from [markdown]. Older exports in [outDir] are deleted first.
  * - Reads/Writes: the traces folder (read); `[outDir]/aura-log-<ms>.zip` (written).
  */
 object RunExport {
@@ -265,7 +284,7 @@ object RunExport {
                 if (lines.isNotEmpty()) put(file.name, lines.joinToString("") { "$it\n" }.toByteArray())
             }
             files.filter { it.name.startsWith("spans-") }.forEach { file ->
-                val lines = file.readLines().filter { line -> startMs(line)?.let { at -> windows.any { at in it } } == true }
+                val lines = file.readLines().filter { SpanOwner.isIn(it, ids, windows) }
                 if (lines.isNotEmpty()) put(file.name, lines.joinToString("") { "$it\n" }.toByteArray())
             }
             records.mapNotNull { it.image }.distinct().map { File(dir, it) }.filter { it.isFile }.forEach { put(it.name, it.readBytes()) }
@@ -273,7 +292,4 @@ object RunExport {
         }
         return out
     }
-
-    private fun startMs(line: String): Long? =
-        runCatching { Json.parseToJsonElement(line).jsonObject.getValue("start_ns").jsonPrimitive.long / 1_000_000 }.getOrNull()
 }

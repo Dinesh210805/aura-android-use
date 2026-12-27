@@ -133,7 +133,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -402,9 +401,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             val goal = Goals.goalIn(text)
             val before = jobs[id].orEmpty().filter { it.isActive }
+            if (before.isEmpty()) update(id) { ChatRun(running = true, goal = goal != null) }
             jobs[id] = before + launch {
-                before.joinAll()
-                update(id) { ChatRun(running = true, goal = goal != null) }
                 try {
                     // A goal stays in the chat for all its turns, so the loop keeps control: no hand-off.
                     val turn = if (goal != null) {
@@ -419,7 +417,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     turn.collect { event ->
                         when (event) {
-                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking") }
+                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking", goal = goal != null) }
                             is AgentEvent.ToolStarted -> update(id) { it.copy(live = null, status = StepPhrase.of(event.tool, event.argsPreview, null)) }
                             is AgentEvent.Streaming -> update(id) { it.copy(live = event.text.takeIf(String::isNotBlank)) }
                             is AgentEvent.ToolFinished -> update(id) { it.copy(status = "Thinking") }
@@ -436,7 +434,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 } finally {
-                    update(id) { it.copy(running = false, goal = false, status = null, live = null) }
+                    val self = coroutineContext[Job]
+                    val waiting = jobs[id].orEmpty().any { it.isActive && it !== self }
+                    update(id) { if (waiting) ChatRun(running = true) else it.copy(running = false, goal = false, status = null, live = null) }
                 }
             }
         }
@@ -932,6 +932,7 @@ private fun ItemView(item: ItemRow, onPick: (String) -> Unit, redo: Redo? = null
             }
             ReplyActions(item.text, copy, redo?.regenerate)
         }
+        ItemKind.RUN.name -> Unit
         ItemKind.CARD.name -> ChatCard.decode(item.text)?.let { CardView(it, onPick) }
         ItemKind.PROMPT.name -> Text(
             "Asked: ${item.text}",

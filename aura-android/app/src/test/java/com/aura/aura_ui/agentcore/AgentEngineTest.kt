@@ -15,16 +15,20 @@ import androidx.room.Room
 import java.io.IOException
 import java.util.Collections
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,7 +83,7 @@ class AgentEngineTest {
 
     private var phone = FakeTools("phone", listOf(toolSpec("tap"), toolSpec("web_search", ToolRisk.READ)))
 
-    private fun engine(source: ToolSource = phone, fast: ResolvedModel? = null, brain: suspend (String) -> Message.Assistant): AgentEngine {
+    private fun engine(source: ToolSource = phone, fast: ResolvedModel? = null, telemetry: AgentTelemetry? = null, brain: suspend (String) -> Message.Assistant): AgentEngine {
         val main = model("main") { prompt -> prompts += prompt; brain(prompt) }
         return AgentEngine(
             models = object : ModelProvider {
@@ -93,6 +97,7 @@ class AgentEngineTest {
             threads = threads,
             memory = MemoryStore(db.dao()),
             device = { DeviceSnapshot(0, "UTC") },
+            telemetry = telemetry,
         )
     }
 
@@ -159,7 +164,80 @@ class AgentEngineTest {
         assertEquals("I messaged Ravi.", (events.last() as AgentEvent.TurnEnded).message)
         assertFalse(engine.steer(chat, "too late"))
         val shown = db.dao().items(chat).first().map { it.text }
-        assertEquals(listOf("Message Rahul", "Not him, Ravi", "I messaged Rahul.", "I messaged Ravi."), shown)
+        assertEquals(listOf("Message Rahul", "Not him, Ravi", "I messaged Rahul.", "I messaged Ravi."), shown.filter { it.contains(' ') })
+    }
+
+    private suspend fun runs(chat: String) = db.dao().items(chat).first().filter { it.kind == ItemKind.RUN.name }
+
+    @Test
+    fun `an answered, a failed and a stopped task each leave their mark in the chat`() = runBlocking {
+        val chat = threads.create("chat").id
+        var next: suspend () -> Message.Assistant = { say("Done.") }
+        val engine = engine { next() }
+        engine.runTurn(chat, "one").toList()
+        next = { throw IOException("503") }
+        engine.runTurn(chat, "two").toList()
+        val asked = CompletableDeferred<Unit>()
+        next = { asked.complete(Unit); awaitCancellation() }
+        val stopped = async(Dispatchers.Default) { engine.runTurn(chat, "three").toList() }
+        withTimeout(20_000) { asked.await() }
+        assertEquals(null, runs(chat).last().tool)
+        stopped.cancelAndJoin()
+        assertEquals(listOf("ANSWERED", "FAILED", "CANCELLED"), runs(chat).map { it.tool })
+        assertEquals(3, runs(chat).map { it.text }.distinct().size)
+    }
+
+    @Test
+    fun `a task handed to the overlay is one task`() = runBlocking {
+        val chat = threads.create("chat").id
+        var asked = 0
+        val screen = FakeTools("phone", listOf(toolSpec("tap", toolset = ToolHub.SCREEN)))
+        val engine = engine(screen) { if (asked++ == 0) call("load_toolset", """{"name":"screen"}""") else say("Done.") }
+        val first = engine.runTurn(chat, "tap it", handOffScreen = true).toList().last()
+        assertEquals(TurnEnd.HANDED_OFF, (first as AgentEvent.TurnEnded).end)
+        assertEquals(listOf<String?>(null), runs(chat).map { it.tool })
+        engine.runTurn(chat, "tap it", continuesHandOff = true).toList()
+        assertEquals(listOf("ANSWERED"), runs(chat).map { it.tool })
+        // And one the overlay would not take ends as failed.
+        asked = 0
+        engine.runTurn(chat, "tap again", handOffScreen = true).toList()
+        engine.handOffRefused(chat)
+        assertEquals(listOf("ANSWERED", "FAILED"), runs(chat).map { it.tool })
+    }
+
+    @Test
+    fun `tasks running side by side are logged with their own model calls`() = runBlocking {
+        val telemetry = AgentTelemetry(kotlin.io.path.createTempDirectory().toFile(), "test")
+        val both = CompletableDeferred<Unit>()
+        val waiting = java.util.concurrent.atomic.AtomicInteger()
+        val engine = engine(telemetry = telemetry) { if (waiting.incrementAndGet() == 2) both.complete(Unit); both.await(); say("Done.") }
+        listOf("order pizza", "find a cab").map { ask -> async(Dispatchers.Default) { engine.runTurn(threads.create(ask).id, ask).toList() } }
+            .forEach { withTimeout(20_000) { it.await() } }
+        // Koog hands the spans over a moment after a turn ended.
+        withTimeout(20_000) { while (telemetry.recent().sumOf { it.modelCalls } < 2) delay(50) }
+        telemetry.recent().forEach { run ->
+            val inputs = run.steps.filter { it.kind == LogKind.MODEL }.map { step -> step.details.first { it.first == "model input" }.second }
+            assertEquals(1, inputs.size)
+            assertTrue(run.request, run.request in inputs.single())
+        }
+        assertEquals(2, telemetry.recent().size)
+    }
+
+    @Test
+    fun `a message stopped while it waits for its turn is still in the chat`() = runBlocking {
+        val chat = threads.create("chat").id
+        val hold = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val engine = engine { started.complete(Unit); hold.await(); say("Done.") }
+        val first = async(Dispatchers.Default) { engine.runTurn(chat, "order pizza").toList() }
+        withTimeout(20_000) { started.await() }
+        val waiting = launch(start = CoroutineStart.UNDISPATCHED) { engine.runTurn(chat, "and garlic bread").toList() }
+        yield()
+        waiting.cancelAndJoin()
+        hold.complete(Unit)
+        withTimeout(20_000) { first.await() }
+        assertTrue("and garlic bread" in db.dao().items(chat).first().map { it.text })
+        assertEquals(1, runs(chat).size)
     }
 
     @Test

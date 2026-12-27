@@ -72,7 +72,7 @@ data class ItemRow(
     /** An [ItemKind] name. */
     val kind: String,
     val text: String,
-    /** Tool name, for [ItemKind.TOOL] rows. */
+    /** Tool name, for [ItemKind.TOOL] rows; how the task ended, for [ItemKind.RUN] rows. */
     val tool: String? = null,
     val ok: Boolean? = null,
     /** JSON list of [Attachment], for [ItemKind.USER] rows that have any. */
@@ -151,6 +151,9 @@ interface AgentDao {
 
     @Insert
     suspend fun insertItem(row: ItemRow): Long
+
+    @Query("UPDATE items SET tool = :end WHERE threadId = :threadId AND kind = 'RUN' AND text = :runId")
+    suspend fun setRunEnd(threadId: String, runId: String, end: String)
 
     @Query("SELECT * FROM items WHERE threadId = :threadId ORDER BY atMs, rowid")
     fun items(threadId: String): Flow<List<ItemRow>>
@@ -391,6 +394,13 @@ class ThreadStore(
             ),
         )
     }
+
+    /** Marks in the chat that run [runId] starts here ([ItemKind.RUN]). */
+    suspend fun startRun(threadId: String, runId: String) {
+        append(threadId, ItemKind.RUN, runId)
+    }
+
+    suspend fun endRun(threadId: String, runId: String, end: TurnEnd) = dao.setRunEnd(threadId, runId, end.name)
 
     suspend fun loadContext(threadId: String): StoredContext {
         val row = dao.thread(threadId)

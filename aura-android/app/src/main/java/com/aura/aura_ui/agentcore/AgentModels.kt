@@ -87,6 +87,13 @@ enum class ItemKind {
 
     /** A [ChatCard]; the row's text is the card as JSON ([ChatCard.encode]). */
     CARD,
+
+    /**
+     * One task AURA worked on, stored after the message that asked for it. The row's text is its run id
+     * ([TurnState.runId]) and its `tool` the [TurnEnd] name, null until it ended: still running, or the
+     * app died. A task the chat handed to the overlay has one row for both parts.
+     */
+    RUN,
 }
 
 /** Why a turn stopped. */

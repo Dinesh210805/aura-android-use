@@ -134,11 +134,10 @@ class TurnState(
     val handsOffScreen: Boolean = false,
     /** The chat's screens from earlier turns ([ScreenHistory.decode]); this turn's ids continue after them. */
     earlierScreens: List<ScreenHistory.Entry> = emptyList(),
+    /** Names this task in the run log ([RunJournal]) and in its chat ([ItemKind.RUN]). A turn that continues a hand-off keeps it. */
+    val runId: String = UUID.randomUUID().toString(),
     private val sink: suspend (AgentEvent) -> Unit,
 ) {
-    /** Names this turn in the run log ([RunJournal]). */
-    val runId: String = UUID.randomUUID().toString()
-
     /** The user's own words for this turn. A link may carry only these off to an app; see `ToolHub`. */
     @Volatile
     var request: String = ""

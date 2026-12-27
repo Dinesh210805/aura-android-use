@@ -12,7 +12,9 @@ import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +28,6 @@ import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -168,9 +169,24 @@ class AgentEngine(
         /** Show the reply as the model writes it ([AgentEvent.Streaming]); the chat sets it. */
         stream: Boolean = false,
     ): Flow<AgentEvent> = channelFlow {
-        turnLocks.getOrPut(threadId) { Mutex() }.withLock {
-            oneTurn(threadId, text, attachments, mode, handOffScreen, continuesHandOff, quiet, stream)
+        val lock = turnLocks.getOrPut(threadId) { Mutex() }
+        try {
+            lock.lock()
+        } catch (e: CancellationException) {
+            // Stopped before its turn came. The user still wrote it, so the chat still shows it.
+            if (!quiet && !continuesHandOff) withContext(NonCancellable) { threads.append(threadId, ItemKind.USER, text, attachments = attachments) }
+            throw e
         }
+        try {
+            oneTurn(threadId, text, attachments, mode, handOffScreen, continuesHandOff, quiet, stream)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** The overlay did not take over [threadId]'s task, so it ends here. */
+    suspend fun handOffRefused(threadId: String) {
+        handedOff.remove(threadId)?.let { threads.endRun(threadId, it.runId, TurnEnd.FAILED) }
     }
 
     private suspend fun ProducerScope<AgentEvent>.oneTurn(
@@ -190,8 +206,10 @@ class AgentEngine(
             return
         }
         // What the thread was before this turn, so "regenerate" and "edit" can take the turn back.
-        val before = threads.thread(threadId)
-        val asked = if (!continuesHandOff && !quiet) threads.append(threadId, ItemKind.USER, text, attachments = attachments) else null
+        // Written even when Stop is pressed this moment: a request never disappears from its chat.
+        val (before, asked) = withContext(NonCancellable) {
+            threads.thread(threadId) to if (!continuesHandOff && !quiet) threads.append(threadId, ItemKind.USER, text, attachments = attachments) else null
+        }
         val main = models.resolve(ModelRole.MAIN)
         if (main == null) {
             threads.append(threadId, ItemKind.NOTICE, NO_MODEL)
@@ -201,26 +219,29 @@ class AgentEngine(
         send(AgentEvent.TurnStarted(threadId, main.label))
         val loaded = threads.loadContext(threadId)
         val earlierScreens = ScreenHistory.decode(threads.loadScreens(threadId))
-        val turn = TurnState(threadId, mode, loaded.taint, handsOffScreen = handOffScreen, earlierScreens = earlierScreens) { event ->
+        val chatTurn = handedOff.remove(threadId)?.takeIf { continuesHandOff }
+        val runId = chatTurn?.runId ?: UUID.randomUUID().toString()
+        val turn = TurnState(threadId, mode, loaded.taint, handsOffScreen = handOffScreen, earlierScreens = earlierScreens, runId = runId) { event ->
             record(threadId, event)
             send(event)
         }
         turn.request = text
         turn.seenLinks = hub.linksOf(threadId)
-        val chatTurn = handedOff.remove(threadId)?.takeIf { continuesHandOff }
         if (chatTurn != null) turn.continueFrom(chatTurn) else threads.userTexts(threadId).forEach { turn.heard(it) }
         // A goal's own "keep going" is AURA talking, so it is not counted as the user's words.
         if (!quiet && text !in turn.userMessages) turn.heard(text)
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
         // From here on the user can add to the turn, also while the chat is being summarised below.
         running[threadId] = turn
+        var end: TurnEnd? = null
         try {
+            if (chatTurn == null) threads.startRun(threadId, runId)
             // After [FRESH_AFTER_MS] idle the model starts over with a summary; the visible chat stays.
             val idle = before != null && now() - before.updatedAtMs > FRESH_AFTER_MS
             val carried = if (idle && !continuesHandOff && loaded.messages.isNotEmpty()) earlier(threadId) else null
             val stored = if (carried != null) emptyList() else loaded.messages
             replayLinks(turn.seenLinks, stored)
-            journal?.start(turn.runId, text, main.label)
+            if (chatTurn == null) journal?.start(turn.runId, text, main.label)
             val run = TurnRun(stored)
             // A hand-off saved the chat turn's work, which already holds the request: say only "go on".
             val said = if (continuesHandOff && stored.isNotEmpty()) CONTINUE_ON_SCREEN else text
@@ -249,6 +270,7 @@ class AgentEngine(
                 val hadPhone = hub.releasePhone(turn)
                 if (hadPhone && run.end != TurnEnd.HANDED_OFF) afterTurn()
             }
+            end = ended.end
             // Written whole before the UI hears of it, so a Stop pressed now cannot lose the answer.
             val sources = withContext(NonCancellable) { finish(turn, run, ended, before, asked) }
             if (ended.end == TurnEnd.ANSWERED || ended.end == TurnEnd.LIMIT || ended.end == TurnEnd.CANCELLED) {
@@ -260,6 +282,9 @@ class AgentEngine(
             val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
             if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
         } finally {
+            val how = end ?: if (currentCoroutineContext().isActive) TurnEnd.FAILED else TurnEnd.CANCELLED
+            // A handed-off task goes on in the overlay, which ends it.
+            if (how != TurnEnd.HANDED_OFF) withContext(NonCancellable) { threads.endRun(threadId, runId, how) }
             running.remove(threadId, turn)
         }
     }
@@ -563,7 +588,7 @@ class AgentEngine(
             strategy = strategy,
             toolRegistry = hub.registry(turn),
         ) {
-            telemetry?.let { tracing -> install(OpenTelemetry) { tracing.configure(this) } }
+            telemetry?.let { tracing -> install(OpenTelemetry) { tracing.configure(this, turn.runId) } }
         }
         return try {
             agent.run(TurnInput(userMessage(turn, firstTurn, asked, attachments, carried, main.vision), images(main, turn, attachments)))

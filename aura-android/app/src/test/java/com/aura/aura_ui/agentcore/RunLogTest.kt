@@ -12,8 +12,8 @@ class RunLogTest {
     private val dir: File = Files.createTempDirectory("traces").toFile()
     private var clock = 1_000L
 
-    private fun span(name: String, startMs: Long, endMs: Long, attributes: String = "{}") =
-        """{"name":"$name","trace_id":"t","span_id":"s","parent_span_id":"p",""" +
+    private fun span(name: String, startMs: Long, endMs: Long, attributes: String = "{}", run: String? = null) =
+        """{"name":"$name",${run?.let { "\"run\":\"$it\"," }.orEmpty()}"trace_id":"t","span_id":"s","parent_span_id":"p",""" +
             """"start_ns":${startMs * 1_000_000},"end_ns":${endMs * 1_000_000},"status":"Unset","attributes":$attributes}"""
 
     @Test
@@ -180,6 +180,23 @@ class RunLogTest {
         assertTrue(!File(dir, picture).exists())
         val spans = File(dir, "spans-2026-03-10.jsonl").readText()
         assertTrue(!spans.contains("chat a") && spans.contains("chat b"))
+    }
+
+    @Test
+    fun `two tasks at the same time each keep their own model calls, also when one is deleted`() {
+        val telemetry = AgentTelemetry(dir, "test")
+        val journal = RunJournal(dir, now = { clock })
+        journal.start("a", "task a", "m")
+        journal.start("b", "task b", "m")
+        clock = 9_000
+        journal.end("a", TurnEnd.ANSWERED, null)
+        journal.end("b", TurnEnd.ANSWERED, null)
+        File(dir, "spans-2026-03-10.jsonl").writeText(listOf(span("chat for-a", 2_000, 2_100, run = "a"), span("chat for-b", 2_050, 2_100, run = "b")).joinToString("\n"))
+        fun models(run: String) = telemetry.run(run)!!.steps.filter { it.kind == LogKind.MODEL }.map { step -> step.details.first { it.first == "model" }.second }
+        assertEquals(listOf("for-a") to listOf("for-b"), models("a") to models("b"))
+        kotlinx.coroutines.runBlocking { telemetry.delete(setOf("a")) }
+        assertEquals(listOf("for-b"), models("b"))
+        assertTrue("for-a" !in File(dir, "spans-2026-03-10.jsonl").readText())
     }
 
     @Test

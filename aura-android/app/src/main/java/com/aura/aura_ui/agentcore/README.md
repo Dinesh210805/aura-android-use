@@ -33,6 +33,10 @@ model gets it with its next request. Before it ends, the loop checks for waiting
 turn to new ones in one locked step, so a message is either read or refused (`steer` returns false and
 the caller sends a new turn). A turn that fails or is stopped leaves unread messages in the saved context.
 
+**A chat keeps every task it was given.** Each task leaves one `ItemKind.RUN` item in its chat with its run
+id and how it ended, also when it was stopped, failed or the app died; a hand-over's two parts share it. A
+message stopped while it waits for the chat's running turn is still written down.
+
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
 arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
 waits instead of calling tools (up to 10 minutes, then it ends and "continue" picks it up).
@@ -42,7 +46,7 @@ deleted afterwards.
 **The run log is complete.** Nothing in it is shortened; only secrets are redacted. It is two
 files per day in `files/agentcore/traces/`, plus pictures:
 - `spans-<date>.jsonl` (`Telemetry.kt`): OpenTelemetry spans, always verbose. Each model call
-  carries the full input messages, the system prompt, the reply, token counts and the response
+  carries its run's id, the full input messages, the system prompt, the reply, token counts and the response
   metadata (cached tokens on providers that report them).
 - `steps-<date>.jsonl` (`RunJournal.kt`): the request, every tool call with its full arguments
   and result, the model's words, and notes. A note records what the harness did or decided

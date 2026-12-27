@@ -394,7 +394,10 @@ class AgentCore private constructor(private val app: Context) {
 
     /** Says in the chat why the overlay did not take over its task. */
     fun handOffRefused(threadId: String, why: String) {
-        background.launch { threads.append(threadId, ItemKind.NOTICE, why) }
+        background.launch {
+            threads.append(threadId, ItemKind.NOTICE, why)
+            engine.handOffRefused(threadId)
+        }
     }
 
     /**
