@@ -191,9 +191,12 @@ class AgentEngine(
         }
     }
 
-    /** The overlay did not take over [threadId]'s task, so it ends here. */
-    suspend fun handOffRefused(threadId: String) {
-        handedOff.remove(threadId)?.let { threads.endRun(threadId, it.runId, TurnEnd.FAILED) }
+    /** The overlay did not start on [threadId]'s task, so it ends here as [end]. Does nothing once the overlay's turn has begun. */
+    suspend fun handOffEnded(threadId: String, end: TurnEnd) {
+        val turn = handedOff.remove(threadId) ?: return
+        val saved = threads.loadContext(threadId)
+        threads.saveContext(threadId, saved.messages + ContextAssembler.userText(UNFINISHED), saved.taint)
+        threads.endRun(threadId, turn.runId, end)
     }
 
     private suspend fun ProducerScope<AgentEvent>.oneTurn(

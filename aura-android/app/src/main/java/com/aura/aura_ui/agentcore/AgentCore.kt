@@ -396,7 +396,7 @@ class AgentCore private constructor(private val app: Context) {
     fun handOffRefused(threadId: String, why: String) {
         background.launch {
             threads.append(threadId, ItemKind.NOTICE, why)
-            engine.handOffRefused(threadId)
+            engine.handOffEnded(threadId, TurnEnd.FAILED)
         }
     }
 
@@ -463,6 +463,8 @@ class AgentCore private constructor(private val app: Context) {
             }
         } finally {
             surfaceThreads -= threadId
+            // Stopped before its turn began here.
+            if (fromChat != null) withContext(NonCancellable) { runCatching { engine.handOffEnded(fromChat, TurnEnd.CANCELLED) } }
             // A question still on screen belongs to a run that is over.
             runCatching { AskUserBroker.shared.cancelAll() }
             lock.noteLocalRunFinished()

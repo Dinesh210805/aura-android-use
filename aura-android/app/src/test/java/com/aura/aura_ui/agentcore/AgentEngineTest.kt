@@ -227,8 +227,13 @@ class AgentEngineTest {
         // And one the overlay would not take ends as failed.
         asked = 0
         engine.runTurn(chat, "tap again", handOffScreen = true).toList()
-        engine.handOffRefused(chat)
+        engine.handOffEnded(chat, TurnEnd.FAILED)
         assertEquals(listOf("ANSWERED", "FAILED"), runs(chat).map { it.tool })
+        engine.runTurn(chat, "something else").toList()
+        assertTrue(prompts.last(), "stopped before it was finished" in prompts.last().substringAfter("tap again").substringBefore("something else"))
+        // The overlay's turn has begun and ended: there is nothing left to end.
+        engine.handOffEnded(chat, TurnEnd.CANCELLED)
+        assertEquals("ANSWERED", runs(chat).last().tool)
     }
 
     @Test
