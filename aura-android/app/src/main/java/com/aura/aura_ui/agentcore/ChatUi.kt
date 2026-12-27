@@ -593,7 +593,7 @@ fun AgentChatScreen(
                         }
                     }
                     AnimatedVisibility(askingElsewhere != null) {
-                        PillButton("AURA has a question in another chat", Modifier.padding(start = 16.dp, bottom = 8.dp), filled = true) {
+                        PillButton("Question in another chat", Modifier.padding(start = 16.dp, bottom = 8.dp), filled = true) {
                             askingElsewhere?.let(vm::open)
                         }
                     }

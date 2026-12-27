@@ -28,6 +28,7 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   included, and "continue" after a stop or a crash knows what may already have been sent.
 - **Chats work side by side.** Writing in one no longer stops another, and only one task at a time
   uses the screen.
+- **No more crash when a phone task ends quickly** while AURA is still looking something up on the web.
 - **Watches survive a bad connection.** A failed check no longer counts as an answer and ends the watch.
 - **App maps.** See the map AURA keeps of each app, and delete any you don't want, in
   On-device agent → App maps.

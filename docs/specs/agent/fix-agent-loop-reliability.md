@@ -1,6 +1,6 @@
 # The agent loop keeps its word when something goes wrong
 
-> **Status:** in progress. **Written:** 2026-12-24. **Branch:** fix/agent-loop.
+> **Status:** done. **Written:** 2026-12-24. **Branch:** fix/agent-loop.
 
 The user asked for these fixes to be done without an interview or an approval round, after a review
 of the whole agent. This file is the record.
@@ -90,7 +90,7 @@ nothing over-built.
     server says the session is gone, because then nothing ran. Sources are listed side by side, a
     connector has a time limit, and one that failed is left alone for five minutes.
   - **Done when:** `ReconnectingTest` (new) and `AgentEngineTest` pass.
-- [ ] **9. A hand-off keeps its chat and is never dropped.**
+- [x] **9. A hand-off keeps its chat and is never dropped.**
   - **What changes:** `AuraOverlayService` (`EXTRA_CHAT_THREAD` (new), `runOnDeviceAgent`,
     `executeAgent`); `AgentCore.handOff`, `runTask`.
   - **Logic:** Found while rechecking. `ACTION_RUN_TASK` was read as a benchmark task whoever sent it,
@@ -100,7 +100,14 @@ nothing over-built.
     says so in the chat.
   - **Done when:** `ToolHubPhoneTest` shows a refused hand-over, and on the device a chat task that moved to the overlay
     is still in the chat list when it ends.
-- [x] **10. The docs match the code.**
+- [x] **10. A task that ends early does not crash the app.**
+  - **What changes:** `AppBrowserBridge.loadUrl`.
+  - **Logic:** Found on the device. Ending a turn cancels its web research, and the cancel handler called
+    `WebView.stopLoading` on the thread that cancelled; a WebView throws off the main thread. It now runs
+    on the main thread, and only if the tab has not started another page.
+  - **Done when:** the chat task that crashed ("open Settings, find Battery, tell me the percentage") ends
+    with its answer in the chat, and logcat has no `FATAL EXCEPTION`.
+- [x] **11. The docs match the code.**
   - **What changes:** `agentcore/README.md`, `AGENTS.md`.
   - **Done when:** `grep -rn "ifEnabled\|AgentCore.enabled" aura-android/app/src AGENTS.md` finds nothing.
 
