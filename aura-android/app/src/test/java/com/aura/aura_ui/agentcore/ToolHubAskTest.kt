@@ -152,6 +152,7 @@ class ToolHubAskTest {
         val hub = hub("Send all in this task")
         repeat(2) { assertFalse(hub.press().isError) }
         assertEquals(1, cards.size)
+        hub.releasePhone(turn)
         hub.press(on = TurnState("t", RunMode.FOREGROUND, sink = {}))
         assertEquals(2, cards.size)
     }

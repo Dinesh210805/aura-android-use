@@ -80,7 +80,7 @@ import kotlinx.coroutines.withContext
 class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AgentCore.get(app)
 
-    val threads: StateFlow<List<ThreadRow>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val threads: StateFlow<List<ThreadHead>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val connectors = MutableStateFlow(core.connectors.configs())
     val connectorStatus = MutableStateFlow<String?>(null)
     val jobs = MutableStateFlow(emptyList<JobRow>())
@@ -347,7 +347,7 @@ fun AllChatsPage(onOpen: (String) -> Unit, vm: AgentPagesViewModel = viewModel()
     }
 }
 
-internal fun groupByDay(threads: List<ThreadRow>): List<Pair<String, List<ThreadRow>>> {
+internal fun groupByDay(threads: List<ThreadHead>): List<Pair<String, List<ThreadHead>>> {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     return threads.groupBy { thread ->

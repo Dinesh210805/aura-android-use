@@ -57,6 +57,9 @@ data class ThreadRow(
     val undo: String? = null,
 )
 
+/** One chat as the chat list shows it. [canUndo] is true when its last turn can be taken back ([ThreadRow.undo]). */
+data class ThreadHead(val id: String, val title: String, val updatedAtMs: Long, val canUndo: Boolean)
+
 /** The thread as it was before its last turn, and the user message that started that turn. */
 @kotlinx.serialization.Serializable
 data class Undo(val contextJson: String?, val taint: String, val fromItem: Long)
@@ -133,8 +136,9 @@ interface AgentDao {
     @Upsert
     suspend fun upsertThread(row: ThreadRow)
 
-    @Query("SELECT * FROM threads ORDER BY updatedAtMs DESC")
-    fun threads(): Flow<List<ThreadRow>>
+    /** The chat list. Each chat's working history is left out: it is large, and this runs after every step. */
+    @Query("SELECT id, title, updatedAtMs, undo IS NOT NULL AS canUndo FROM threads ORDER BY updatedAtMs DESC")
+    fun threads(): Flow<List<ThreadHead>>
 
     @Query("SELECT * FROM threads WHERE id = :id")
     suspend fun thread(id: String): ThreadRow?
@@ -160,6 +164,12 @@ interface AgentDao {
 
     @Query("SELECT * FROM items WHERE threadId = :threadId AND kind IN ('USER', 'ASSISTANT') ORDER BY atMs DESC, rowid DESC LIMIT :limit")
     suspend fun recentMessages(threadId: String, limit: Int): List<ItemRow>
+
+    @Query("UPDATE threads SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: String, title: String)
+
+    @Query("UPDATE threads SET contextJson = :contextJson, taint = :taint, updatedAtMs = :atMs WHERE id = :id")
+    suspend fun setContext(id: String, contextJson: String, taint: String, atMs: Long)
 
     @Query("UPDATE threads SET summary = :summary WHERE id = :id")
     suspend fun setSummary(id: String, summary: String)
@@ -308,7 +318,7 @@ class ThreadStore(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
 
-    fun threads(): Flow<List<ThreadRow>> = dao.threads()
+    fun threads(): Flow<List<ThreadHead>> = dao.threads()
 
     fun items(threadId: String): Flow<List<ItemRow>> = dao.items(threadId)
 
@@ -319,9 +329,8 @@ class ThreadStore(
 
     suspend fun thread(threadId: String): ThreadRow? = dao.thread(threadId)
 
-    suspend fun rename(threadId: String, title: String) {
-        dao.thread(threadId)?.let { dao.upsertThread(it.copy(title = title.take(MAX_TITLE))) }
-    }
+    /** Writes the title alone, so naming a chat never touches the context a running turn is saving. */
+    suspend fun rename(threadId: String, title: String) = dao.setTitle(threadId, title.take(MAX_TITLE))
 
     suspend fun delete(threadId: String) {
         dao.deleteDigests(threadId)
@@ -389,16 +398,8 @@ class ThreadStore(
     }
 
     /** Replace the thread's model history. [messages] must already be [ContextAssembler.forStorage]. */
-    suspend fun saveContext(threadId: String, messages: List<Message>, taint: Set<Origin>) {
-        val row = dao.thread(threadId) ?: return
-        dao.upsertThread(
-            row.copy(
-                updatedAtMs = now(),
-                contextJson = ContextCodec.encode(messages),
-                taint = ContextCodec.encodeTaint(taint),
-            ),
-        )
-    }
+    suspend fun saveContext(threadId: String, messages: List<Message>, taint: Set<Origin>) =
+        dao.setContext(threadId, ContextCodec.encode(messages), ContextCodec.encodeTaint(taint), now())
 
     /**
      * Search what was said in every thread.

@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.view.MotionEvent
@@ -1435,18 +1437,22 @@ class AppBrowserBridge(
         try {
             withTimeout(PAGE_TIMEOUT_MS) {
                 suspendCancellableCoroutine { cont ->
-                    tab.pendingLoad = { failure -> if (cont.isActive) cont.resume(failure) }
+                    val onSettled: (BrowserResult.Failure?) -> Unit = { failure -> if (cont.isActive) cont.resume(failure) }
+                    tab.pendingLoad = onSettled
                     tab.view.loadUrl(url)
+                    // Runs on whichever thread cancels, and a WebView throws off the main thread. By the
+                    // time the main thread gets to it the tab may be loading another page: leave that one.
                     cont.invokeOnCancellation {
-                        tab.pendingLoad = null
-                        tab.view.stopLoading()
+                        Handler(Looper.getMainLooper()).post {
+                            if (tab.pendingLoad === onSettled) {
+                                tab.pendingLoad = null
+                                tab.view.stopLoading()
+                            }
+                        }
                     }
                 }
             }
         } catch (e: TimeoutCancellationException) {
-            // Clear the continuation the timeout just abandoned. Leaving it set would let
-            // a late onPageFinished resume a coroutine that is already gone.
-            tab.pendingLoad = null
             BrowserResult.Failure(
                 BrowserErrorKind.TIMEOUT,
                 "$url did not finish loading within ${PAGE_TIMEOUT_MS / 1000}s.",

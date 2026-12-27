@@ -39,7 +39,6 @@ class ThreadStoreTest {
 
     @Test
     fun `undo puts the context back, removes the turn from the chat and returns what was sent`() = runBlocking {
-        // saveContext is not called: Robolectric's SQLite hides the conflict Room's @Upsert relies on.
         val t = threads.create().id
         threads.append(t, ItemKind.USER, "first")
         val photo = Attachment("content://photo/1", "image/jpeg", "receipt.jpg", 10)
@@ -51,6 +50,20 @@ class ThreadStoreTest {
         assertEquals(listOf("first"), db.dao().items(t).first().map { it.text })
         assertEquals(setOf(Origin.WEB), threads.loadContext(t).taint)
         assertEquals(null, threads.undo(t))
+    }
+
+    @Test
+    fun `naming a chat and saving its context do not undo each other`() = runBlocking {
+        val t = threads.create().id
+        threads.saveContext(t, listOf(ContextAssembler.userText("book a cab")), setOf(Origin.WEB))
+        threads.rename(t, "Cab to the airport")
+        assertEquals(1, threads.loadContext(t).messages.size)
+        threads.saveContext(t, emptyList(), emptySet())
+        val head = threads.threads().first().single()
+        assertEquals("Cab to the airport", head.title)
+        assertEquals(false, head.canUndo)
+        threads.setUndo(t, Undo(null, "", 1))
+        assertEquals(true, threads.threads().first().single().canUndo)
     }
 
     @Test

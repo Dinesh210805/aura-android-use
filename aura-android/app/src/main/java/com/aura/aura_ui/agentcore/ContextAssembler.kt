@@ -244,15 +244,30 @@ object ContextAssembler {
     )
 
     /**
-     * Whether the harness should read the screen after a step, given each call's name and success.
-     * - Contract: true when an action changed the screen and no later call in the step looked.
+     * Whether the harness should read the screen after a step, given the step's results in order.
+     * - Contract: true when an action changed the screen and no later call in the step looked. False
+     *   when the server proved the last action changed nothing: the last look still stands.
+     * - `do_steps` counts even when it stopped with an error: the steps before that one ran.
      * - Why: the model needs the new screen for its next action; reading it here saves the model
      *   a whole request spent on `read_screen`.
      */
-    fun shouldObserve(step: List<Pair<String, Boolean>>): Boolean {
-        val last = step.indexOfLast { (tool, ok) -> ok && tool in SCREEN_CHANGING }
-        return last >= 0 && step.drop(last + 1).none { (tool, ok) -> ok && tool in SCREEN_TOOLS }
+    fun shouldObserve(step: List<MessagePart.Tool.Result>): Boolean {
+        val last = step.indexOfLast { it.tool == StepRunner.NAME || (!it.isError && it.tool in SCREEN_CHANGING) }
+        if (last < 0 || provedUnchanged(step[last].output)) return false
+        return step.drop(last + 1).none { !it.isError && it.tool in SCREEN_TOOLS }
     }
+
+    /**
+     * The answers to [calls] while they run: what the saved context says if nothing better follows.
+     * - Why: providers reject a call without a result, and leaving the calls out would hide from the
+     *   next turn that a message may already have gone out.
+     */
+    fun interrupted(calls: List<MessagePart.Tool.Call>): List<Message> =
+        ai.koog.prompt.dsl.prompt("m") {
+            user { calls.forEach { toolResult(MessagePart.Tool.Result(it.id, it.tool, INTERRUPTED, isError = true)) } }
+        }.messages
+
+    const val INTERRUPTED = "Interrupted before a result came back. It may or may not have happened: check before you do it again."
 
     /**
      * True when the server's settle summary on an action result says, with confidence, that the
@@ -312,10 +327,16 @@ object ContextAssembler {
         return screens.filter { it < keepFrom }.toSet()
     }
 
-    /** True for a `read_screen` payload that lists only changes ("CHANGES since…", "NO CHANGES since…"). */
-    internal fun isDiffScreen(text: String): Boolean = DIFF_MARKERS.any { it in text }
+    /**
+     * True for a `read_screen` payload that is not the whole screen: only the changes, or only what a
+     * `query` found. It never replaces the full screen before it.
+     */
+    internal fun isDiffScreen(text: String): Boolean = PARTIAL_MARKERS.any { it in text }
 
-    private val DIFF_MARKERS = listOf("CHANGES since your last look", "NO CHANGES since your last look")
+    /** Change together: `ScreenPayload.render` (`:mcp-server`), which writes these lines. */
+    private val PARTIAL_MARKERS = listOf(
+        "CHANGES since your last look", "MATCHES for \"", "NO on-screen element is labelled like \"",
+    )
 
     /**
      * Replace every screen observation except the newest with a one-line placeholder, and drop
@@ -408,9 +429,20 @@ object ContextAssembler {
         }
     }.trimEnd()
 
-    /** [messages] with `range` replaced by one user message carrying [summary]. */
-    fun withSummary(messages: List<Message>, range: IntRange, summary: String): List<Message> =
-        messages.subList(0, range.first) + userText("$SUMMARY_HEADER\n$summary") + messages.subList(range.last + 1, messages.size)
+    /**
+     * [messages] with `range` replaced by one user message carrying [summary].
+     * - Contract: the message that carries [request], what this turn is about, stays word for word right
+     *   after the summary when it was in the range. A chat's first message is often an older task.
+     */
+    fun withSummary(messages: List<Message>, range: IntRange, summary: String, request: String = ""): List<Message> {
+        val asked = messages.subList(range.first, range.last + 1).lastOrNull { it.carries(request) }
+        return messages.subList(0, range.first) + userText("$SUMMARY_HEADER\n$summary") + listOfNotNull(asked) +
+            messages.subList(range.last + 1, messages.size)
+    }
+
+    /** True for the user message that ends with [request]; the notes the app adds come before it. */
+    private fun Message.carries(request: String): Boolean = this is Message.User && request.isNotBlank() && !isRunNote() &&
+        parts.any { it is MessagePart.Text && it.text.trimEnd().endsWith(request.trim()) }
 
     /** A plain user message, built with Koog's own DSL so its metadata is right. */
     fun userText(text: String): Message = ai.koog.prompt.dsl.prompt("m") { user(text) }.messages.single()

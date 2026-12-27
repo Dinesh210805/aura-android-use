@@ -7,7 +7,6 @@ import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,9 +87,8 @@ class McpOAuth(
             val page = McpOAuthCoordinator.begin(id, McpAuthConfig.OAuth(authorize, token, clientId, scopes), url).getOrThrow()
             pending = Pending(id, url, token, clientId)
             Result.success("$page&resource=${enc(url)}")
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowIfCancelled(e)
             status.value = "Could not start sign-in: ${e.message}"
             Result.failure(e)
         }
@@ -121,9 +119,8 @@ class McpOAuth(
                 val tokens = parseTokens(post(waiting.tokenEndpoint, form), waiting.tokenEndpoint, waiting.clientId, waiting.url, null, System.currentTimeMillis())
                 save(waiting.id, tokens)
                 status.value = onSignedIn(waiting.id, waiting.url).fold({ null }, { "Signed in, but the server did not answer: ${it.message}" })
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowIfCancelled(e)
                 status.value = "Sign-in failed: ${e.message}"
             }
         }

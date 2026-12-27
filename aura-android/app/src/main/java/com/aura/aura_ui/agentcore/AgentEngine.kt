@@ -13,7 +13,6 @@ import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +22,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -41,11 +44,13 @@ import kotlinx.coroutines.withContext
  * [ThreadStore] makes the thread survive the process.
  *
  * - Contract: [runTurn] is cold; collecting it runs the turn, cancelling the collector cancels it.
- *   Exactly one [AgentEvent.TurnEnded] is emitted, last, unless the turn is cancelled. One turn per
- *   thread at a time: the caller serialises, the engine does not queue.
+ *   Exactly one [AgentEvent.TurnEnded] is emitted, last, unless the turn is cancelled. A thread runs
+ *   one turn at a time: a second one waits, then starts from what the first one saved. Turns in
+ *   different threads run side by side; [ToolHub] lets only one of them use the phone's screen.
  * - Fails: a provider or harness error ends the turn with [TurnEnd.FAILED] and a sentence for the
- *   user. Whatever the turn completed before failing or being cancelled is saved, so the next
- *   turn continues from it.
+ *   user. The request is saved before the first model call, and an action is saved as "interrupted"
+ *   before it runs, so after a failure, a cancel or a killed app the next turn knows what was asked
+ *   and what may already have happened.
  * - Why one agent and no sub-agents: the phone has one screen, so two agents cannot act at once,
  *   and a second agent that only reads costs a second context for work one loop already does.
  *   Add a read-only helper only if research tasks routinely overflow one context.
@@ -64,7 +69,7 @@ class AgentEngine(
     private val limits: TurnLimits = TurnLimits(),
     /** Pictures, document text and OCR for what the user attached; null reads nothing. */
     private val files: AttachmentReader? = null,
-    /** Runs before the first model call of a turn, for example `PhoneToolSource.startTask`. */
+    /** Runs before the first model call of every turn. */
     private val beforeTurn: suspend () -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
     /** One line per saved skill, for the system prompt. */
@@ -120,6 +125,9 @@ class AgentEngine(
 
     private val running = ConcurrentHashMap<String, TurnState>()
 
+    /** Held for the length of a thread's turn, from reading its context to having saved it. */
+    private val turnLocks = ConcurrentHashMap<String, Mutex>()
+
     /** Turns that handed their task to the overlay, until its turn takes over what the user said and allowed. */
     private val handedOff = ConcurrentHashMap<String, TurnState>()
 
@@ -133,13 +141,13 @@ class AgentEngine(
     private val journal = telemetry?.journal
 
     /**
-     * Hand a running turn something the user said meanwhile. It is shown to the model after its
-     * next tool result. Returns false when no turn is running in [threadId]; send it as a new turn.
+     * Hand a running turn something the user said meanwhile; the model gets it with its next request.
+     * - Contract: true means the model will see it. False when no turn is running in [threadId], or
+     *   the running one has made its last request: send it as a new turn.
      */
-    suspend fun steer(threadId: String, text: String): Boolean {
-        val turn = running[threadId] ?: return false
-        threads.append(threadId, ItemKind.USER, text)
-        turn.steer(text)
+    suspend fun steer(threadId: String, text: String, attachments: List<Attachment> = emptyList()): Boolean {
+        if (running[threadId]?.steer(text, attachments) != true) return false
+        threads.append(threadId, ItemKind.USER, text, attachments = attachments)
         return true
     }
 
@@ -160,83 +168,129 @@ class AgentEngine(
         /** Show the reply as the model writes it ([AgentEvent.Streaming]); the chat sets it. */
         stream: Boolean = false,
     ): Flow<AgentEvent> = channelFlow {
+        turnLocks.getOrPut(threadId) { Mutex() }.withLock {
+            oneTurn(threadId, text, attachments, mode, handOffScreen, continuesHandOff, quiet, stream)
+        }
+    }
+
+    private suspend fun ProducerScope<AgentEvent>.oneTurn(
+        threadId: String,
+        text: String,
+        attachments: List<Attachment>,
+        mode: RunMode,
+        handOffScreen: Boolean,
+        continuesHandOff: Boolean,
+        quiet: Boolean,
+        stream: Boolean,
+    ) {
         refusal(text)?.let { reason ->
             threads.append(threadId, ItemKind.USER, text, attachments = attachments)
             threads.append(threadId, ItemKind.ASSISTANT, reason)
             send(AgentEvent.TurnEnded(TurnEnd.ANSWERED, reason))
-            return@channelFlow
+            return
         }
-        val main = models.resolve(ModelRole.MAIN)
-        if (main == null) {
-            send(AgentEvent.TurnEnded(TurnEnd.FAILED, NO_MODEL))
-            return@channelFlow
-        }
-        send(AgentEvent.TurnStarted(threadId, main.label))
         // What the thread was before this turn, so "regenerate" and "edit" can take the turn back.
         val before = threads.thread(threadId)
         val asked = if (!continuesHandOff && !quiet) threads.append(threadId, ItemKind.USER, text, attachments = attachments) else null
+        val main = models.resolve(ModelRole.MAIN)
+        if (main == null) {
+            threads.append(threadId, ItemKind.NOTICE, NO_MODEL)
+            send(AgentEvent.TurnEnded(TurnEnd.FAILED, NO_MODEL))
+            return
+        }
+        send(AgentEvent.TurnStarted(threadId, main.label))
         val loaded = threads.loadContext(threadId)
-        // After [FRESH_AFTER_MS] idle the model starts over with a summary; the visible chat stays.
-        val idle = threads.thread(threadId)?.let { now() - it.updatedAtMs > FRESH_AFTER_MS } == true
-        val carried = if (idle && !continuesHandOff && loaded.messages.isNotEmpty()) earlier(threadId) else null
-        val stored = if (carried != null) StoredContext(emptyList(), loaded.taint) else loaded
         val earlierScreens = ScreenHistory.decode(threads.loadScreens(threadId))
-        val turn = TurnState(threadId, mode, stored.taint, handsOffScreen = handOffScreen, earlierScreens = earlierScreens) { event ->
+        val turn = TurnState(threadId, mode, loaded.taint, handsOffScreen = handOffScreen, earlierScreens = earlierScreens) { event ->
             record(threadId, event)
             send(event)
         }
         turn.request = text
-        turn.seenLinks = hub.linksOf(threadId).also { links ->
-            replayLinks(links, stored.messages)
-        }
+        turn.seenLinks = hub.linksOf(threadId)
         val chatTurn = handedOff.remove(threadId)?.takeIf { continuesHandOff }
         if (chatTurn != null) turn.continueFrom(chatTurn) else threads.userTexts(threadId).forEach { turn.heard(it) }
         // A goal's own "keep going" is AURA talking, so it is not counted as the user's words.
         if (!quiet && text !in turn.userMessages) turn.heard(text)
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
-        journal?.start(turn.runId, text, main.label)
-        val run = TurnRun(stored.messages)
+        // From here on the user can add to the turn, also while the chat is being summarised below.
         running[threadId] = turn
-        onTurn(true, mode)
-        if (mode == RunMode.FOREGROUND) markRunning(threadId, text)
-        // A hand-off saved the chat turn's work, which already holds the request: say only "go on".
-        val said = if (continuesHandOff && stored.messages.isNotEmpty()) CONTINUE_ON_SCREEN else text
-        val ended = try {
-            val answer = execute(main, turn, run, stored.messages.isEmpty(), text, said, attachments, carried, stream)
-            if (run.end == TurnEnd.HANDED_OFF) {
-                AgentEvent.TurnEnded(TurnEnd.HANDED_OFF, null)
-            } else {
-                threads.append(threadId, ItemKind.ASSISTANT, answer)
-                send(AgentEvent.AssistantText(answer, final = true))
-                // The pages the answer was read from, as chips under it.
-                turn.sources.toMap().takeIf { it.isNotEmpty() }?.let { read ->
-                    val card = ChatCard.Sources(read.map { (url, title) -> ChatCard.Link(title, url) })
-                    threads.append(threadId, ItemKind.CARD, card.encode())
-                    send(AgentEvent.Card(card))
+        try {
+            // After [FRESH_AFTER_MS] idle the model starts over with a summary; the visible chat stays.
+            val idle = before != null && now() - before.updatedAtMs > FRESH_AFTER_MS
+            val carried = if (idle && !continuesHandOff && loaded.messages.isNotEmpty()) earlier(threadId) else null
+            val stored = if (carried != null) emptyList() else loaded.messages
+            replayLinks(turn.seenLinks, stored)
+            journal?.start(turn.runId, text, main.label)
+            val run = TurnRun(stored)
+            // A hand-off saved the chat turn's work, which already holds the request: say only "go on".
+            val said = if (continuesHandOff && stored.isNotEmpty()) CONTINUE_ON_SCREEN else text
+            onTurn(true, mode)
+            if (mode == RunMode.FOREGROUND) markRunning(threadId, text)
+            val ended = try {
+                val answer = execute(main, turn, run, stored.isEmpty(), text, said, attachments, carried, stream)
+                AgentEvent.TurnEnded(run.end, answer.takeIf { run.end != TurnEnd.HANDED_OFF })
+            } catch (e: Exception) {
+                if (!currentCoroutineContext().isActive) {
+                    journal?.end(turn.runId, TurnEnd.CANCELLED, null)
+                    withContext(NonCancellable) {
+                        keepUnread(turn, run)
+                        save(turn, run)
+                    }
+                    throw e
                 }
-                AgentEvent.TurnEnded(run.end, answer)
+                journal?.note(turn.runId, "Error: ${e::class.simpleName}", e.stackTraceToString(), ok = false)
+                run.end = TurnEnd.FAILED
+                AgentEvent.TurnEnded(TurnEnd.FAILED, failureMessage(e))
+            } finally {
+                turn.stopWatching()
+                onTurn(false, mode)
+                if (mode == RunMode.FOREGROUND) markRunning(threadId, null)
+                // Only the turn that used the phone may tidy it: another one may be using it now.
+                val hadPhone = hub.releasePhone(turn)
+                if (hadPhone && run.end != TurnEnd.HANDED_OFF) afterTurn()
             }
-        } catch (e: CancellationException) {
-            running.remove(threadId, turn)
-            journal?.end(turn.runId, TurnEnd.CANCELLED, null)
-            withContext(NonCancellable) { save(turn, run) }
-            throw e
-        } catch (e: Exception) {
-            val message = failureMessage(e)
-            journal?.note(turn.runId, "Error: ${e::class.simpleName}", e.stackTraceToString(), ok = false)
-            threads.append(threadId, ItemKind.NOTICE, message)
-            AgentEvent.TurnEnded(TurnEnd.FAILED, message)
+            // Written whole before the UI hears of it, so a Stop pressed now cannot lose the answer.
+            val sources = withContext(NonCancellable) { finish(turn, run, ended, before, asked) }
+            if (ended.end == TurnEnd.ANSWERED || ended.end == TurnEnd.LIMIT || ended.end == TurnEnd.CANCELLED) {
+                send(AgentEvent.AssistantText(ended.message.orEmpty(), final = true))
+                sources?.let { send(AgentEvent.Card(it)) }
+            }
+            send(ended)
+            // In the background: the answer must not wait for a model call that only names the chat.
+            val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
+            if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
         } finally {
-            turn.stopWatching()
-            onTurn(false, mode)
-            if (mode == RunMode.FOREGROUND) markRunning(threadId, null)
-            if (mode == RunMode.FOREGROUND && run.end != TurnEnd.HANDED_OFF) afterTurn()
+            running.remove(threadId, turn)
         }
-        running.remove(threadId, turn)
-        if (run.end == TurnEnd.HANDED_OFF) handedOff[threadId] = turn
+    }
+
+    /** What the user said too late for this turn's last request goes into the saved context, for the next turn. */
+    private fun keepUnread(turn: TurnState, run: TurnRun) {
+        run.messages += turn.endSteering().map { added ->
+            val files = added.files.joinToString("") { "\n" + if (it.isImage) ContextAssembler.imageMarker(it.displayName) else "[attached file: ${it.displayName}]" }
+            ContextAssembler.userText(STEERING + added.text + files)
+        }
+    }
+
+    /** Writes everything a finished turn leaves behind. Returns the pages its answer was read from, as a card. */
+    private suspend fun finish(turn: TurnState, run: TurnRun, ended: AgentEvent.TurnEnded, before: ThreadRow?, asked: Long?): ChatCard? {
+        val threadId = turn.threadId
         // A handed-off turn saves what it did, and the overlay's turn continues from it.
+        if (ended.end == TurnEnd.HANDED_OFF) handedOff[threadId] = turn else keepUnread(turn, run)
         save(turn, run)
-        val redoable = asked != null && before != null && mode == RunMode.FOREGROUND && !turn.changed &&
+        var card: ChatCard? = null
+        when (ended.end) {
+            TurnEnd.HANDED_OFF -> Unit
+            TurnEnd.FAILED -> threads.append(threadId, ItemKind.NOTICE, ended.message.orEmpty())
+            else -> {
+                threads.append(threadId, ItemKind.ASSISTANT, ended.message.orEmpty())
+                // The pages the answer was read from, as chips under it.
+                card = turn.sources.toMap().takeIf { it.isNotEmpty() }
+                    ?.let { read -> ChatCard.Sources(read.map { (url, title) -> ChatCard.Link(title, url) }) }
+                    ?.also { threads.append(threadId, ItemKind.CARD, it.encode()) }
+            }
+        }
+        val redoable = asked != null && before != null && turn.mode == RunMode.FOREGROUND && !turn.changed &&
             (ended.end == TurnEnd.ANSWERED || ended.end == TurnEnd.FAILED)
         runCatching { threads.setUndo(threadId, if (redoable) Undo(before?.contextJson, before?.taint.orEmpty(), asked ?: 0) else null) }
         journal?.end(turn.runId, ended.end, ended.message)
@@ -244,17 +298,14 @@ class AgentEngine(
             runCatching {
                 digest(
                     DigestRow(
-                        threadId = threadId, atMs = now(), request = text, ledger = turn.ledger.summary(),
+                        threadId = threadId, atMs = now(), request = turn.request, ledger = turn.ledger.summary(),
                         outcome = "${ended.end}: ${ended.message.orEmpty()}".take(MAX_DIGEST_OUTCOME), tainted = turn.taint.tainted,
                         actions = turn.actions, skill = turn.skillUsed, trace = Step.encode(turn.trace.toList()),
                     ),
                 )
             }
         }
-        send(ended)
-        val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
-        // In the background: the answer must not wait for a model call that only names the chat.
-        if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
+        return card
     }
 
     /** Puts the links of the stored tool results back after a restart, by the rule a live call follows. */
@@ -297,6 +348,7 @@ class AgentEngine(
         var seenAtProgress = 0
         var planAtProgress = 0
         var progressStep = 0
+        val seenResults = HashSet<Int>()
         val requestCap = maxRequests()
         var driving = false
         val history = if (main.vision) replayImages(turn.threadId, run.messages) else run.messages
@@ -316,6 +368,8 @@ class AgentEngine(
             var reply = llm.writeSession {
                 // A long chat with no tool calls never reaches the loop below, so it compacts here.
                 compactIfOver(budget, turn)
+                run.messages = prompt.messages
+                save(turn, run)
                 tools = hub.visible(turn)
                 ask(turn, stream, main)
             }
@@ -345,14 +399,15 @@ class AgentEngine(
                     journal?.say(turn.runId, it)
                     turn.emit(AgentEvent.AssistantText(it, final = false))
                 }
-                val callNames = reply.parts.filterIsInstance<MessagePart.Tool.Call>().map { it.tool }
-                val results = executeTools(reply, hub.parallelSafe(callNames)).map { it.toMessagePart() }
-                val calls = reply.parts.filterIsInstance<MessagePart.Tool.Call>().associateBy { it.id }
-                results.filter { !it.isError && it.tool in ContextAssembler.SCREEN_CHANGING }.forEach { r ->
-                    // The call only, never its result: a result can carry screen text, and this line
-                    // reaches the model in an app-voiced message.
-                    turn.ledger.action("${r.tool} ${calls[r.id]?.args.orEmpty().take(80)} -> ok")
+                val calls = reply.parts.filterIsInstance<MessagePart.Tool.Call>()
+                val callNames = calls.map { it.tool }
+                if (!hub.onlyReads(callNames)) {
+                    // Saved before anything acts: if the app dies or the user stops here, the next turn
+                    // checks what happened instead of doing it twice.
+                    run.messages = llm.readSession { prompt.messages } + ContextAssembler.interrupted(calls)
+                    save(turn, run, screens = false)
                 }
+                val results = executeTools(reply, hub.parallelSafe(callNames)).map { it.toMessagePart() }
                 if (turn.handedOff) {
                     journal?.note(turn.runId, "Handed the task to the overlay, which continues this run")
                     // Every call in that reply ran (a screen call answers "handing this task to the
@@ -368,7 +423,7 @@ class AgentEngine(
                 // One request has been made per step, plus the first.
                 val atLimit = steps >= maxSteps || now() >= deadline || (requestCap != null && steps + 1 >= requestCap)
                 val onScreen = ToolHub.SCREEN in turn.loaded()
-                if (onScreen && !driving && turn.mode == RunMode.FOREGROUND) {
+                if (hub.hasPhone(turn) && onScreen && !driving && turn.mode == RunMode.FOREGROUND) {
                     driving = true
                     onDriving(true, text)
                 }
@@ -378,9 +433,7 @@ class AgentEngine(
                 }
                 // Look for the model after an action, so its next request already has the new screen.
                 // Skipped when the server proved the last action changed nothing: the last look stands.
-                val lastAction = results.lastOrNull { !it.isError && it.tool in ContextAssembler.SCREEN_CHANGING }
-                val observe = onScreen && !atLimit && ContextAssembler.shouldObserve(results.map { it.tool to !it.isError }) &&
-                    lastAction?.let { ContextAssembler.provedUnchanged(it.output) } != true
+                val observe = onScreen && !atLimit && ContextAssembler.shouldObserve(results)
                 val screenNow = if (observe) hub.observeScreen(turn) else null
                 val shown = if (screenNow == null) results else results.map {
                     MessagePart.Tool.Result(it.id, it.tool, ContextAssembler.withoutSummary(it.output), it.isError)
@@ -403,16 +456,15 @@ class AgentEngine(
                             }
                         }
                     }
-                    turn.drainSteering().forEach { said ->
-                        journal?.note(turn.runId, "You added a message while AURA worked", said)
-                        appendPrompt { user { text(STEERING + said) } }
-                    }
+                    addSteering(main, turn, turn.drainSteering())
                     if (steps >= LEDGER_FROM_STEP && turn.mode == RunMode.FOREGROUND) {
                         val minutes = (now() - startedAt) / 60_000
                         appendPrompt { user { text(turn.ledger.render(turn.request, steps, minutes, turn.screens.span())) } }
                     }
-                    // Going round in circles: no screen it has not seen and no plan step done in a while.
-                    if (turn.screens.distinct > seenAtProgress || turn.ledger.planDone > planAtProgress) {
+                    // Going round in circles: no new screen, no plan step done and nothing new read from
+                    // the web or a service in a while.
+                    val news = results.filter { !it.isError && hub.bringsNews(it.tool) }.count { seenResults.add(it.output.hashCode()) }
+                    if (news > 0 || turn.screens.distinct > seenAtProgress || turn.ledger.planDone > planAtProgress) {
                         seenAtProgress = turn.screens.distinct
                         planAtProgress = turn.ledger.planDone
                         progressStep = steps
@@ -422,20 +474,20 @@ class AgentEngine(
                         appendPrompt { user { text(STUCK_NOTE) } }
                     }
                     rewritePrompt { it.withMessages(ContextAssembler::evictStaleScreens) }
+                    if (!atLimit) compactIfOver(budget, turn)
+                    // Checkpoint: a killed app resumes from here (see markRunning).
                     run.messages = prompt.messages
+                    save(turn, run)
                     if (atLimit) {
                         journal?.note(turn.runId, "Reached the time limit; asked for a closing answer", CLOSING_TURN)
                         appendPrompt { user { text(CLOSING_TURN) } }
                         requestLLMWithoutTools()
                     } else {
-                        compactIfOver(budget, turn)
                         tools = hub.visible(turn)
                         ask(turn, stream, main)
                     }
                 }
                 noteThinking(turn, reply)
-                // Checkpoint: a killed app resumes from here (see markRunning).
-                save(turn, run)
                 if (atLimit) {
                     run.end = TurnEnd.LIMIT
                     break
@@ -470,13 +522,23 @@ class AgentEngine(
                 // that claim once against the request, the actions and the last screen. Only a
                 // "not done" costs the main model another request.
                 val checkable = turn.mode == RunMode.FOREGROUND && turn.actions >= PROOF_MIN_ACTIONS
-                if (proofAsked || !checkable) break
-                proofAsked = true
-                val missing = notDone(turn, text, visibleText(reply), steps) ?: break
-                val told = "$NOT_DONE $missing"
-                journal?.note(turn.runId, "The completion check found the task not done", told)
+                val missing = if (proofAsked || !checkable) null else notDone(turn, text, visibleText(reply), steps)
+                proofAsked = proofAsked || checkable
+                // What the user said while that answer was written or checked still belongs to this turn.
+                val said = if (missing != null) turn.drainSteering() else turn.drainSteeringOrClose()
+                if (missing == null && said.isEmpty()) break
+                if (missing == null) {
+                    // The answer stands; what they added is worked on after it.
+                    tidy(visibleText(reply)).takeIf { it.isNotBlank() }?.let { turn.emit(AgentEvent.AssistantText(it, final = false)) }
+                }
                 reply = llm.writeSession {
-                    appendPrompt { user { text(told) } }
+                    if (missing != null) {
+                        journal?.note(turn.runId, "The completion check found the task not done", missing)
+                        appendPrompt { user { text("$NOT_DONE $missing") } }
+                    }
+                    addSteering(main, turn, said)
+                    run.messages = prompt.messages
+                    save(turn, run)
                     tools = hub.visible(turn)
                     ask(turn, stream, main)
                 }
@@ -508,6 +570,19 @@ class AgentEngine(
         } finally {
             side.cancel()
             if (driving) onDriving(false, text)
+        }
+    }
+
+    /** Puts what the user said meanwhile in front of the model. */
+    private suspend fun AIAgentLLMWriteSession.addSteering(main: ResolvedModel, turn: TurnState, said: List<TurnState.Added>) = said.forEach { added ->
+        journal?.note(turn.runId, "You added a message while AURA worked", added.text)
+        val message = STEERING + withFiles(turn, added.files, main.vision, added.text)
+        val pictures = images(main, turn, added.files)
+        appendPrompt {
+            user {
+                text(message)
+                pictures.forEach { (name, jpeg) -> image(jpegImage(jpeg, name)) }
+            }
         }
     }
 
@@ -572,6 +647,8 @@ class AgentEngine(
         val beforeCount = prompt.messages.size
         // Clearing old tool output is free and often enough; summarising costs a model call.
         rewritePrompt { it.withMessages { messages -> ContextAssembler.pruneOldToolResults(messages) } }
+        // The screen that later changes would be read against may be among what goes.
+        turn.canDiff = false
         val pruned = ContextAssembler.estimateTokens(prompt.messages)
         turn.compactedAt = pruned
         if (pruned <= budget.compactAtTokens) {
@@ -584,7 +661,7 @@ class AgentEngine(
         // transcript: no tools, no screens, no tool-call structure for the provider to validate.
         val transcript = ContextAssembler.transcript(original.subList(range.first, range.last + 1))
         val summary = models.resolve(ModelRole.FAST)?.ask(ContextAssembler.SUMMARY_SYSTEM, transcript)
-        if (summary != null) rewritePrompt { it.withMessages { ContextAssembler.withSummary(original, range, summary) } }
+        if (summary != null) rewritePrompt { it.withMessages { ContextAssembler.withSummary(original, range, summary, turn.request) } }
         if (summary == null) {
             journal?.note(turn.runId, "Could not summarise the conversation; kept it as it was", ok = false)
             return
@@ -602,8 +679,8 @@ class AgentEngine(
      * One model request. Streamed, the words show as they arrive and the reply is put together from
      * the frames; either way the prompt ends exactly as [requestLLM] leaves it, so everything after
      * (tool calls, the completion check, the stored item) sees the same reply.
-     * - Fails: a stream that breaks is dropped and the request is made again without streaming,
-     *   and that model is not streamed again ([noStream]).
+     * - Fails: a stream that breaks is dropped and the request is made again without streaming; when
+     *   that works, that model is not streamed again ([noStream]).
      */
     private suspend fun AIAgentLLMWriteSession.ask(turn: TurnState, stream: Boolean, main: ResolvedModel): Message.Assistant =
         streamOrNot(turn, stream, main.label).also { reply ->
@@ -635,21 +712,21 @@ class AgentEngine(
             rewritePrompt { it.withMessages { messages -> messages + reply } }
             if (reply.parts.any { it is MessagePart.Tool.Call }) turn.emit(AgentEvent.Streaming(""))
             reply
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowIfCancelled(e)
             journal?.note(turn.runId, "Streaming failed; asked again without it", e.toString(), ok = false)
-            noStream += model
             rewritePrompt { before }
             turn.emit(AgentEvent.Streaming(""))
-            requestLLM()
+            // Only the stream is broken when the same request works without it. A provider that was down
+            // for a moment says nothing about its streaming.
+            requestLLM().also { if (ProviderOutage.reason(e) == null) noStream += model }
         }
     }
 
     /** [main]'s executor, switching to the fallback provider for the rest of the turn if [main]'s is down. */
     private fun executorFor(main: ResolvedModel, turn: TurnState): PromptExecutor {
         val fallback = models.resolve(ModelRole.FALLBACK)?.takeIf { it.label != main.label } ?: return main.executor()
-        val client = FallbackClient(main.client, fallback) { reason ->
+        val client = FallbackClient(main.client, fallback, onUse = models::noteOutage) { reason ->
             val notice = "${main.label.substringBefore(" /")} is $reason, so I continued with ${fallback.label}."
             journal?.note(turn.runId, notice, ok = false)
             runCatching { threads.append(turn.threadId, ItemKind.NOTICE, notice) }
@@ -688,11 +765,15 @@ class AgentEngine(
             // Loaded before the first request only when the turn continues a hand-off; the guide
             // would otherwise have arrived as the result of loading the toolset.
             if (ToolHub.SCREEN in turn.loaded()) append(SystemPrompt.SCREEN_GUIDE).append("\n\n")
-            attachments.filterNot { it.isImage }.forEach { append(fileBlock(turn, it)).append("\n\n") }
-            // A model that cannot see gets the text in each picture instead.
-            if (!vision) attachments.filter { it.isImage }.take(MAX_IMAGES).forEach { append(ocrBlock(turn, it)).append("\n\n") }
-            append(text)
+            append(withFiles(turn, attachments, vision, text))
         }
+
+    /** [text] with what the attached documents say before it; pictures too for a model that cannot see them. */
+    private suspend fun withFiles(turn: TurnState, attachments: List<Attachment>, vision: Boolean, text: String): String = buildString {
+        attachments.filterNot { it.isImage }.forEach { append(fileBlock(turn, it)).append("\n\n") }
+        if (!vision) attachments.filter { it.isImage }.take(MAX_IMAGES).forEach { append(ocrBlock(turn, it)).append("\n\n") }
+        append(text)
+    }
 
     /**
      * A short summary of the chat so far, written on the FAST model from the visible messages and
@@ -746,9 +827,11 @@ class AgentEngine(
         return messages.mapIndexed { index, message -> parts[index]?.let { ContextAssembler.withImages(message, it) } ?: message }
     }
 
-    private suspend fun save(turn: TurnState, run: TurnRun) {
+    /** Saves the turn so far. [screens] is false where only the context changed. Never fails the turn. */
+    private suspend fun save(turn: TurnState, run: TurnRun, screens: Boolean = true) {
         runCatching { threads.saveContext(turn.threadId, ContextAssembler.forStorage(run.messages), turn.taint.origins) }
-        threads.saveScreens(turn.threadId, turn.screens.encode())
+            .onFailure { journal?.note(turn.runId, "Could not save the chat's context", it.toString(), ok = false) }
+        if (screens) threads.saveScreens(turn.threadId, turn.screens.encode())
     }
 
     private suspend fun record(threadId: String, event: AgentEvent) {

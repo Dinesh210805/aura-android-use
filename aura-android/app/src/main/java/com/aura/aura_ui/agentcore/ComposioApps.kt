@@ -1,6 +1,5 @@
 package com.aura.aura_ui.agentcore
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -143,9 +142,8 @@ class ComposioAccounts(private val store: ConnectorStore) {
     private suspend fun call(connector: ConnectorConfig, args: JsonObject, read: (String) -> ComposioLink?): ComposioLink? = try {
         val result = store.callDirect(connector.id, MANAGE, args)
         if (result.isError) ComposioLink.Failed(result.text.take(200).ifBlank { "Composio refused." }) else read(result.text)
-    } catch (e: CancellationException) {
-        throw e
     } catch (e: Exception) {
+        rethrowIfCancelled(e)
         ComposioLink.Failed(e.message ?: "Could not reach Composio.")
     }
 

@@ -24,10 +24,11 @@ class JobRunnerTest {
     private val threads = ThreadStore(db.dao(), kotlin.io.path.createTempDirectory().toFile(), now = { clock })
     private val jobs = JobStore(db.dao(), now = { clock }, zone = { ZoneId.of("UTC") })
     private var answer = Schedule.SILENT
+    private var end = TurnEnd.ANSWERED
     private val runs = mutableListOf<String>()
     private val notified = mutableListOf<String>()
     private val runner = JobRunner(
-        { id, text -> runs += text; flowOf(AgentEvent.TurnEnded(TurnEnd.ANSWERED, answer)) },
+        { id, text -> runs += text; flowOf(AgentEvent.TurnEnded(end, answer)) },
         threads, jobs, now = { clock },
     ) { _, text, _ -> notified += text }
 
@@ -58,6 +59,36 @@ class JobRunnerTest {
         assertEquals(listOf(answer), notified)
         assertTrue(jobs.list().isEmpty())
         assertEquals(listOf(answer), db.dao().items(chat).first().filter { it.kind == ItemKind.ASSISTANT.name }.map { it.text })
+    }
+
+    @Test
+    fun `a check that failed is not an answer, the watch goes on and nobody is told`() = runBlocking {
+        val chat = threads.create().id
+        val job = jobs.watch("My parcel arrives", 15, 6, chat)!!
+        for (bad in listOf(TurnEnd.FAILED, TurnEnd.LIMIT)) {
+            end = bad
+            answer = "I couldn't reach the model provider."
+            clock = jobs.list().single().nextRunMs
+            runner.runDue()
+        }
+        assertTrue(notified.isEmpty())
+        assertEquals(job.rowid, jobs.list().single().rowid)
+        assertEquals(answer, jobs.list().single().lastResult)
+        end = TurnEnd.ANSWERED
+        answer = "It arrived."
+        clock = jobs.list().single().nextRunMs
+        runner.runDue()
+        assertEquals(listOf("It arrived."), notified)
+    }
+
+    @Test
+    fun `a scheduled task shows what it found before it ran out of steps`() = runBlocking {
+        jobs.add("Sum up my mail", 15, null)
+        end = TurnEnd.LIMIT
+        answer = "Two mails so far."
+        clock = jobs.list().single().nextRunMs
+        runner.runDue()
+        assertEquals(listOf(answer), notified)
     }
 
     @Test

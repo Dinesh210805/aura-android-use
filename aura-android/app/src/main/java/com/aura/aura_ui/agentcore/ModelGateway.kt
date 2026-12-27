@@ -61,11 +61,14 @@ class ResolvedModel(
             model,
         )
         (reply as? Message.Assistant)?.textContent()?.takeIf { it.isNotBlank() }
-    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+    }.onFailure { rethrowIfCancelled(it) }.getOrNull()
 }
 
 interface ModelProvider {
     fun resolve(role: ModelRole): ResolvedModel?
+
+    /** The main provider is down and a turn is on the fallback: side jobs should not ask it either. */
+    fun noteOutage() {}
 }
 
 /**
@@ -74,24 +77,36 @@ interface ModelProvider {
  * - Contract: [ModelRole.FAST] resolves to the main model at its cheapest thinking level;
  *   [ModelRole.LOCAL] resolves to null until an on-device runtime is wired in ([LocalModel] covers
  *   the background jobs that must work without one).
+ * - While the main provider is down ([noteOutage]), [ModelRole.FAST] is the fallback's model. Without
+ *   that every side job of the turn fails, and a press nobody could check asks the user each time.
  */
-class SavedSettingsModelProvider(context: Context) : ModelProvider {
+class SavedSettingsModelProvider(context: Context, private val now: () -> Long = System::currentTimeMillis) : ModelProvider {
     private val app = context.applicationContext
 
     override fun resolve(role: ModelRole): ResolvedModel? = when (role) {
         ModelRole.MAIN -> runCatching { saved(ProviderKeyStore(app).getSelectedEndpointId(), sideJob = false) }.getOrNull()
-        ModelRole.FAST -> runCatching { saved(ProviderKeyStore(app).getSelectedEndpointId(), sideJob = true) }.getOrNull()
+        ModelRole.FAST -> runCatching {
+            val main = ProviderKeyStore(app).getSelectedEndpointId()
+            (if (outage?.covers(main, now()) == true) fallback(sideJob = true) else null) ?: saved(main, sideJob = true)
+        }.getOrNull()
         ModelRole.LOCAL -> null
-        ModelRole.FALLBACK -> runCatching { fallback() }.getOrNull()
+        ModelRole.FALLBACK -> runCatching { fallback(sideJob = false) }.getOrNull()
+    }
+
+    @Volatile
+    private var outage: Outage? = null
+
+    override fun noteOutage() {
+        outage = Outage(ProviderKeyStore(app).getSelectedEndpointId(), now())
     }
 
     /** The first other provider with a key and a model, at the user's saved settings for it. */
-    private fun fallback(): ResolvedModel? {
+    private fun fallback(sideJob: Boolean): ResolvedModel? {
         val keys = ProviderKeyStore(app)
         val main = keys.getSelectedEndpointId()
         val others = LlmEndpointCatalog.BUILTINS.map { it.id } +
             CustomEndpointStore(EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME)).allEndpoints().map { it.id }
-        return others.distinct().filter { it != main }.firstNotNullOfOrNull { id -> runCatching { saved(id, sideJob = false) }.getOrNull() }
+        return others.distinct().filter { it != main }.firstNotNullOfOrNull { id -> runCatching { saved(id, sideJob) }.getOrNull() }
     }
 
     /**
@@ -132,6 +147,15 @@ class SavedSettingsModelProvider(context: Context) : ModelProvider {
                 .firstOrNull { it.id == id }
 }
 
+/** Provider [endpointId] was down at [atMs]. It is asked again [RETRY_MS] after the last turn saw it down. */
+internal class Outage(private val endpointId: String, private val atMs: Long) {
+    fun covers(endpoint: String, nowMs: Long): Boolean = endpoint == endpointId && nowMs - atMs < RETRY_MS
+
+    companion object {
+        const val RETRY_MS = 2 * 60_000L
+    }
+}
+
 /**
  * The main model's client that switches to [fallback] for the rest of the turn when the main
  * provider is down.
@@ -145,6 +169,8 @@ class SavedSettingsModelProvider(context: Context) : ModelProvider {
 class FallbackClient(
     private val main: LLMClient,
     private val fallback: ResolvedModel,
+    /** Called before each request sent to [fallback]. */
+    private val onUse: () -> Unit = {},
     private val onSwitch: suspend (reason: String) -> Unit,
 ) : LLMClient() {
     @Volatile
@@ -160,14 +186,14 @@ class FallbackClient(
         if (!switched) {
             try {
                 return main.execute(prompt, model, tools)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowIfCancelled(e)
                 val reason = ProviderOutage.reason(e) ?: throw e
                 switched = true
                 onSwitch(reason)
             }
         }
+        onUse()
         return fallback.client.execute(prompt.withParams(fallback.params), fallback.model, tools)
     }
 

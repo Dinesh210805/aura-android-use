@@ -2,7 +2,7 @@
 
 > **Keep this file current.** Update it in the same commit as any change it describes.
 >
-> **Last reviewed:** 2026-09-30.
+> **Last reviewed:** 2026-12-24.
 
 Instructions for AI coding agents (and humans) working in this repo.
 
@@ -40,8 +40,8 @@ see `aura-mcp-connect/README.md`.
 
 ## Documentation rules
 - **Folder READMEs are the map.** Before editing a folder, read its `README.md` if it has one.
-  Current ones, under `aura-android/app/src/main/java/com/aura/aura_ui/`: `agentcore/` (the new
-  chat agent; the one under `agent/` still runs the app), `presentation/`, `remote/`.
+  Current ones, under `aura-android/app/src/main/java/com/aura/aura_ui/`: `agentcore/` (the
+  agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`.
   Also `benchmark/` (the AndroidWorld benchmark).
 - **Update the README in the same commit** when you add, remove, rename or repurpose anything it
   describes, then bump its **Last reviewed** date.

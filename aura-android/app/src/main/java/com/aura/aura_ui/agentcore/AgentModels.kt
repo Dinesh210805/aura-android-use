@@ -105,7 +105,7 @@ enum class TurnEnd {
 
     /**
      * The turn needs to drive the screen and was started where the user cannot watch it do so.
-     * Nothing was done or saved; the caller runs the same request on the overlay.
+     * What it did is saved; the caller has the overlay continue the request in the same thread.
      */
     HANDED_OFF,
 }

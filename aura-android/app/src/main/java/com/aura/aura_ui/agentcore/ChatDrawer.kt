@@ -56,7 +56,7 @@ private const val RECENT_CHATS = 8
 @Composable
 fun ChatDrawer(
     vm: ChatViewModel,
-    threads: List<ThreadRow>,
+    threads: List<ThreadHead>,
     current: String?,
     onNavigate: (String) -> Unit,
     close: () -> Unit,

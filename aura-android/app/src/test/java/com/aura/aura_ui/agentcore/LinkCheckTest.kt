@@ -28,7 +28,7 @@ class LinkCheckTest {
     private fun turn() = TurnState("chat", RunMode.FOREGROUND, sink = {}).apply { seenLinks = hub.linksOf("chat") }
 
     private fun open(tool: String, url: String, turn: TurnState = turn()): ToolOutcome =
-        runBlocking { hub.callAs(turn, tool, """{"${if (tool == "open_deeplink") "uri" else "url"}":"$url"}""") }
+        runBlocking { hub.callAs(turn, tool, """{"${if (tool == "open_deeplink") "uri" else "url"}":"$url"}""") }.also { hub.releasePhone(turn) }
 
     @Test
     fun `a link from a search result opens`() {

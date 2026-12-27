@@ -75,6 +75,7 @@ class ContextAssemblerTest {
     fun `a changes-only payload is recognised as a diff`() {
         assertTrue(ContextAssembler.isDiffScreen("SCREEN 1080x2400 x\nCHANGES since your last look; som_ids of unchanged elements are the same."))
         assertTrue(ContextAssembler.isDiffScreen("NO CHANGES since your last look."))
+        assertTrue(ContextAssembler.isDiffScreen("SCREEN 1080x2400 x\nMATCHES for \"Total\" (som_ids are current):"))
         assertFalse(ContextAssembler.isDiffScreen("SCREEN 1080x2400 x\n+----+\n| 1 Send |"))
     }
 
@@ -211,6 +212,34 @@ class ContextAssemblerTest {
         assertEquals("send Amma the Ola fare to the airport", out[1].textContent())
         assertTrue(out[2].textContent().startsWith(ContextAssembler.SUMMARY_HEADER))
         assertTrue(out.last().toString().contains("LAST SCREEN Ola fare 548"))
+    }
+
+    @Test
+    fun `compacting keeps this turn's request word for word, not only the chat's first one`() {
+        val chat = prompt("t") {
+            user("what is the capital of France")
+            assistant("Paris.")
+            user("now: Sat 10 Oct\n\nsend Amma the Ola fare")
+            repeat(8) { i ->
+                toolCall("tap", "{}", "$i")
+                toolResult("tap", "step $i " + "x".repeat(400), "$i")
+            }
+        }.messages
+        val range = ContextAssembler.compactionRange(chat, keepTailTokens = 300)!!
+        val out = ContextAssembler.withSummary(chat, range, "Done: tapped", "send Amma the Ola fare")
+        assertTrue(out[1].textContent().startsWith(ContextAssembler.SUMMARY_HEADER))
+        assertEquals("now: Sat 10 Oct\n\nsend Amma the Ola fare", out[2].textContent())
+    }
+
+    @Test
+    fun `the engine looks after a step that changed the screen and after a chain, even one that stopped`() {
+        fun r(tool: String, error: Boolean = false, text: String = "ok") = ai.koog.prompt.message.MessagePart.Tool.Result("1", tool, text, error)
+        assertTrue(ContextAssembler.shouldObserve(listOf(r("tap"))))
+        assertTrue(ContextAssembler.shouldObserve(listOf(r("do_steps", error = true))))
+        assertFalse(ContextAssembler.shouldObserve(listOf(r("tap", error = true))))
+        assertFalse(ContextAssembler.shouldObserve(listOf(r("tap"), r("read_screen"))))
+        assertFalse(ContextAssembler.shouldObserve(listOf(r("tap", text = "{\"post_action_observation\":{\"screen_changed\":false}}"))))
+        assertFalse(ContextAssembler.shouldObserve(listOf(r("web_search"))))
     }
 
     @Test
