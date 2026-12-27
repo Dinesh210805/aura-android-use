@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -60,13 +58,14 @@ import com.aura.aura_ui.presentation.components.AuraSection
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,7 +89,16 @@ class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
     val staleSkills = MutableStateFlow(emptySet<String>())
     val log = MutableStateFlow<List<RunLog>?>(null)
 
-    fun deleteThread(id: String) = viewModelScope.launch { core.threads.delete(id) }
+    /** The chats a task is running in now. */
+    val runningThreads: StateFlow<Set<String>> = core.engine.runningThreads
+    val chats = ChatListActions(core, viewModelScope)
+    val chatQuery = MutableStateFlow("")
+
+    /** The chats [chatQuery] finds; found again when a chat changes. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val chatHits: StateFlow<List<ChatHit>> = combine(chatQuery, threads) { query, _ -> query }
+        .mapLatest(core.threads::find)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun loadJobs() = viewModelScope.launch { jobs.value = core.jobs.list() }
 
@@ -321,44 +329,6 @@ sealed interface AppState {
      */
     data class Waiting(val url: String?, val again: Boolean = false) : AppState
     data class Failed(val reason: String) : AppState
-}
-
-// ── Chats ────────────────────────────────────────────────────────────────────
-
-/** Every chat, grouped by day. Tapping one opens it in the chat on Home. */
-@Composable
-fun AllChatsPage(onOpen: (String) -> Unit, vm: AgentPagesViewModel = viewModel()) {
-    val threads by vm.threads.collectAsState()
-    val groups = remember(threads) { groupByDay(threads) }
-    AuraPage("Chats", scrollable = false) { padding ->
-        if (threads.isEmpty()) Box(Modifier.fillMaxSize()) { AuraEmpty("No chats yet", "Start one from Home.") }
-        else LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-            groups.forEach { (label, rows) ->
-                item(key = "h-$label") {
-                    Text(label, Modifier.padding(start = 16.dp, top = 18.dp, bottom = 8.dp), style = AuraType.footnote, color = LocalAura.current.secondary)
-                }
-                items(rows, key = { it.id }) { thread ->
-                    DeletableRow(thread.title, clock.format(Instant.ofEpochMilli(thread.updatedAtMs)), "Delete ${thread.title}", { vm.deleteThread(thread.id) }) {
-                        onOpen(thread.id)
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal fun groupByDay(threads: List<ThreadHead>): List<Pair<String, List<ThreadHead>>> {
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
-    return threads.groupBy { thread ->
-        val day = Instant.ofEpochMilli(thread.updatedAtMs).atZone(zone).toLocalDate()
-        when {
-            day == today -> "Today"
-            day == today.minusDays(1) -> "Yesterday"
-            day.isAfter(today.minusDays(7)) -> "Previous 7 days"
-            else -> "Older"
-        }
-    }.toList()
 }
 
 // ── Run logs ─────────────────────────────────────────────────────────────────

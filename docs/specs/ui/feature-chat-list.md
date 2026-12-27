@@ -75,7 +75,7 @@ Delete.
     rule; today all three go by time, so deleting one run removes another's calls.
   - **Done when:** `RunLogTest`: two runs that overlap in time each show only their own calls, deleting one
     keeps the other's, and an old line without an id still shows.
-- [ ] **3. Names that mean something, at once.**
+- [x] **3. Names that mean something, at once.**
   - **What changes:** `ThreadRow.titleBy`, `pinned`, `voice` (new), `MIGRATION_4_5` (new); `TitleBy` (new):
     `NONE`, `REQUEST`, `MODEL`, `USER`; `ThreadStore.create`, `rename`, `nameFrom` (new); `AgentEngine.title`; README.
   - **Logic:** The first message names the chat as it is saved: its first line, cut at a word, or the file's
@@ -89,7 +89,7 @@ Delete.
     request; "Continue" does not name a chat; a user's name survives a late model answer.
     `AgentDbMigrationTest`: a version 4 "New chat" gets its first message as its name,
     and the new columns hold their defaults.
-- [ ] **4. A voice task gets the right chat.**
+- [x] **4. A voice task gets the right chat.**
   - **What changes:** `AgentCore.surfaceThread`, `runTask(..., voice)`; `SameTopic` (new, one function);
     `AuraOverlayService.executeAgent` (passes `source == "voice"`), `AuraAgentPhoneRunner.run` (always
     voice, so `PhoneTaskRunner` does not change); README.
@@ -106,16 +106,16 @@ Delete.
   - **What changes:** `ChatUi.kt` (`entries`, `Entry.Run` (new)), `AgentChatScreen` (`onNavigate` with
     `AuraRoutes.runLog`), `RunLogUi.kt` (the end's words, shared); README.
   - **Logic:** The `RUN` item is drawn after the last item of its task, not where it is stored. It shows
-    "View log", and before it "Stopped", "Failed", "Out of time" or "Interrupted" when the task did not
+    "View log", and before it "Stopped", "Failed", "Stopped at a limit" or "Interrupted" when the task did not
     simply answer. Nothing is shown while it runs. A log that was deleted opens the page's existing "Run not
     found". Chats from before this change have no button.
-  - **Done when:** `TranscriptTest` (new): the mark lands at the end of its own task for one task, two
+  - **Done when:** `ChatListTest` (new): the mark lands at the end of its own task for one task, two
     tasks, and a stopped one; and on the phone the button opens that task's log.
 - [ ] **6. The chat list.**
   - **What changes:** `ThreadHead` (`pinned`, `voice`, `lastEnd`); `AgentDao.threads`, `setPinned` (new);
     `AgentEngine.runningThreads` (new, a `StateFlow`); `ThreadStore.find` (new); `ChatDrawer.kt`;
-    `AllChatsPage` and `groupByDay` in `AgentPages.kt`; `ChatRow` (now `internal`) and its menu, used by
-    both; README.
+    `ChatList.kt` (new): `AllChatsPage` and `groupByDay`, moved out of `AgentPages.kt`, and `ChatRow` with
+    its menu, used by both; README.
   - **Logic:** Pinned chats come first, then by day. A row shows a mic for a voice chat and "Running",
     "Stopped", "Failed" or "Interrupted" from its last `RUN` item. A long press offers Rename, Pin or
     Unpin, and Delete, which asks first. The search box on the Chats page looks in names and in what was

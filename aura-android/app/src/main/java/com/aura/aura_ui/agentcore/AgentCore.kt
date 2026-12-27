@@ -405,7 +405,8 @@ class AgentCore private constructor(private val app: Context) {
      * voice companion can use either agent.
      * - Contract: returns what to say to the user. A request the chat [fromChat] handed off
      *   ([handOff]) continues in that chat. Otherwise requests made within [SURFACE_THREAD_IDLE_MS]
-     *   of each other share one thread, so "now send it to mom" has its context. A request made
+     *   of each other share one thread when one carries on the other, so "now send it to mom" has its context.
+     *   [voice] marks a chat this task starts as spoken. A request made
      *   while a turn is running is handed to that turn. Questions the agent asks go to
      *   `AskUserBroker.shared`, which the overlay shows and the companion speaks.
      *   With [remember] false (a benchmark or eval task) the request runs in a thread of its
@@ -417,9 +418,10 @@ class AgentCore private constructor(private val app: Context) {
         text: String,
         remember: Boolean = true,
         fromChat: String? = null,
+        voice: Boolean = false,
         onEvent: (AgentStreamEvent) -> Unit,
     ): String {
-        val threadId = fromChat ?: if (remember) surfaceThread() else threads.create().id
+        val threadId = fromChat ?: if (remember) surfaceThread(text, voice) else threads.create().id
         if (fromChat == null && remember && engine.steer(threadId, text)) return "Okay, I'll take that into account."
         surfaceThreads += threadId
         if (lock.activeTask == null) lock.noteTaskStarted(text)
@@ -506,10 +508,25 @@ class AgentCore private constructor(private val app: Context) {
         return ChatCard.Result(title, report.recent.map { "• $it" }, source = "Report · ${seconds}s · $steps")
     }
 
-    private suspend fun surfaceThread(): String {
-        val recent = prefs.getString(KEY_SURFACE_THREAD, null)?.let { threads.thread(it) }
-            ?.takeIf { System.currentTimeMillis() - it.updatedAtMs < SURFACE_THREAD_IDLE_MS }
-        return recent?.id ?: threads.create().id.also { prefs.edit().putString(KEY_SURFACE_THREAD, it).apply() }
+    /**
+     * The chat a task from the overlay or voice belongs in: the last such chat when it is still running or
+     * [request] carries it on ([SameTopic]), else a new one.
+     */
+    private suspend fun surfaceThread(request: String, voice: Boolean): String {
+        suspend fun fresh() = threads.create(voice = voice).id.also { prefs.edit().putString(KEY_SURFACE_THREAD, it).apply() }
+        try {
+            val recent = prefs.getString(KEY_SURFACE_THREAD, null)?.let { threads.thread(it) }
+                ?.takeIf { System.currentTimeMillis() - it.updatedAtMs < SURFACE_THREAD_IDLE_MS } ?: return fresh()
+            if (engine.isRunning(recent.id)) return recent.id
+            val (asked, answered) = threads.lastExchange(recent.id)
+            val fast = models.resolve(ModelRole.FAST)
+            if (asked == null || fast == null || SameTopic.continues(fast::ask, asked, answered.orEmpty(), request)) return recent.id
+            return fresh()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Stopped before it had a chat. It is still something the user asked for.
+            withContext(NonCancellable) { threads.append(fresh(), ItemKind.USER, request) }
+            throw e
+        }
     }
 
     private fun onTurn(started: Boolean, mode: RunMode) {

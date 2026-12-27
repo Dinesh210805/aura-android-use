@@ -182,9 +182,32 @@ class AgentEngineTest {
         val stopped = async(Dispatchers.Default) { engine.runTurn(chat, "three").toList() }
         withTimeout(20_000) { asked.await() }
         assertEquals(null, runs(chat).last().tool)
+        assertEquals(setOf(chat), engine.runningThreads.value)
         stopped.cancelAndJoin()
+        assertEquals(emptySet<String>(), engine.runningThreads.value)
         assertEquals(listOf("ANSWERED", "FAILED", "CANCELLED"), runs(chat).map { it.tool })
         assertEquals(3, runs(chat).map { it.text }.distinct().size)
+    }
+
+    @Test
+    fun `a stopped chat is named from its request, and the next turn improves the name`() = runBlocking {
+        val chat = threads.create().id
+        var fastUp = false
+        val named = Collections.synchronizedList(mutableListOf<String>())
+        val fast = model("fast") { prompt -> named += prompt; if (fastUp) say("Pizza order") else throw IOException("503") }
+        val asked = CompletableDeferred<Unit>()
+        var next: suspend () -> Message.Assistant = { asked.complete(Unit); awaitCancellation() }
+        val engine = engine(fast = fast) { next() }
+        val stopped = async(Dispatchers.Default) { engine.runTurn(chat, "order a pizza for me").toList() }
+        withTimeout(20_000) { asked.await() }
+        stopped.cancelAndJoin()
+        withTimeout(20_000) { while (named.isEmpty()) delay(20) }
+        assertEquals("order a pizza for me", threads.thread(chat)?.title)
+        fastUp = true
+        next = { say("Ordered.") }
+        engine.runTurn(chat, "continue").toList()
+        withTimeout(20_000) { while (threads.thread(chat)?.title != "Pizza order") delay(20) }
+        assertTrue(named.last(), "order a pizza for me" in named.last())
     }
 
     @Test

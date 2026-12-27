@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-12-24.
+> **Last reviewed:** 2026-12-27.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -35,7 +35,9 @@ the caller sends a new turn). A turn that fails or is stopped leaves unread mess
 
 **A chat keeps every task it was given.** Each task leaves one `ItemKind.RUN` item in its chat with its run
 id and how it ended, also when it was stopped, failed or the app died; a hand-over's two parts share it. A
-message stopped while it waits for the chat's running turn is still written down.
+message stopped while it waits for the chat's running turn is still written down. The chat draws the item
+at the end of its task as "View log", with "Stopped", "Failed", "Stopped at a limit" or "Interrupted" when it did
+not simply answer.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
 arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
@@ -96,7 +98,7 @@ also pulls the folder.
 | `CodeBlocks.kt` | ``` fences in a reply (`blocks`) drawn monospace, scrolling sideways, each with its own copy button. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
 | `ModelGateway.kt` | Resolves the model the user picked in Settings into a Koog client. FAST is that model at its lightest thinking (titles, compaction summaries, the effect check), or the fallback's for two minutes after a turn saw the main provider down. FALLBACK is the first other provider the user set up; `FallbackClient` switches a turn to it when the main provider is rate limited, erroring or unreachable after its retries, never on a rejected key, and says so in the chat. |
-| `ThreadStore.kt` | Room database `agentcore.db` (version 4, with `MIGRATION_1_2`, `MIGRATION_2_3` and `MIGRATION_3_4`): threads, visible items, full-text search, memories, jobs, run digests. Each chat's screen history is a file beside it (`screensDir`), deleted with the chat. |
+| `ThreadStore.kt` | Room database `agentcore.db` (version 5, one `MIGRATION_n_m` per step): threads with who named them (`TitleBy`: the first message names a chat at once, the FAST model improves that name once, the user's own is never replaced), visible items, full-text search, memories, jobs, run digests. Each chat's screen history is a file beside it (`screensDir`), deleted with the chat. |
 | `Memory.kt` | Bounded always-in-context memory and its tools: `memory` (batched add, patch, remove; a tainted turn stages adds for the user) and `search_history` (with `around` to read a hit's neighbours). |
 | `Skills.kt` | Saved procedures as `SKILL.md` folders under `files/agentcore/skills/`, with optional `app:` and `steps:` frontmatter, usage in `usage.json`, and the curator (archives unpinned skills unused for 60 days to `skills-archive/`; two failed `do_steps` chains flag a skill for re-learning). |
 | `ScreenReview.kt` | After a run, in the same idle pass as `Learning`: one FAST-model call per app per run names and describes each screen file, written as `screen_note` records and shown in the Screens tab. Input is the screen's controls from its stored `frame` (role, region, and the label only when `UiWords` keeps it), the agent's masked `seen` notes and the taps that left it. AURA, browsers, `SensitivePolicy` apps and hidden screens are never sent. "Screen review: Cloud / Off" on the Run logs page (prefs `agentcore_logs`, `screen_review`, `screens_reviewed_at`). |
@@ -111,6 +113,7 @@ also pulls the folder.
 | `ConnectorsUi.kt` | The Connectors page: "Sign in with Composio" (OAuth, no key), then every app one below the other with a switch and a search that takes any Composio app name; other MCP servers below. A re-check never turns an app off: one Composio wants signed in again says so on its row. A connector whose tools changed since approval shows "updated N tools" with Allow (`ConnectorStore.approveCurrent`). |
 | `ConnectorRisk.kt` | Connector tool risk: a tool its server marks read-only is a read, every other one is checked at each call by `EffectCheck`, and one its server says writes is never less than a change. Which app tools a Composio multi-execute call runs. |
 | `DoSteps.kt` | `do_steps`: runs a known step list in one call, finding each target by label on a fresh screen and sending every action through the hub's own gate. |
+| `SameTopic.kt` | Whether a task from the overlay or voice carries on the last one, asked of the FAST model with a 3-second limit; decides if it goes in the same chat (`AgentCore.surfaceThread`). |
 | `Btw.kt` | `/btw <question>` in the chat: a side question answered on the FAST model with no tools, from the fenced recent chat, while a task runs. Checked before steering, so it never reaches the running turn; the Q and A are visible items only. |
 | `Goals.kt` | Goal mode: `/goal <text>` in the chat runs up to 8 turns in the chat (no hand-off). After each turn the FAST model judges `DONE`, `CONTINUE` or `BLOCKED: reason` from the goal, each turn's tool names and its fenced answer. The next turn gets a fixed "keep going" message, never the judge's words; anything unparseable stops the goal. |
 | `WebExtract.kt` | `web_extract`: one web page as text, 12,000 characters a page, cached 20 minutes. Public addresses only (`PublicDns` checks every host and redirect hop), http(s) only, 2 MB bodies. Opens only a link the chat was given (`SeenLinks.kt`). Pages a turn read become a `ChatCard.Sources` row of chips under its answer. |
@@ -126,6 +129,7 @@ also pulls the folder.
 | `ChatAttachments.kt` | Attachments in the chat: image thumbnails and file chips with type icons, in the composer (× removes one) and in the sent bubble; a tap opens the image full screen or the file in its app. Pictures decode off the main thread at display size into a 16 MB cache keyed by URI. |
 | `ChatFind.kt` | Find in chat: the search button in the top bar opens a bar that steps through the user's and AURA's messages holding the words, newest first; the transcript scrolls to and tints the match. |
 | `ChatCards.kt` | Cards: files (grid and rows, tap opens, hold shares), contacts (call, message, WhatsApp; tap to choose), results, plan, the question and Allow/Edit/Deny cards, folded steps. |
+| `ChatList.kt` | The Chats page (pinned first, then by day, with a search over names and what was said) and `ChatRow`, one chat with its marks (voice, pin, "Running", "Stopped", "Failed", "Interrupted" from its last `RUN` item) and the long-press menu, shared with the drawer. |
 | `ChatDrawer.kt` | The drawer: one-line places with outline icons (on-device agent, connectors, voice, scheduled tasks, run logs, MCP server, settings), a hairline, the recent chats, New chat and the account. Navigation only. |
 | `RunLogUi.kt` | Draws `RunLog`: a timeline per run, screenshots with the pressed element outlined, raw values under Details. |
 

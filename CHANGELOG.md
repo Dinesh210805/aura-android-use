@@ -28,6 +28,11 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   included, and "continue" after a stop or a crash knows what may already have been sent.
 - **Chats work side by side.** Writing in one no longer stops another, and only one task at a time
   uses the screen.
+- **Every task stays in its chat**, also one you cancel before it starts. Under each finished task is
+  **View log**, with "Stopped", "Failed" or "Interrupted" when it did not finish.
+- **Chats get a real name at once**, from what you asked, and a better one after the first task. Hold a
+  chat to rename, pin or delete it, and search your chats by name or by what was said.
+- **Voice tasks are chats too.** A follow-up goes on in the same chat; a new topic starts its own.
 - **No more crash when a phone task ends quickly** while AURA is still looking something up on the web.
 - **Watches survive a bad connection.** A failed check no longer counts as an answer and ends the watch.
 - **App maps.** See the map AURA keeps of each app, and delete any you don't want, in

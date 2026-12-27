@@ -44,7 +44,7 @@ import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
 
-/** How many recent chats the drawer lists before "View all". */
+/** How many recent chats the drawer lists under the pinned ones, before "View all". */
 private const val RECENT_CHATS = 8
 
 /**
@@ -63,6 +63,7 @@ fun ChatDrawer(
 ) {
     val aura = LocalAura.current
     val profile by vm.profile.collectAsState()
+    val running by vm.runningThreads.collectAsState()
     val go: (String) -> Unit = { route ->
         close()
         onNavigate(route)
@@ -84,8 +85,8 @@ fun ChatDrawer(
             if (threads.isNotEmpty()) {
                 item { SectionLabel("Chats") }
             }
-            items(threads.take(RECENT_CHATS), key = { it.id }) { thread ->
-                ChatRow(thread.title, thread.id == current) {
+            items(threads.filter { it.pinned } + threads.filterNot { it.pinned }.take(RECENT_CHATS), key = { it.id }) { thread ->
+                ChatRow(thread, thread.state(running), detail = null, vm.chats, selected = thread.id == current) {
                     vm.open(thread.id)
                     close()
                 }
@@ -140,18 +141,4 @@ private fun NavRow(label: String, icon: ImageVector, onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Text(label, style = AuraType.callout, color = aura.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-private fun ChatRow(title: String, selected: Boolean, onOpen: () -> Unit) {
-    val aura = LocalAura.current
-    Text(
-        title,
-        Modifier.fillMaxWidth().clip(AuraShape.Inner).background(if (selected) aura.well else aura.surfaceStrong)
-            .clickable(onClickLabel = "Open $title", onClick = onOpen).heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-        style = AuraType.callout,
-        color = if (selected) aura.label else aura.secondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
 }

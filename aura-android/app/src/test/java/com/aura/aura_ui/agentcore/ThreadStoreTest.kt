@@ -67,6 +67,61 @@ class ThreadStoreTest {
     }
 
     @Test
+    fun `a chat is named by its first message, then by the model once, and the user's name stays`() = runBlocking {
+        val t = threads.create().id
+        suspend fun title() = threads.thread(t)?.title
+        threads.append(t, ItemKind.USER, "\nFind me  earbuds under 2,000 rupees with good battery life and noise cancelling\nthanks")
+        assertEquals("Find me earbuds under 2,000 rupees with good battery life…", title())
+        threads.append(t, ItemKind.USER, "Continue the task from where you were stopped.")
+        assertEquals(true, threads.toName(t)?.contains("earbuds"))
+        threads.improveName(t, "Earbuds under 2,000")
+        threads.improveName(t, "Something else")
+        assertEquals("Earbuds under 2,000" to null, title() to threads.toName(t))
+        threads.rename(t, " Gift for Amma ")
+        threads.improveName(t, "Late answer")
+        threads.rename(t, "  ")
+        assertEquals("Gift for Amma", title())
+    }
+
+    @Test
+    fun `the list puts pinned chats first and says how each last task ended`() = runBlocking {
+        val rent = threads.create("Rent").id
+        val cab = threads.create("Cab").id
+        threads.startRun(cab, "r1")
+        threads.endRun(cab, "r1", TurnEnd.ANSWERED)
+        threads.startRun(cab, "r2")
+        threads.pin(rent, true)
+        suspend fun heads() = threads.threads().first()
+        assertEquals(listOf("Rent", "Cab"), heads().map { it.title })
+        assertEquals(listOf(false to null, true to null), heads().map { it.hasRun to it.lastEnd })
+        threads.endRun(cab, "r2", TurnEnd.CANCELLED)
+        assertEquals("CANCELLED", heads().last().lastEnd)
+        threads.pin(rent, false)
+        assertEquals(listOf("Cab", "Rent"), heads().map { it.title })
+    }
+
+    @Test
+    fun `a search finds a chat by its name or by what was said, once each`() = runBlocking {
+        val named = threads.create("Trip to Ooty").id
+        val said = threads.create("Weekend plans").id
+        threads.append(said, ItemKind.USER, "should I go to Ooty")
+        threads.append(said, ItemKind.ASSISTANT, "It is a long drive, so for a two day weekend I would pick somewhere nearer than Ooty this time.")
+        assertEquals(setOf(named to null, said to "…somewhere nearer than Ooty this time."), threads.find("oot").map { it.chat.id to it.words }.toSet())
+        assertEquals(emptyList<ChatHit>(), threads.find("  "))
+        assertEquals(emptyList<ChatHit>(), threads.find("\"*"))
+    }
+
+    @Test
+    fun `a file names a chat that has no words, and a command is left out of the name`() = runBlocking {
+        val t = threads.create().id
+        threads.append(t, ItemKind.USER, "", attachments = listOf(Attachment("content://1", "image/jpeg", "receipt.jpg", 10)))
+        assertEquals("receipt.jpg", threads.thread(t)?.title)
+        assertEquals("plan a trip to Ooty", ThreadStore.nameFrom("/goal plan a trip to Ooty"))
+        assertEquals(null, ThreadStore.nameFrom(" \n "))
+        assertEquals(TitleBy.MODEL.name, threads.create("Morning briefing").titleBy)
+    }
+
+    @Test
     fun `deleting a chat deletes its screens file`() = runBlocking {
         val t = threads.create().id
         threads.saveScreens(t, "[]")

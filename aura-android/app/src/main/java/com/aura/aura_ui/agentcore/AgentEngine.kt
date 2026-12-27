@@ -137,6 +137,13 @@ class AgentEngine(
     /** Each thread's last model request as the provider counted it, for the context meter. In memory only. */
     val usage: kotlinx.coroutines.flow.StateFlow<Map<String, Usage>> get() = _usage
 
+    fun isRunning(threadId: String): Boolean = running.containsKey(threadId)
+
+    private val _runningThreads = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+
+    /** The threads a turn is running in, whoever started it. */
+    val runningThreads: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = _runningThreads
+
     /** True when no turn is running in any thread. */
     fun isIdle(): Boolean = running.isEmpty()
     private val journal = telemetry?.journal
@@ -233,6 +240,7 @@ class AgentEngine(
         if (continuesHandOff) turn.load(ToolHub.SCREEN)
         // From here on the user can add to the turn, also while the chat is being summarised below.
         running[threadId] = turn
+        _runningThreads.update { it + threadId }
         var end: TurnEnd? = null
         try {
             if (chatTurn == null) threads.startRun(threadId, runId)
@@ -278,14 +286,16 @@ class AgentEngine(
                 sources?.let { send(AgentEvent.Card(it)) }
             }
             send(ended)
-            // In the background: the answer must not wait for a model call that only names the chat.
-            val untitled = threads.thread(threadId)?.title == ThreadStore.DEFAULT_TITLE
-            if (untitled && ended.end == TurnEnd.ANSWERED) background.launch { runCatching { title(threadId, text) } }
         } finally {
             val how = end ?: if (currentCoroutineContext().isActive) TurnEnd.FAILED else TurnEnd.CANCELLED
             // A handed-off task goes on in the overlay, which ends it.
-            if (how != TurnEnd.HANDED_OFF) withContext(NonCancellable) { threads.endRun(threadId, runId, how) }
+            if (how != TurnEnd.HANDED_OFF) {
+                withContext(NonCancellable) { threads.endRun(threadId, runId, how) }
+                // In the background: nothing waits for a model call that only names the chat.
+                background.launch { runCatching { title(threadId) } }
+            }
             running.remove(threadId, turn)
+            _runningThreads.update { it - threadId }
         }
     }
 
@@ -871,11 +881,13 @@ class AgentEngine(
         }
     }
 
-    private suspend fun title(threadId: String, firstMessage: String) {
+    /** Gives the chat a better name than the start of its first message, once. A failed call leaves it for the next turn. */
+    private suspend fun title(threadId: String) {
+        val firstMessage = threads.toName(threadId) ?: return
         val fast = models.resolve(ModelRole.FAST) ?: return
         fast.ask(TITLE_INSTRUCTION, firstMessage.take(MAX_TITLE_INPUT))
             ?.lineSequence()?.firstOrNull()?.trim()?.trim('"')?.takeIf { it.isNotBlank() }
-            ?.let { threads.rename(threadId, it) }
+            ?.let { threads.improveName(threadId, it) }
     }
 
     private fun pngImage(bytes: ByteArray, name: String) =
