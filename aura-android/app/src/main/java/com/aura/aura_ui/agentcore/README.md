@@ -37,7 +37,8 @@ the caller sends a new turn). A turn that fails or is stopped leaves unread mess
 id and how it ended, also when it was stopped, failed or the app died; a hand-over's two parts share it. A
 message stopped while it waits for the chat's running turn is still written down. The chat draws the item
 at the end of its task as "View log", with "Stopped", "Failed", "Stopped at a limit" or "Interrupted" when it did
-not simply answer.
+not simply answer. Ending a run moves its item to that moment, so a `/btw` or a message that never ran
+stays below it.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
 arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop

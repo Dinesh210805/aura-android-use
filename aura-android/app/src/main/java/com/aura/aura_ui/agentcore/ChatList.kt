@@ -53,6 +53,9 @@ internal enum class TaskState(val label: String) {
     FAILED("Failed"),
     AT_LIMIT("Stopped at a limit"),
 
+    /** The overlay took it over and has not started on it. */
+    HANDED_OVER("Moved to the overlay"),
+
     /** No end was written: the app died while it ran. */
     INTERRUPTED("Interrupted"),
     ;
@@ -65,6 +68,7 @@ internal enum class TaskState(val label: String) {
             end == TurnEnd.CANCELLED.name -> STOPPED
             end == TurnEnd.FAILED.name -> FAILED
             end == TurnEnd.LIMIT.name -> AT_LIMIT
+            end == TurnEnd.HANDED_OFF.name -> HANDED_OVER
             else -> null
         }
     }

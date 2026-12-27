@@ -218,7 +218,7 @@ class AgentEngineTest {
         val engine = engine(screen) { if (asked++ == 0) call("load_toolset", """{"name":"screen"}""") else say("Done.") }
         val first = engine.runTurn(chat, "tap it", handOffScreen = true).toList().last()
         assertEquals(TurnEnd.HANDED_OFF, (first as AgentEvent.TurnEnded).end)
-        assertEquals(listOf<String?>(null), runs(chat).map { it.tool })
+        assertEquals(listOf("HANDED_OFF"), runs(chat).map { it.tool })
         engine.runTurn(chat, "tap it", continuesHandOff = true).toList()
         assertEquals(listOf("ANSWERED"), runs(chat).map { it.tool })
         // And one the overlay would not take ends as failed.

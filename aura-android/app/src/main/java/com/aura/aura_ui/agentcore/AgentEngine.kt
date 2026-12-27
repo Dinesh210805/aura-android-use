@@ -288,12 +288,9 @@ class AgentEngine(
             send(ended)
         } finally {
             val how = end ?: if (currentCoroutineContext().isActive) TurnEnd.FAILED else TurnEnd.CANCELLED
-            // A handed-off task goes on in the overlay, which ends it.
-            if (how != TurnEnd.HANDED_OFF) {
-                withContext(NonCancellable) { threads.endRun(threadId, runId, how) }
-                // In the background: nothing waits for a model call that only names the chat.
-                background.launch { runCatching { title(threadId) } }
-            }
+            withContext(NonCancellable) { threads.endRun(threadId, runId, how) }
+            // In the background: nothing waits for a model call that only names the chat. A handed-off task goes on.
+            if (how != TurnEnd.HANDED_OFF) background.launch { runCatching { title(threadId) } }
             running.remove(threadId, turn)
             _runningThreads.update { it - threadId }
         }

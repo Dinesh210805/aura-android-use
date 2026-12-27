@@ -843,19 +843,18 @@ private sealed interface Entry {
 }
 
 /**
- * [items] in the order they are drawn: each task's [ItemKind.RUN] row, stored where the task started,
- * moves to where it ended. That is just before the message that started the next task, so what the user
- * added while it ran stays above it. Pure.
+ * [items] in the order they are drawn. A finished task's [ItemKind.RUN] row is already where it ended
+ * ([ThreadStore.endRun]). One without an end is still where it started, so it moves to where the next
+ * message or task begins, or to the end of the chat. Pure.
  */
 internal fun inTaskOrder(items: List<ItemRow>): List<ItemRow> = buildList {
     var open: ItemRow? = null
     items.forEach { row ->
-        if (row.kind == ItemKind.RUN.name) {
-            open?.let { ended -> add(if (lastOrNull()?.kind == ItemKind.USER.name) lastIndex else size, ended) }
-            open = row
-        } else {
-            add(row)
+        if (row.kind == ItemKind.USER.name || row.kind == ItemKind.RUN.name) {
+            open?.let(::add)
+            open = null
         }
+        if (row.kind == ItemKind.RUN.name && row.tool == null) open = row else add(row)
     }
     open?.let(::add)
 }

@@ -101,6 +101,19 @@ class ThreadStoreTest {
     }
 
     @Test
+    fun `a task's mark sits after its answer and before what came once it had ended`() = runBlocking {
+        val chat = threads.create("Cab").id
+        threads.append(chat, ItemKind.USER, "book a cab")
+        threads.startRun(chat, "r1")
+        threads.append(chat, ItemKind.USER, "a big one")
+        threads.append(chat, ItemKind.ASSISTANT, "Booked")
+        threads.endRun(chat, "r1", TurnEnd.ANSWERED)
+        threads.append(chat, ItemKind.USER, "cancelled while waiting")
+        assertEquals(listOf("book a cab", "a big one", "Booked", "r1", "cancelled while waiting"), threads.items(chat).first().map { it.text })
+        assertEquals("a run id is not something said", emptyList<ChatHit>(), threads.find("r1"))
+    }
+
+    @Test
     fun `a search finds a chat by its name or by what was said, once each`() = runBlocking {
         val named = threads.create("Trip to Ooty").id
         val said = threads.create("Weekend plans").id

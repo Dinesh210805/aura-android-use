@@ -192,8 +192,12 @@ interface AgentDao {
     @Insert
     suspend fun insertItem(row: ItemRow): Long
 
-    @Query("UPDATE items SET tool = :end WHERE threadId = :threadId AND kind = 'RUN' AND text = :runId")
-    suspend fun setRunEnd(threadId: String, runId: String, end: String)
+    /** Also moves the mark after everything in the chat so far, so what comes later is not taken for part of the run. */
+    @Query(
+        "UPDATE items SET tool = :end, atMs = MAX(:atMs, (SELECT MAX(atMs) + 1 FROM items WHERE threadId = :threadId)) " +
+            "WHERE threadId = :threadId AND kind = 'RUN' AND text = :runId",
+    )
+    suspend fun setRunEnd(threadId: String, runId: String, end: String, atMs: Long)
 
     @Query("SELECT * FROM items WHERE threadId = :threadId ORDER BY atMs, rowid")
     fun items(threadId: String): Flow<List<ItemRow>>
@@ -497,7 +501,8 @@ class ThreadStore(
         append(threadId, ItemKind.RUN, runId)
     }
 
-    suspend fun endRun(threadId: String, runId: String, end: TurnEnd) = dao.setRunEnd(threadId, runId, end.name)
+    /** Run [runId] ended here. A run that goes on elsewhere ([TurnEnd.HANDED_OFF]) is ended again there. */
+    suspend fun endRun(threadId: String, runId: String, end: TurnEnd) = dao.setRunEnd(threadId, runId, end.name, now())
 
     suspend fun loadContext(threadId: String): StoredContext {
         val row = dao.thread(threadId)

@@ -105,7 +105,8 @@ Delete.
 - [ ] **5. "View log" under each task.**
   - **What changes:** `ChatUi.kt` (`entries`, `Entry.Run` (new)), `AgentChatScreen` (`onNavigate` with
     `AuraRoutes.runLog`), `RunLogUi.kt` (the end's words, shared); README.
-  - **Logic:** The `RUN` item is drawn after the last item of its task, not where it is stored. It shows
+  - **Logic:** When a task ends, its `RUN` item moves to that moment, so a `/btw` or a message that never
+    ran stays below it. One without an end is drawn before the next message. It shows
     "View log", and before it "Stopped", "Failed", "Stopped at a limit" or "Interrupted" when the task did not
     simply answer. Nothing is shown while it runs. A log that was deleted opens the page's existing "Run not
     found". Chats from before this change have no button.
