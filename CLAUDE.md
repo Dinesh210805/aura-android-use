@@ -48,6 +48,7 @@ Goal: understand what the user actually wants to hold in their hand at the end.
 | `website` | `aura-android-use-website/` |
 | `benchmark` | `benchmark/`, AndroidWorld |
 | `release` | APK, npm and site releases, build setup |
+| `social` | reels and posts about AURA (`social-media/`, git-ignored) |
 
 Add a new area only when none of these fits, and add it to this table in the same commit.
 
@@ -99,6 +100,10 @@ that the steps are in order, and that nothing is over-engineered or temporary.
 
 ## 4. Build in small steps
 - Work one step at a time, in spec order. Set the header to `in progress` when you start.
+- **Report, then wait.** After each step, and before anything that touches the phone (install,
+  taps, broadcasts, agent runs) or writes a file the user did not ask for, stop and tell the user
+  in a few lines what was done, what was found, and what comes next. Don't chain many actions
+  without an update.
 - A step is done only when its **Done when** check has been run and passed. Paste the command
   and its output (or describe what you saw on the device) as the evidence. Never mark a step
   done because the code compiles.
