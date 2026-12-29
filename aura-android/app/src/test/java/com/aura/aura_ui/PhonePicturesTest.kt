@@ -242,7 +242,10 @@ class PhonePicturesTest {
 
     @Test fun model() = picture("model") { ProviderSettingsScreen(AgentCore.get(app), {}) }
 
-    @Test fun api_keys() = picture("api-keys") { ApiKeysScreen(AgentCore.get(app)) }
+    @Test fun api_keys() = picture("api-keys", ::assertNoScreenshots) { ApiKeysScreen(AgentCore.get(app)) }
+
+    private fun assertNoScreenshots() =
+        org.junit.Assert.assertTrue("keys could be in a screenshot", rule.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
 
     @Test fun appearance() = picture("appearance") { AppearanceScreen() }
 

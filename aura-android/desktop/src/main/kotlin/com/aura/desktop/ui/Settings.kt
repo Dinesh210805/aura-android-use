@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +43,12 @@ fun SettingsPage(core: DesktopCore, onOpen: (String) -> Unit) {
     AuraPage("Settings", orbits = true) {
         if (!core.isReady) {
             AuraSection {
-                AuraRow("Add an API key", icon = Icons.Outlined.Key, subtitle = "The agent needs one to think", onClick = { onOpen(AuraRoutes.apiKeys(core.keys.getSelectedEndpointId())) })
+                val chosen = core.keys.getSelectedEndpointId()
+                if (core.endpoint(chosen)?.requiresKey != false && !core.keys.isConfigured(chosen)) {
+                    AuraRow("Add an API key", icon = Icons.Outlined.Key, subtitle = "The agent needs one to think", onClick = { onOpen(AuraRoutes.apiKeys(chosen)) })
+                } else {
+                    AuraRow("Choose a model", icon = Icons.Outlined.Psychology, subtitle = "The agent needs one to think", onClick = { onOpen(AuraRoutes.AGENT_BRAIN) })
+                }
             }
         }
         AuraSection(title = "General") {

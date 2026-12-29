@@ -92,6 +92,35 @@ class SettingsTest : DeskTest() {
     }
 
     @Test
+    fun `a provider with a key but no model leads to the model page`() {
+        rule.runOnIdle { core.keys.setSelectedModel(FakeProvider.ID, "") }
+        assertFalse(core.isReady)
+        open(AuraRoutes.SETTINGS)
+        waitFor("Choose a model")
+        assertFalse(shows("Add an API key"))
+        rule.onNodeWithText("Choose a model").performClick()
+        waitFor("Search models")
+        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.waitUntil(20_000) { core.isReady }
+        assertEquals("fake", core.keys.getSelectedModel(FakeProvider.ID))
+    }
+
+    @Test
+    fun `saving the model page keeps the model in use`() {
+        rule.runOnIdle {
+            core.endpoints.upsert(core.endpoint(FakeProvider.ID)!!.copy(defaultModelId = "fake-large"))
+            core.keys.setSelectedModel(FakeProvider.ID, "")
+        }
+        open(AuraRoutes.AGENT)
+        waitFor("fake-large")
+        open(AuraRoutes.AGENT_BRAIN)
+        waitFor("Search models")
+        rule.onNodeWithText("Save").performScrollTo().performClick()
+        rule.waitUntil(20_000) { core.keys.getSelectedModel(FakeProvider.ID) != null }
+        assertEquals("fake-large", core.keys.getSelectedModel(FakeProvider.ID))
+    }
+
+    @Test
     fun `Bypass needs a second click`() {
         open(AuraRoutes.AGENT)
         rule.onNodeWithText("Bypass").performScrollTo().performClick()

@@ -46,6 +46,7 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   [its README](aura-android/desktop/README.md).
 - **While a card waits for you, the status line says "Waiting for you"**, not that the step was done.
 - **Adding an MCP server without a key** opens its sign-in page when it needs one.
+- **The Model page starts on the model AURA is using.** Before you had ever saved one, it offered another.
 - Attachments open in your default app without asking which one each time.
 
 ## 1.0.712 (2026-11-25)

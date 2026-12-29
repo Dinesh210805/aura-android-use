@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.presentation.components.AuraRow
@@ -72,8 +71,9 @@ private val APPROVAL_ICONS = mapOf(
 fun AgentHubScreen(core: AppCore, onOpen: (route: String) -> Unit, modifier: Modifier = Modifier, background: @Composable () -> Unit = {}) {
     val keys = remember { core.keys }
     val endpoint = remember { keys.getSelectedEndpointId() }
-    val needsKey = remember { LlmEndpointCatalog.BUILTINS.firstOrNull { it.id == endpoint }?.requiresKey != false && !keys.isConfigured(endpoint) }
-    val model = remember { keys.getSelectedModel(endpoint)?.substringAfterLast('/') }
+    val provider = remember { core.endpoints.allEndpoints().firstOrNull { it.id == endpoint } }
+    val needsKey = remember { provider?.requiresKey != false && !keys.isConfigured(endpoint) }
+    val model = remember { (keys.getSelectedModel(endpoint) ?: provider?.defaultModelId?.takeIf { it.isNotBlank() && !needsKey })?.substringAfterLast('/') }
     var approvals by remember { mutableStateOf(core.approvalMode) }
     var style by remember { mutableStateOf(core.choices.talkStyle) }
     var deniedApps by remember { mutableStateOf(core.choices.deniedApps) }

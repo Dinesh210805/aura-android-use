@@ -139,7 +139,10 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Result (2026-12-29):** `SettingsTest` passes its 5, `0 of 44 pages differ`, 2,716 tests with step 6, 0 failures. The desktop pictures were looked at.
   - **Differs from the plan:** the notification digest row is the phone's own (`PhoneAgentHub.kt`, new). On the PC the privacy policy and
     terms are the phone app's words, and Settings says so. A key saved on the PC selects its provider when none works yet.
-  - **Changes on the phone:** the list of providers to add a key for scrolls on a short screen, and the theme tiles stop growing at 360 dp (tablets).
+  - **Tried in the real window (2026-12-29),** built from this branch, on an empty data folder and with no phone: a drafted skill was kept, a
+    question was answered by Gemini, its run log was saved through the system's dialog, and the light theme was there after a restart.
+    Found and fixed there: the Model page offered the first model in the list, not the one in use, so Save would have changed it.
+  - **Changes on the phone:** the agent page and the Model page show the model in use before one was ever saved. The list of providers to add a key for scrolls on a short screen, and the theme tiles stop growing at 360 dp (tablets).
 
 - [x] **6. Read aloud on the PC**
   - **What changes:** `desktop/.../WindowsVoice.kt` (new).
@@ -155,6 +158,7 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
     `CHANGELOG.md`.
   - **Done when:** `python shared-ui/check_docs.py` (new), over the changed docs' links and `.kt` names, prints `0 missing`. **With the phone connected** (told to the user first): send a message,
     answer a card, open each moved page, rotate, change the theme, and tap a notification that opens a chat. Each works.
+  - **So far (2026-12-29):** the docs are done, `0 missing`. The phone check waits for a connected phone.
 
 ## Left out on purpose
 - **Kotlin Multiplatform:** see "How it fits".

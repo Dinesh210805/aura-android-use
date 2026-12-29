@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = "aura-android/app/src/main/java/com/aura/aura_ui"
 DOCS = [
+    "CHANGELOG.md",
     "aura-android/shared-ui/README.md",
     "aura-android/desktop/README.md",
     "aura-android/agent-core/README.md",

@@ -2,6 +2,7 @@ package com.aura.aura_ui.presentation.screens
 
 import com.aura.aura_ui.AuraLog
 import com.aura.aura_ui.agentcore.AppCore
+import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -86,7 +87,7 @@ fun ProviderSettingsScreen(core: AppCore, onOpenApiKeys: (endpointId: String) ->
         val id = keyStore.getSelectedEndpointId()
         mutableStateOf(allEndpoints.firstOrNull { it.id == id } ?: allEndpoints.first())
     }
-    var selectedModel by remember { mutableStateOf(keyStore.getSelectedModel(endpoint.id)) }
+    var selectedModel by remember { mutableStateOf(modelInUse(keyStore, endpoint)) }
     var models by remember { mutableStateOf<List<ModelInfo>>(emptyList()) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -158,7 +159,7 @@ fun ProviderSettingsScreen(core: AppCore, onOpenApiKeys: (endpointId: String) ->
     fun switchEndpoint(next: LlmEndpoint) {
         if (next.id == endpoint.id) return
         endpoint = next
-        selectedModel = keyStore.getSelectedModel(next.id)
+        selectedModel = modelInUse(keyStore, next)
         val gen = keyStore.getGeneration(next.id)
         reasoning = gen.reasoning
         temperature = gen.temperature
@@ -327,6 +328,9 @@ fun ProviderSettingsScreen(core: AppCore, onOpenApiKeys: (endpointId: String) ->
         )
     }
 }
+
+/** The model the user saved for [endpoint], or the one AURA uses until they do, so that saving the page changes nothing by itself. */
+private fun modelInUse(keys: ProviderKeyStore, endpoint: LlmEndpoint): String? = keys.getSelectedModel(endpoint.id) ?: endpoint.defaultModelId.ifBlank { null }
 
 /** Field colors that make OutlinedTextFields speak the Capsule language (ink border, no purple). */
 @Composable
