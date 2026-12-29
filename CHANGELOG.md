@@ -39,6 +39,9 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Watches survive a bad connection.** A failed check no longer counts as an answer and ends the watch.
 - **App maps.** See the map AURA keeps of each app, and delete any you don't want, in
   On-device agent → App maps.
+- **Task logs show every request to the model.** Requests whose reply types out as it arrives were missing.
+- **AURA on the desktop (from source).** The same agent in a window or a terminal on your PC, with the
+  phone too when it is connected through the bridge. See [its README](aura-android/desktop/README.md).
 
 ## 1.0.712 (2026-11-25)
 

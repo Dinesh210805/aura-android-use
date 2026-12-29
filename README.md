@@ -253,6 +253,7 @@ with the details. Want to pick one up? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [ ] A more reliable agent: carries on after the app is killed, answers "how's it going" by
       voice mid-task, and keeps the run log out of cloud backups
 - [ ] Let a coding agent on your computer test AURA's agent on a real phone over USB
+- [ ] AURA on the desktop: the same agent in a window on your PC ([build it](aura-android/desktop/README.md))
 - [ ] Benchmark numbers for the new agent on [AndroidWorld](benchmark/)
 - [ ] A build that works without Firebase
 - [ ] Contributor guides: architecture, adding an MCP tool, adding an AI provider

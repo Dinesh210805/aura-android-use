@@ -262,12 +262,14 @@ moves files:
     one of 24 repeat runs failed on exactly that. It is no longer freed before the program exits; 14
     repeat runs since then passed.
 
-- [ ] **9. Docs**
+- [x] **9. Docs**
   - **What changes:** `aura-android/desktop/README.md` and `aura-android/agent-core/README.md` (new; the second takes over the parts of
     `agentcore/README.md` about moved files), `AGENTS.md` (the README list),
     `README.md`, `CHANGELOG.md`, `arch-approvals.md` step 2 (may run on the PC).
   - **Done when:** every path named in the changed docs exists, and following `aura-android/desktop/README.md` from the
     top on this PC opens the window.
+  - **Result (2026-12-29):** every link in the changed docs and every `.kt` file the desktop README names exist. The
+    README's build and start commands opened the window on this PC.
 
 ## Left out on purpose
 - **Kotlin Multiplatform modules:** both apps run on the JVM, so a plain module does the same with
