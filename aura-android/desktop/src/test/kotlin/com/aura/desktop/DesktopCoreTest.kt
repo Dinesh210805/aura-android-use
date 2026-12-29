@@ -1,7 +1,10 @@
 package com.aura.desktop
 
+import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.MemoryKind
+import com.aura.aura_ui.agentcore.TalkStyle
 import java.io.File
+import java.time.LocalDate
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -35,7 +38,7 @@ class DesktopCoreTest {
     /** One run of the program on the same data folder. */
     private fun <T> session(env: Map<String, String> = emptyMap(), body: suspend CoroutineScope.(DesktopCore, Terminal) -> T): T = runBlocking {
         withTimeout(60_000) {
-            DesktopCore(folder.root, env).let { core ->
+            testCore(folder.root, env).let { core ->
                 provider.useIn(core)
                 body(core, Terminal(core) { printed += it })
             }
@@ -116,10 +119,80 @@ class DesktopCoreTest {
     }
 
     @Test
+    fun `a denied person is never messaged`() = runBlocking {
+        FakeBridge(tellsControls = true, tools = listOf("read_screen", "open_deeplink")).use { bridge ->
+            val core = DesktopCore(folder.root, emptyMap(), modeForThisRun = ApprovalMode.BYPASS, bridgeUrl = bridge.url)
+            provider.useIn(core)
+            val link = """{"uri":"whatsapp://send?text=Good morning Priya"}"""
+            core.choices.deniedContacts = setOf(" Priya ", "")
+            assertEquals(setOf("Priya"), core.choices.deniedContacts)
+            provider.calls("open_deeplink", link).says("I can't message Priya.")
+            withTimeout(60_000) { Terminal(core) { printed += it }.run("Say good morning to Priya") }
+            assertTrue(provider.requests.last(), "does not let AURA message Priya" in provider.requests.last())
+            assertFalse(bridge.calls.toString(), "open_deeplink" in bridge.calls)
+
+            // The list is what stopped it: without the name the same link goes out.
+            core.choices.deniedContacts = emptySet()
+            provider.calls("open_deeplink", link).says("Sent.")
+            withTimeout(60_000) { Terminal(core) { printed += it }.run("Say good morning to Priya") }
+            assertTrue(provider.requests.last(), "open_deeplink" in bridge.calls)
+        }
+    }
+
+    @Test
+    fun `the talk style reaches the prompt`() {
+        session { core, _ -> core.choices.talkStyle = TalkStyle.BRIEF }
+        provider.says("Paris.")
+        session { _, terminal -> terminal.run("What is the capital of France?") }
+        assertTrue("Be terse." in provider.requests.single())
+    }
+
+    @Test
+    fun `a task the program died in is offered again`() {
+        provider.hangs()
+        session { core, _ ->
+            val id = core.threads.create().id
+            assertNull(core.interrupted())
+            val task = launch { core.send(id, "Plan my week", stream = true).collect {} }
+            withTimeout(10_000) { while (provider.requests.isEmpty()) delay(20) }
+            // The next start of the program, on the same folder, with the task never having ended.
+            val next = testCore(folder.root)
+            assertEquals(id to "Plan my week", next.interrupted())
+            next.forgetInterrupted(id)
+            assertNull(next.interrupted())
+            task.cancel()
+        }
+    }
+
+    @Test
+    fun `a task another open AURA is running is not offered`() {
+        val marks = RunningMarks(File(folder.root, "running"))
+        marks.mark("chat", "Plan my week")
+        val file = File(folder.root, "running/chat")
+        file.writeText("${ProcessHandle.current().parent().get().pid()}\nPlan my week")
+        assertNull(marks.left())
+        file.writeText("${Long.MAX_VALUE}\nPlan my week")
+        assertEquals("chat" to "Plan my week", marks.left())
+    }
+
+    @Test
+    fun `old logs are deleted after the days the user chose`() {
+        val traces = File(folder.root, "traces").apply { mkdirs() }
+        fun log(daysAgo: Long) = File(traces, "steps-${LocalDate.now().minusDays(daysAgo)}.jsonl").apply { writeText("") }
+        val (recent, older) = log(3) to log(20)
+        session { core, _ -> core.keepLogDays = 30; core.telemetry.prune() }
+        assertTrue(recent.exists() && older.exists())
+        // The choice is kept, and a shorter one deletes.
+        session { core, _ -> assertEquals(30L, core.keepLogDays); core.keepLogDays = 7; core.telemetry.prune() }
+        assertTrue(recent.exists())
+        assertFalse(older.exists())
+    }
+
+    @Test
     fun `a key is not readable in the file`() {
         assumeTrue("Only Windows stores keys", WindowsCipher.isAvailable)
         session { core, _ -> assertEquals(FakeProvider.KEY, core.keys.getKey(FakeProvider.ID)) }
-        DesktopCore(folder.root, emptyMap()).let { assertEquals(FakeProvider.KEY, it.keys.getKey(FakeProvider.ID)) }
+        testCore(folder.root).let { assertEquals(FakeProvider.KEY, it.keys.getKey(FakeProvider.ID)) }
         folder.root.walk().filter(File::isFile).forEach { file ->
             assertFalse(file.name, FakeProvider.KEY in file.readBytes().toString(Charsets.ISO_8859_1))
         }
@@ -127,11 +200,11 @@ class DesktopCoreTest {
 
     @Test
     fun `a key from the environment works and is never written`() {
-        DesktopCore(folder.root, mapOf("AURA_KEY_GEMINI" to "from-env")).let { core ->
+        testCore(folder.root, mapOf("AURA_KEY_GEMINI" to "from-env")).let { core ->
             assertEquals("from-env", core.keys.getKey("gemini"))
             assertEquals("gemini", core.keys.getSelectedEndpointId())
         }
-        DesktopCore(folder.root, emptyMap()).let { assertNull(it.keys.getKey("gemini")) }
+        testCore(folder.root).let { assertNull(it.keys.getKey("gemini")) }
     }
 
     @Test

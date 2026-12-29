@@ -62,7 +62,7 @@ class WindowTest {
     @Before
     fun open() {
         // Nothing listens on port 1, so a phone bridge running on this PC stays out of the test.
-        core = DesktopCore(folder.root, emptyMap(), bridgeUrl = "http://127.0.0.1:1")
+        core = testCore(folder.root)
         provider.useIn(core)
         rule.setContent {
             val scope = rememberCoroutineScope()

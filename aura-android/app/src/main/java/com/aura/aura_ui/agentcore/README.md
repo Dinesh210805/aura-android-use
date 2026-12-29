@@ -87,7 +87,7 @@ folder are there.
 
 | File | What it holds |
 |---|---|
-| `AgentCore.kt` | Composition root. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (catalog deep links for the named app, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
+| `AgentCore.kt` | Composition root; an `AppCore` (`:agent-core`) to the shared screens. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (catalog deep links for the named app, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
 | `AgentCoreDatabase.kt` | The Room database over the agent's tables (declared in `ThreadStore.kt`, `Scheduler.kt`) and its migrations. |
 | `AndroidAgentPrefs.kt` | The log and screen-review settings, and loading `ui_words.txt`. |
 | `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |

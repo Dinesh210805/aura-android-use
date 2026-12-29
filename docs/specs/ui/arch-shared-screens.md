@@ -71,13 +71,13 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Done when:** the pictures of the agent page and appearance are identical before and after. `:desktop:test` passes
     `SharedLookTest` (new): `a section with rows and a switch is drawn, light and dark`.
     `:app:testDebugUnitTest --tests "*AuraThemeTest" --tests "*MonoTokensTest"` passes.
-  - **Result (2026-12-29):** all pages steps 3 to 5 move are drawn already, 22 in light and dark. Two runs: `0 of 44 pages
-    differ`. The move: `0 of 40 pages differ` (4 were added after it, before their own pages move). `SharedLookTest`
+  - **Result (2026-12-29):** all pages steps 3 to 5 move are drawn already, 21 in light and dark. Two runs: `0 of 42 pages
+    differ`. The move: `0 of 38 pages differ` (4 were added after it, before their own pages move). `SharedLookTest`
     passes and its pictures were looked at. 2,696 tests, 0 failures.
   - **Also changed:** Robolectric 4.11.1 to 4.16, because the old one cannot draw on Windows. Tests that named no Android version
     had been running on 4.4; they now run on 14, with an in-memory key vault (`FakeKeystore`, new) where they store keys.
 
-- [ ] **2. `AppCore`: what a screen may ask of its app**
+- [x] **2. `AppCore`: what a screen may ask of its app**
   - **What changes:** `AppCore.kt` (new, `:agent-core`); `P/agentcore/AgentCore.kt` and
     `desktop/src/main/kotlin/com/aura/desktop/DesktopCore.kt` implement it.
   - **Logic:** it lists only what the screens of steps 3 to 5 use: threads, engine, broker, memory, skills,
@@ -86,6 +86,11 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
     review (`Learning`) too, which was left out only because the PC had no page to approve what it learns.
   - **Done when:** `:desktop:test` passes four new tests in `DesktopCoreTest`: `a denied person is never messaged`, `the talk style reaches the
     prompt`, `a task the program died in is offered again`, `old logs are deleted after the days the user chose`.
+  - **Result (2026-12-29):** the four pass. The two "never" lists, talk style and approval mode are one class for both apps,
+    `AgentChoices` (new, in `AppCore.kt`). 2,701 tests, 0 failures; `0 of 42 pages differ`.
+  - **Also changed:** a mark for a running task is one file per chat on the PC, because two open AURAs share the folder; one
+    that another open AURA is still running is not offered (`a task another open AURA is running is not offered`). The desktop's tests no
+    longer reach a real bridge on this PC. With no bridge running, a message no longer waits for Windows to refuse the port twice.
 
 - [ ] **3. The chat**
   - **What changes:** `Platform.kt` (new); `P/platform/AndroidPlatform.kt` (new);

@@ -34,6 +34,7 @@ How a turn runs and the safety rules are in
 | File | What |
 |---|---|
 | `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`), beneath the normal request so tracing logs it, and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
+| `AppCore.kt` | `AppCore`: what a shared screen may ask of its app, implemented by `AgentCore` (phone) and `DesktopCore` (PC). `AgentChoices`: approval mode, talk style and the two "never" lists, for both apps. |
 | `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
 | `Transcript.kt` | What a chat's rows mean before they are drawn, for both apps: the order around a task's end, folded steps, `TaskState`, code fences. Pure Kotlin. |
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |

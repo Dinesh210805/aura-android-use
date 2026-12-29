@@ -50,7 +50,8 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
 
     private val http by lazy {
         // A look with the vision model, or a wait for the screen, is slower than OkHttp's 10 seconds.
-        HttpClient(OkHttp) { install(SSE); engine { config { readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } } }
+        // Windows takes two seconds to say that nothing listens on a local port; a bridge that is there answers at once.
+        HttpClient(OkHttp) { install(SSE); engine { config { connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } } }
     }
     private val connecting = Mutex()
     private var client: Client? = null
@@ -81,12 +82,14 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
 
     override suspend fun list(): List<ToolSpec> {
         isConnected = false
+        val hadConnection = connecting.withLock { client != null }
         val tools = withTimeout(LIST_TIMEOUT_MS) {
             try {
                 connected { it.listTools() }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (!hadConnection) throw e
                 // A bridge that restarted no longer knows the old connection. Asking twice is safe here.
                 connected { it.listTools() }
             }
@@ -140,5 +143,6 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
         val NOTHING_SEEN = ScreenFacts(app = null, controls = emptyList())
         const val LIST_TIMEOUT_MS = 10_000L
         const val CALL_MINUTES = 2L
+        const val CONNECT_MS = 500L
     }
 }

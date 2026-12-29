@@ -1,6 +1,7 @@
 package com.aura.desktop
 
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.JsonPrimitive
@@ -85,3 +86,10 @@ class FakeProvider : AutoCloseable {
         const val KEY = "sk-this-is-a-test-key"
     }
 }
+
+/**
+ * The desktop's core on [root], with no phone.
+ * - Why every test uses it: the default address is where a real `aura-mcp-connect` listens on this PC,
+ *   and a test must never reach the user's phone.
+ */
+fun testCore(root: File, env: Map<String, String> = emptyMap()) = DesktopCore(root, env, bridgeUrl = "http://127.0.0.1:1")

@@ -34,9 +34,9 @@ environment.
 |---|---|
 | `Main.kt` | The command line. No command opens the window. |
 | `Terminal.kt` | `aura chat` and `aura run`. |
-| `DesktopCore.kt` | Wires the agent for the PC: what `AgentCore.kt` is in `:app`. The window and the terminal use it and hold no agent logic. |
-| `DesktopStores.kt`, `DesktopDatabase.kt` | Settings, encrypted keys and the database. |
-| `DesktopAttachments.kt`, `DesktopTools.kt`, `DesktopSchedules.kt`, `DesktopConnectors.kt` | Files, web search, schedules (only while AURA is open; one program at a time runs them) and browser sign-in. |
+| `DesktopCore.kt` | Wires the agent for the PC: what `AgentCore.kt` is in `:app`. Both are an `AppCore` (`:agent-core`), which is all the shared screens may ask for. The window and the terminal use it and hold no agent logic. |
+| `DesktopStores.kt`, `DesktopDatabase.kt` | Settings, encrypted keys, the marks of running tasks (`running/`, one file per chat, so a task AURA died in can be offered again) and the database. |
+| `DesktopAttachments.kt`, `DesktopTools.kt`, `DesktopSchedules.kt`, `DesktopConnectors.kt` | Files, web search, schedules and the idle review (only while AURA is open; one program at a time runs them) and browser sign-in. |
 | `BridgePhoneSource.kt` | The phone, through `aura-mcp-connect`. |
 | `ui/Window.kt` | The window, its tray icon, and one task's log. |
 | `ui/Desk.kt` | What is open and which tasks run. |
@@ -45,5 +45,6 @@ environment.
 
 ## Tests
 `./gradlew :desktop:test` runs the real engine and database against a local fake provider
-(`FakeProvider.kt`). `WindowTest` clicks through the window and writes pictures of each page, light and
+(`FakeProvider.kt`). A test builds its core with `testCore`, never with the default bridge address: a real bridge may be
+listening there with a real phone behind it. `WindowTest` clicks through the window and writes pictures of each page, light and
 dark, to `desktop/build/window/`. Look at them after a change to `ui/`.

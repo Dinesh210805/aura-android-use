@@ -4,12 +4,13 @@ import com.aura.aura_ui.agent.DestructiveGoal
 import com.aura.aura_ui.agent.llm.LlmEndpoint
 import com.aura.aura_ui.agent.llm.ToolCallDebris
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
+import com.aura.aura_ui.agentcore.AgentChoices
 import com.aura.aura_ui.agentcore.AgentEngine
 import com.aura.aura_ui.agentcore.AgentEvent
 import com.aura.aura_ui.agentcore.AgentTelemetry
+import com.aura.aura_ui.agentcore.AppCore
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.Attachment
-import com.aura.aura_ui.agentcore.Btw
 import com.aura.aura_ui.agentcore.ConnectorStore
 import com.aura.aura_ui.agentcore.DeviceSnapshot
 import com.aura.aura_ui.agentcore.EffectCheck
@@ -18,6 +19,8 @@ import com.aura.aura_ui.agentcore.Host
 import com.aura.aura_ui.agentcore.ItemKind
 import com.aura.aura_ui.agentcore.JobRunner
 import com.aura.aura_ui.agentcore.JobStore
+import com.aura.aura_ui.agentcore.Learning
+import com.aura.aura_ui.agentcore.LogKeep
 import com.aura.aura_ui.agentcore.McpOAuth
 import com.aura.aura_ui.agentcore.MemoryStore
 import com.aura.aura_ui.agentcore.ModelRole
@@ -51,7 +54,8 @@ import kotlinx.coroutines.flow.Flow
  * - Why it is never closed: a list or a title still being read when the database is freed crashes the
  *   whole program in native code. A core lives until the program exits, which SQLite is safe with.
  * - Reads/Writes: everything under [root]: `aura.db`, `settings.json`, `keys.dat` (encrypted on
- *   Windows), `skills/`, `screens/`, `traces/`. Keys also come from `AURA_KEY_<PROVIDER>` in [env];
+ *   Windows), `skills/`, `skill-drafts/`, `screens/`, `traces/`,
+ *   `running/`. Keys also come from `AURA_KEY_<PROVIDER>` in [env];
  *   those are never written.
  */
 class DesktopCore(
@@ -60,7 +64,7 @@ class DesktopCore(
     private val modeForThisRun: ApprovalMode? = null,
     /** Where `aura-mcp-connect` listens. */
     bridgeUrl: String = "http://127.0.0.1:${env["AURA_MCP_PORT"] ?: "4816"}",
-) {
+) : AppCore {
     internal val dao = root.mkdirs().let { DesktopDatabase.open(root) }.dao()
     private val settings = FileStore(File(root, "settings.json"))
     private val secrets = FileStore(
@@ -71,23 +75,28 @@ class DesktopCore(
     )
 
     /** Provider keys, the chosen provider and its model. */
-    val keys = ProviderKeyStore(secrets, isEncrypted = true)
-    val endpoints = CustomEndpointStore(EncryptedJsonStore(settings, isEncrypted = false, failClosedWhenUnencrypted = false))
-    private val models = SavedSettingsModelProvider({ keys }, endpoints::allEndpoints)
+    override val keys = ProviderKeyStore(secrets, isEncrypted = true)
+    override val endpoints = CustomEndpointStore(EncryptedJsonStore(settings, isEncrypted = false, failClosedWhenUnencrypted = false))
+    override val choices = AgentChoices(settings)
+    override val models = SavedSettingsModelProvider({ keys }, endpoints::allEndpoints)
 
-    val threads = ThreadStore(dao, File(root, "screens"))
-    val memory = MemoryStore(dao)
-    val skills = SkillStore(File(root, "skills"))
-    val jobs = JobStore(dao)
-    val telemetry = AgentTelemetry(File(root, "traces"), VERSION)
-    val broker = UserBroker()
+    override val threads = ThreadStore(dao, File(root, "screens"))
+    override val memory = MemoryStore(dao)
+    override val skills = SkillStore(File(root, "skills"))
+    override val jobs = JobStore(dao)
+    override val telemetry = AgentTelemetry(File(root, "traces"), VERSION, keepDays = { keepLogDays })
+
+    /** The idle-time review; see [Learning]. Its drafts wait in `skill-drafts/` for the user. */
+    override val learning = Learning(dao, memory, skills, SkillStore(File(root, "skill-drafts")), ask = ::askFast)
+    private val running = RunningMarks(File(root, "running"))
+    override val broker = UserBroker()
 
     private val files = DesktopAttachmentReader()
 
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
-    val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
-    val connectors: ConnectorStore = ConnectorStore(settings, keys) { id -> oauth.accessToken(id) }
-    private val webSearch = AppWebSearchBridge({ keys.getKey(TAVILY) })
+    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
+    override val connectors: ConnectorStore = ConnectorStore(settings, keys) { id -> oauth.accessToken(id) }
+    private val webSearch = AppWebSearchBridge(::webSearchKey)
 
     /** The phone, when `aura-mcp-connect` runs on this PC and is connected to it. */
     val phone = BridgePhoneSource(bridgeUrl)
@@ -112,11 +121,11 @@ class DesktopCore(
         elementLabel = phone::labelAt,
         hiddenApp = { phone.frontApp?.let { SensitivePolicy.screenPackage(it.packageName) is SensitivePolicy.Decision.Block } == true },
         opensWeb = { url, _ -> url.substringBefore(':').lowercase() !in APP_SCHEMES },
-        settings = { SafetySettings(approvalMode) },
+        settings = { SafetySettings(approvalMode, choices.deniedApps, choices.deniedContacts) },
         toolsetNote = connectors::toolsetNote,
     )
 
-    val engine = AgentEngine(
+    override val engine = AgentEngine(
         models = models,
         hub = hub,
         threads = threads,
@@ -129,7 +138,9 @@ class DesktopCore(
         digest = { dao.insertDigest(it) },
         host = { if (phone.isConnected) Host.COMPUTER_WITH_PHONE else Host.COMPUTER },
         maxRequests = { keys.getRunMaxRequests(keys.getSelectedEndpointId()) },
+        style = { choices.talkStyle },
         tidy = ToolCallDebris::clean,
+        markRunning = running::mark,
     )
 
     /** Hears each finished schedule: its title, what it found, and the chat that holds it. */
@@ -138,8 +149,11 @@ class DesktopCore(
 
     private val jobRunner = JobRunner({ id, text -> engine.runTurn(id, text, mode = RunMode.BACKGROUND) }, threads, jobs) { title, text, id -> onScheduled(title, text, id) }
 
-    /** Runs due schedules until the caller is cancelled; see [runSchedules]. */
-    suspend fun keepSchedules() = runSchedules(root, jobRunner)
+    /** Runs due schedules, and between tasks the idle review, until the caller is cancelled; see [runSchedules]. */
+    suspend fun keepSchedules() = runSchedules(root, jobRunner) {
+        skills.curate()
+        if (engine.isIdle()) learning.review()
+    }
 
     init {
         // The one provider with a key is the obvious choice until the user picks another.
@@ -154,10 +168,19 @@ class DesktopCore(
 
     fun endpoint(id: String): LlmEndpoint? = endpoints.allEndpoints().firstOrNull { it.id.equals(id, ignoreCase = true) }
 
-    /** How often AURA stops to check with the user; see [ApprovalMode]. */
-    var approvalMode: ApprovalMode
-        get() = modeForThisRun ?: settings.getString(KEY_MODE, null)?.let { runCatching { ApprovalMode.valueOf(it) }.getOrNull() } ?: ApprovalMode.ASK
-        set(value) = settings.edit().putString(KEY_MODE, value.name).apply()
+    override var approvalMode: ApprovalMode
+        get() = modeForThisRun ?: choices.approvalMode
+        set(value) { choices.approvalMode = value }
+
+    override var keepLogDays: Long
+        get() = settings.getLong(KEY_KEEP_DAYS, LogKeep.DEFAULT)
+        set(value) = settings.edit().putLong(KEY_KEEP_DAYS, value).apply()
+
+    override fun webSearchKey(): String? = keys.getKey(TAVILY)
+    override fun setWebSearchKey(value: String?): Boolean = if (value == null) { keys.clearKey(TAVILY); true } else keys.setKey(TAVILY, value)
+
+    override fun interrupted(): Pair<String, String>? = running.left()
+    override fun forgetInterrupted(threadId: String) = running.mark(threadId, null)
 
     /** Start [text] as a new turn in [threadId], or as a goal when it begins with `/goal`. */
     fun send(threadId: String, text: String, files: List<Attachment> = emptyList(), stream: Boolean = false): Flow<AgentEvent> {
@@ -170,12 +193,6 @@ class DesktopCore(
         )
     }
 
-    /** One question to the FAST model, or null when it gave no answer. */
-    suspend fun askFast(system: String, input: String): String? = models.resolve(ModelRole.FAST)?.ask(system, input)
-
-    /** Answer a `/btw` side question in [threadId]; see [Btw.answer]. */
-    suspend fun btw(threadId: String, question: String): String = Btw.answer(threads, models.resolve(ModelRole.FAST), threadId, question)
-
     companion object {
         const val VERSION = "desktop"
         const val KEY_ENV = "AURA_KEY_"
@@ -187,7 +204,7 @@ class DesktopCore(
          * counts as a web link, which must be one somebody gave AURA.
          */
         private val APP_SCHEMES = setOf("geo", "google.navigation", "tel", "sms", "smsto", "mailto", "spotify", "whatsapp")
-        private const val KEY_MODE = "approval_mode"
+        private const val KEY_KEEP_DAYS = "keep_days"
 
         /** `%APPDATA%/AURA` on Windows, `~/.aura-desktop` elsewhere. */
         fun defaultRoot(env: Map<String, String> = System.getenv()): File =

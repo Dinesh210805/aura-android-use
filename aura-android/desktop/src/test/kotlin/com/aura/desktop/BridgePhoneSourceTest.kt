@@ -31,7 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A bridge with a phone behind it, as MCP over HTTP on this computer. */
-private class FakeBridge(private val tellsControls: Boolean) : AutoCloseable {
+internal class FakeBridge(private val tellsControls: Boolean, private val tools: List<String> = listOf("read_screen", "tap")) : AutoCloseable {
     private val server = MockWebServer()
     val calls = CopyOnWriteArrayList<String>()
 
@@ -59,7 +59,7 @@ private class FakeBridge(private val tellsControls: Boolean) : AutoCloseable {
 
     private fun answer(message: JsonObject): String = when (message.getValue("method").jsonPrimitive.content) {
         "initialize" -> """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fake","version":"1"}}"""
-        "tools/list" -> """{"tools":[${listOf("read_screen", "tap").joinToString(",") { """{"name":"$it","description":"$it","inputSchema":{"type":"object","properties":{"som_id":{"type":"integer"}}}}""" }}]}"""
+        "tools/list" -> """{"tools":[${tools.joinToString(",") { """{"name":"$it","description":"$it","inputSchema":{"type":"object","properties":{"som_id":{"type":"integer"}}}}""" }}]}"""
         else -> {
             val params = message.getValue("params").jsonObject
             calls += params.getValue("name").jsonPrimitive.content

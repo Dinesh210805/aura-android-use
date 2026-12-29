@@ -77,9 +77,9 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
     val model = remember { keys.getSelectedModel(endpoint)?.substringAfterLast('/') }
     var digests by remember { mutableStateOf(core.alwaysOn) }
     var approvals by remember { mutableStateOf(core.approvalMode) }
-    var style by remember { mutableStateOf(core.talkStyle) }
-    var deniedApps by remember { mutableStateOf(core.deniedApps) }
-    var deniedContacts by remember { mutableStateOf(core.deniedContacts) }
+    var style by remember { mutableStateOf(core.choices.talkStyle) }
+    var deniedApps by remember { mutableStateOf(core.choices.deniedApps) }
+    var deniedContacts by remember { mutableStateOf(core.choices.deniedContacts) }
     var editing by remember { mutableStateOf<String?>(null) }
     var briefing by remember { mutableStateOf(false) }
     var confirmBypass by remember { mutableStateOf(false) }
@@ -148,7 +148,7 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
                     icon = Icons.Outlined.ChatBubbleOutline,
                     subtitle = choice.subtitle,
                     onClick = {
-                        core.talkStyle = choice
+                        core.choices.talkStyle = choice
                         style = choice
                     },
                     trailing = {
@@ -183,11 +183,11 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
                 current = if (which == NEVER_APPS) deniedApps else deniedContacts,
                 onDone = { list ->
                     if (which == NEVER_APPS) {
-                        core.deniedApps = list
-                        deniedApps = core.deniedApps
+                        core.choices.deniedApps = list
+                        deniedApps = core.choices.deniedApps
                     } else {
-                        core.deniedContacts = list
-                        deniedContacts = core.deniedContacts
+                        core.choices.deniedContacts = list
+                        deniedContacts = core.choices.deniedContacts
                     }
                     editing = null
                 },

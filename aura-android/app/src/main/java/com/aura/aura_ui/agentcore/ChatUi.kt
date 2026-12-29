@@ -413,7 +413,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         Goals.goalLoop(
                             goal,
                             turn = { said, quiet -> core.engine.runTurn(id, said, files.takeIf { !quiet }.orEmpty(), quiet = quiet, stream = true) },
-                            judge = core::judgeGoal,
+                            judge = { core.askFast(Goals.JUDGE_SYSTEM, it) },
                             notice = { core.threads.append(id, ItemKind.NOTICE, it) },
                         )
                     } else {

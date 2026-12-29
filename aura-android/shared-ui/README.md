@@ -8,6 +8,7 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 - **No Android here.** An `android.*` import compiles in `:app` and fails in `:desktop`. Build both.
 - **What an app must bring:** `ui/theme/AuraAssets.kt` in each app, with the same names: the fonts, the mark, the system
   bars, and whether animations are on.
+- **What a page may ask of its app:** `AppCore` in `:agent-core`. `AgentCore` (phone) and `DesktopCore` (PC) are the two.
 - **Do not ask "is this the PC?"** Ask whether an ability is there.
 
 | Folder | What |
@@ -20,6 +21,6 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 alter the look, copy that folder; after it, compare:
 ```
 ./gradlew :app:testDebugUnitTest --tests "*PhonePicturesTest*"
-python shared-ui/compare_pages.py <the copy> app/build/pages     # 0 of 44 pages differ
+python shared-ui/compare_pages.py <the copy> app/build/pages     # 0 of 42 pages differ
 ```
 `SharedLookTest` in `:desktop` draws the building blocks on the PC to `desktop/build/window/`.

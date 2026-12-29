@@ -110,3 +110,27 @@ class FileStore(
         const val TAG = "FileStore"
     }
 }
+
+/**
+ * Marks which chats have a task running, so one the program died in can be offered again: one small file per chat.
+ * - Contract: a mark left by another AURA that is still open is not offered; this program's own are,
+ *   which is right at launch, before any task starts.
+ * - Why not in `settings.json`: two open AURAs each save the whole file, and a finished task would come back.
+ * - Fails: a mark that cannot be written or read only means the offer is missing.
+ */
+class RunningMarks(private val dir: File) {
+    fun mark(threadId: String, request: String?) {
+        val file = File(dir, threadId)
+        runCatching {
+            if (request == null) file.delete() else { dir.mkdirs(); file.writeText("${ProcessHandle.current().pid()}\n$request") }
+        }.onFailure { AuraLog.w("RunningMarks", "could not mark a task", it) }
+    }
+
+    /** The chat and request of one task left unfinished, or null. */
+    fun left(): Pair<String, String>? = dir.listFiles().orEmpty().firstNotNullOfOrNull { file ->
+        val text = runCatching { file.readText() }.getOrNull() ?: return@firstNotNullOfOrNull null
+        val owner = text.substringBefore('\n').toLongOrNull() ?: return@firstNotNullOfOrNull null
+        val openElsewhere = owner != ProcessHandle.current().pid() && ProcessHandle.of(owner).isPresent
+        if (openElsewhere) null else file.name to text.substringAfter('\n')
+    }
+}

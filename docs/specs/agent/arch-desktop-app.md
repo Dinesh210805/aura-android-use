@@ -280,6 +280,6 @@ moves files:
 - **A copy of the agent in the desktop app:** every fix would have to be made twice.
 - **OCR on the PC:** a large extra download for a rare case. Models that can see read the picture.
 - **The phone's bundled skills on the PC:** the agent works without them; the user can save the same skills there.
-- **The idle review (`Learning`) on the PC:** it learns from runs with many phone actions, and its drafts need a
-  page to approve them. Add both together if the PC starts to do such runs.
+- **The idle review (`Learning`) on the PC, in this spec:** its drafts need a page to approve them. Both come with
+  `docs/specs/ui/arch-shared-screens.md`.
 - **Running schedules while the app is closed:** needs a Windows service.
