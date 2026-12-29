@@ -16,7 +16,8 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 | `ui/theme/` | Colours, type, shapes, glass, the sky, and `AppearanceStore` (the user's theme). |
 | `platform/` | `Platform`: what a page asks of the device (open, share, pick a file, read aloud). Each app supplies `platform()`: `AndroidPlatform.kt`, `DesktopPlatform.kt`. An ability that is missing has no button. |
 | `presentation/navigation/` | `AuraRoutes`, and `LocalHasRoute`: a row to a page the app does not have is not drawn. That one rule hides the phone-only parts on the PC. |
-| `agentcore/` | The chat; files below. |
+| `agentcore/` | The chat and the agent's pages; files below. |
+| `presentation/screens/trace/` | `TraceFormatting`: a stored payload as readable text. |
 | `presentation/components/` | Page frame, sections, rows, switches, buttons. Used by every page. |
 
 ### `agentcore/`
@@ -30,6 +31,12 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 | `ChatCards.kt` | Cards: files (grid and rows, tap opens, hold shares), contacts (call, message, WhatsApp; tap to choose), results, plan, the question and Allow/Edit/Deny cards, folded steps. |
 | `ChatList.kt` | The Chats page (pinned first, then by day, with a search over names and what was said) and `ChatRow`, one chat with its marks (voice, pin, "Running", "Stopped", "Failed", "Interrupted" from its last `RUN` item) and the long-press menu, shared with the drawer. |
 | `ChatDrawer.kt` | The drawer: one-line places with outline icons (on-device agent, connectors, voice, scheduled tasks, run logs, MCP server, settings), a hairline, the recent chats, New chat and the account. Navigation only. |
+| `PagesState.kt` | The agent's pages without their looks: memories, skills and drafts, schedules, run logs, connectors. The phone holds it in `AgentPagesViewModel`, the PC in `Desk`. |
+| `AgentPages.kt` | The Memory, Skills, Schedules and Run logs pages, and how long run logs are kept. |
+| `RunLogUi.kt` | Draws `RunLog`: a timeline per run, screenshots with the pressed element outlined, raw values under Details. |
+| `RunDetail.kt` | One run: totals, the answer, every step with its values, the screens it saw. |
+| `ScreenPictureView.kt` | Draws a recorded screen from its frame. |
+| `ConnectorsUi.kt` | The Connectors page: "Sign in with Composio" (OAuth, no key), then every app one below the other with a switch and a search that takes any Composio app name; other MCP servers below. A re-check never turns an app off: one Composio wants signed in again says so on its row. A connector whose tools changed since approval shows "updated N tools" with Allow (`ConnectorStore.approveCurrent`). |
 | `PageParts.kt` | A text field, a search field, the delete question, and the right click that stands in for a long press. |
 
 ## Checking the phone's pages without a phone

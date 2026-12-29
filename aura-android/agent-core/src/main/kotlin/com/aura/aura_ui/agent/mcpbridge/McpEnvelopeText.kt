@@ -23,7 +23,7 @@ package com.aura.aura_ui.agent.mcpbridge
  *
  * Pure — unit-tested in `McpEnvelopeTextTest` against strings captured off a real device.
  */
-internal object McpEnvelopeText {
+object McpEnvelopeText {
 
     /** One content part: either the tool's text, or a binary blob we refuse to inline. */
     data class Part(val text: String, val isBinary: Boolean, val approxBytes: Int = 0)

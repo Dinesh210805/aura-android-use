@@ -1,36 +1,20 @@
 package com.aura.desktop
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agentcore.ItemKind
 import com.aura.aura_ui.agentcore.MemoryKind
 import com.aura.aura_ui.agentcore.TurnEnd
-import com.aura.aura_ui.ui.theme.AuraUITheme
-import com.aura.desktop.ui.Desk
-import com.aura.desktop.ui.DeskView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -39,62 +23,15 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.rightClick
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import org.junit.Assert.assertFalse
-import java.io.File
-import javax.imageio.ImageIO
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
-/** The window with the real engine and database behind it; only the provider is a local fake. */
+/** The chat and the list beside it, in the window. */
 @OptIn(ExperimentalTestApi::class)
-class WindowTest {
-    @get:Rule
-    val folder = TemporaryFolder()
-
-    @get:Rule
-    val rule = createComposeRule()
-
-    private val provider = FakeProvider()
-    private lateinit var core: DesktopCore
-    private lateinit var desk: Desk
-    private var dark by mutableStateOf(false)
-
-    @Before
-    fun open() {
-        core = testCore(folder.root)
-        provider.useIn(core)
-        rule.setContent {
-            val scope = rememberCoroutineScope()
-            desk = androidx.compose.runtime.remember { Desk(core, scope) }
-            AuraUITheme(dark) { Box(Modifier.requiredSize(1000.dp, 740.dp).testTag("window")) { DeskView(desk) } }
-        }
-    }
-
-    @After
-    fun close() = provider.close()
-
-    private fun send(text: String) {
-        rule.onNode(hasSetTextAction() and hasContentDescription("Message")).performTextInput(text)
-        rule.onNodeWithContentDescription("Send").performClick()
-    }
-
-    private fun waitFor(text: String) = rule.waitUntil(20_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-
-    private fun picture(name: String) = listOf(false, true).forEach { theme ->
-        dark = theme
-        rule.waitForIdle()
-        val file = File("build/window/$name-${if (theme) "dark" else "light"}.png").apply { parentFile.mkdirs() }
-        ImageIO.write(rule.onNodeWithTag("window").captureToImage().toAwtImage(), "png", file)
-    }
-
-    private fun items(kind: ItemKind) = runBlocking { core.threads.items(desk.chat.current.value!!).first() }.filter { it.kind == kind.name }
-
+class WindowTest : DeskTest() {
     @Test
     fun `sending a message shows the reply`() {
         provider.says("The capital is **Paris**.\n- On the Seine\n- About 2 million people\n```\ncurl https://example.org\n```")

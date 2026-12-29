@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agentcore
 
-import android.graphics.BitmapFactory
+import com.aura.aura_ui.platform.platform
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -45,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -111,6 +110,7 @@ private fun RunCard(run: RunLog, selecting: Boolean, selected: Boolean, onOpen: 
     val aura = LocalAura.current
     Row(
         Modifier.fillMaxWidth().auraCard()
+            .onRightClick(onToggle)
             .combinedClickable(onClickLabel = if (selecting) "Select run" else "Open run", onLongClickLabel = "Select run", onLongClick = onToggle, onClick = if (selecting) onToggle else onOpen)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -190,7 +190,8 @@ internal fun iconFor(kind: LogKind): ImageVector = when (kind) {
 @Composable
 internal fun Shot(file: File, box: List<Float>?, caption: String, width: Dp = 132.dp) {
     val aura = LocalAura.current
-    val picture by rememberBitmap(file.path) { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }
+    val platform = platform()
+    val picture by rememberBitmap(file.path) { platform.decode(file.readBytes()) }
     var full by remember(file.path) { mutableStateOf(false) }
     val bitmap = picture ?: return
     Box(

@@ -1,5 +1,18 @@
 package com.aura.aura_ui.platform
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import coil.ImageLoader
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import java.io.File
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -78,13 +91,43 @@ private class AndroidPlatform(private val context: Context) : Platform {
         return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 
+    override fun decode(bytes: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+
+    @Composable
+    override fun webPicture(url: String): WebPicture {
+        val painter = rememberAsyncImagePainter(ImageRequest.Builder(context).data(url).crossfade(true).build(), imageLoader = WebPictures.loader(context))
+        return WebPicture(painter, painter.state is AsyncImagePainter.State.Success)
+    }
+
+    /** Declared in `file_paths.xml`, so the app's FileProvider may share from it. */
+    override val exports: File get() = File(context.cacheDir, "exports")
+
+    /** The share sheet: Drive, Gmail, Files, a PC over Nearby Share. */
+    override fun handOver(file: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, file.name)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        start(Intent.createChooser(send, "Export run log"))
+    }
+
     override fun fileSize(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
 
     override fun ago(atMs: Long): String = DateUtils.getRelativeTimeSpanString(atMs).toString()
 
     /** Android 13 and later show their own clipboard preview. */
-    override fun sayCopied() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    override fun sayCopied(message: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    @Composable
+    override fun OnReturn(action: () -> Unit) {
+        val latest by rememberUpdatedState(action)
+        val owner = LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) latest() }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
     }
 
     override fun contactActions(person: ChatCard.Person): List<ContactAction> = listOfNotNull(
@@ -135,5 +178,14 @@ private class AndroidPlatform(private val context: Context) : Platform {
 
     private companion object {
         const val WHATSAPP = "com.whatsapp"
+    }
+}
+
+/** One loader for every web picture, with the SVG decoder logos need; Coil keeps them on disk. */
+private object WebPictures {
+    @Volatile private var loader: ImageLoader? = null
+
+    fun loader(context: Context): ImageLoader = loader ?: synchronized(this) {
+        loader ?: ImageLoader.Builder(context.applicationContext).components { add(SvgDecoder.Factory()) }.build().also { loader = it }
     }
 }

@@ -1,5 +1,6 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.aura_ui.presentation.components.columnSide
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -9,7 +10,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import com.aura.aura_ui.platform.platform
 import com.aura.aura_ui.presentation.navigation.LocalHasRoute
 import androidx.compose.animation.AnimatedVisibility
@@ -120,7 +120,6 @@ import dev.chrisbanes.haze.rememberHazeState
  * @param onMenu opens the list of chats ([ChatDrawer]); null when the list is always beside the chat.
  * @param onVoice opens the voice surface; null hides the voice button.
  * @param enterSends Enter sends and Shift+Enter starts a new line, for a real keyboard.
- * @param maxColumn how wide the conversation gets on a wide window.
  * @param notice what is wrong on this device, under the top bar.
  * @param ideas things to ask, on the empty chat's card; a pick puts its text in the composer.
  */
@@ -131,7 +130,6 @@ fun ChatPage(
     onMenu: (() -> Unit)? = null,
     onVoice: (() -> Unit)? = null,
     enterSends: Boolean = false,
-    maxColumn: Dp = Dp.Infinity,
     notice: @Composable () -> Unit = {},
     ideas: @Composable (onPrompt: (String) -> Unit) -> Unit,
 ) {
@@ -180,7 +178,7 @@ fun ChatPage(
     var bottomPx by remember { mutableIntStateOf(0) }
     CompositionLocalProvider(LocalHaze provides haze) {
         BoxWithConstraints(Modifier.fillMaxSize().background(aura.canvas).imePadding()) {
-            val side = ((maxWidth - maxColumn) / 2).coerceAtLeast(0.dp)
+            val side = columnSide()
             val insets = PaddingValues(start = side, end = side, top = with(density) { topPx.toDp() } + 8.dp, bottom = with(density) { bottomPx.toDp() } + 8.dp)
             Box(Modifier.fillMaxSize().hazeSource(haze).auraBackground()) {
                 if (items.isEmpty()) {

@@ -55,15 +55,15 @@ presentation/
 | `agent/brain` | `ProviderSettingsScreen.kt`: LLM provider, model and keys |
 | `agent/tools` | `screens/agent/ToolsScreen.kt`: MCP tool list, read/write/agent tags |
 | `agent/hooks` | `screens/agent/HooksScreen.kt`: the tool-call hook chain |
-| `agent/skills` | `SkillsPage` in `agentcore/AgentPages.kt` |
+| `agent/skills` | `SkillsPage` in `AgentPages.kt` (`shared-ui/`) |
 | `agent/app_maps` | `AppMapsPage` in `agentcore/AppMapPages.kt`: the apps AURA has a map of |
 | `agent/app_maps/{pkg}` | `AppMapPage` in `agentcore/AppMapPages.kt`: one app's screens, controls and leads; delete |
-| `agent/memory` | `MemoryPage` in `agentcore/AgentPages.kt`: edit, pin and forget memories |
-| `agent/connectors` | `ConnectorsPage` in `agentcore/ConnectorsUi.kt` |
+| `agent/memory` | `MemoryPage` in `AgentPages.kt` (`shared-ui/`): edit, pin and forget memories |
+| `agent/connectors` | `ConnectorsPage` in `ConnectorsUi.kt` (`shared-ui/`) |
 | `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode and Gemini key |
 | `agent/voice` | `VoiceSettingsScreen.kt`: TTS voice and previews (`res/raw/voice_preview_*`) |
-| `chats`, `run_logs`, `run_logs_keep`, `schedules` | `AllChatsPage`, `RunLogsPage`, `LogKeepPage`, `SchedulesPage` in `agentcore/AgentPages.kt` |
-| `run_log/{id}` | `RunDetailPage` in `agentcore/`: one run |
+| `chats`, `run_logs`, `run_logs_keep`, `schedules` | `AllChatsPage`, `RunLogsPage`, `LogKeepPage`, `SchedulesPage` in `ChatList.kt` and `AgentPages.kt` (`shared-ui/`) |
+| `run_log/{id}` | `RunDetailPage` in `RunDetail.kt` (`shared-ui/`): one run |
 | `activity` | `McpSessionLogScreen.kt`: past sessions, newest first |
 | `activity/session/{sessionId}` | `McpSessionDetailScreen.kt`; agent runs render through `AgentTraceScreen.kt` |
 | `activity/retention` | `McpLogRetentionScreen.kt` |
@@ -78,7 +78,7 @@ presentation/
 | `eval` (debug builds) | `screens/eval/EvalSuiteScreen.kt` + `EvalRunPicker.kt` + `EvalTaskSheet.kt` |
 
 `screens/trace/` holds the shared trace rendering: `TraceAtoms` (UI pieces), `TraceFormatting`
-(payload → readable text) and `TraceVisibility` (whether the trace opens on the full log or the
+(payload → readable text, in `shared-ui/`) and `TraceVisibility` (whether the trace opens on the full log or the
 story view). Every build records, shows and exports the same full log.
 
 ### Overlay UI

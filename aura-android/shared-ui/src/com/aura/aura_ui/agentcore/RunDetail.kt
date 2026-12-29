@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agentcore
 
-import android.widget.Toast
+import com.aura.aura_ui.platform.platform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,7 +55,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aura.aura_ui.presentation.components.AuraEmpty
 import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.presentation.components.AuraSegmented
@@ -84,11 +82,11 @@ import kotlinx.coroutines.launch
  *   "model output", "input tokens", "output tokens", "finish").
  */
 @Composable
-fun RunDetailPage(id: String, onDeleted: () -> Unit, vm: AgentPagesViewModel = viewModel()) {
-    val context = LocalContext.current
+fun RunDetailPage(pages: PagesState, id: String, onDeleted: () -> Unit) {
+    val platform = platform()
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val loaded by produceState<RunDetail?>(null, id) { value = vm.runDetail(id) }
+    val loaded by produceState<RunDetail?>(null, id) { value = pages.runDetail(id) }
     var filter by rememberSaveable { mutableStateOf(StepFilter.ALL) }
     var confirm by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<String?>(null) }
@@ -98,11 +96,10 @@ fun RunDetailPage(id: String, onDeleted: () -> Unit, vm: AgentPagesViewModel = v
         if (run != null) {
             CircleButton(Icons.Outlined.ContentCopy, "Copy for Claude Code", {
                 clipboard.setText(AnnotatedString(runMarkdown(run, loaded?.system)))
-                // Android 13+ shows its own clipboard confirmation.
-                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Copied the run as Markdown", Toast.LENGTH_SHORT).show()
+                platform.sayCopied("Copied the run as Markdown")
             })
             CircleButton(Icons.Outlined.IosShare, "Export this run's raw logs", {
-                scope.launch { shareLogZip(context, vm.exportLog(setOf(id))) }
+                scope.launch { platform.handOver(pages.exportLog(setOf(id), platform.exports)) }
             })
             CircleButton(Icons.Outlined.Delete, "Delete this run", { confirm = true })
         }
@@ -150,10 +147,10 @@ fun RunDetailPage(id: String, onDeleted: () -> Unit, vm: AgentPagesViewModel = v
     }
 
     if (confirm) {
-        ConfirmDelete("Delete this run?", "Its steps, screenshots and model calls are removed from this phone.", { confirm = false }) {
+        ConfirmDelete("Delete this run?", "Its steps, screenshots and model calls are removed from ${platform.deviceName}.", { confirm = false }) {
             confirm = false
             scope.launch {
-                vm.deleteRuns(setOf(id))
+                pages.deleteRuns(setOf(id))
                 onDeleted()
             }
         }

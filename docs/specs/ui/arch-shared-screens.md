@@ -113,14 +113,19 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Changes on the phone:** while a card waits, the status line says "Waiting for you" and no longer that the step was done. Opening an
     attachment uses the user's default app and no longer asks for one each time.
 
-- [ ] **4. The agent's pages**
+- [x] **4. The agent's pages**
   - **What changes:** moved from `P/agentcore/`: `AgentPages.kt`, `RunDetail.kt`, `RunLogUi.kt`, `ScreenPictureView.kt`,
-    `ConnectorsUi.kt`, `MemoryImport.kt`. `AppMapPages.kt` stays.
+    `ConnectorsUi.kt`, and `TraceFormatting.kt` from `P/presentation/screens/trace/`. `McpEnvelopeText.kt` moves to `:agent-core`.
+    `AppMapPages.kt` stays, and so does `MemoryImport.kt`: it reads the old agent's memories, which only a phone has.
   - **Logic:** `AgentPagesViewModel` becomes `PagesState` (new) in the same way; the app-map part stays on the phone.
     Export shares a file on the phone and saves it with a dialog on the PC. Connector sign-in goes through
     the app: a link back into the app on the phone, `SignInRedirect` (in `DesktopConnectors.kt`) on the PC. Composio's logos load through `Platform`.
   - **Done when:** `:desktop:test` passes `PagesTest` (new): `a drafted skill can be kept`, `a memory is edited and pinned`, `a run opens
     with its steps`, `a schedule is added and cancelled`, `deleting logs removes them`. The phone's pictures of each moved page are identical.
+  - **Result (2026-12-29):** `PagesTest` passes its 5, twelve runs in a row. `0 of 44 pages differ`. 2,710 tests, 0 failures. The desktop's pictures
+    were looked at. The Connectors picture shows logos from the web: with a slow network it can differ by those alone; draw it again.
+  - **Changes on the phone:** adding a server without a key, when that server refuses, now opens its sign-in page instead of only
+    saying that it failed. The phone's part of the pages is `PhonePages.kt` (new).
 
 - [ ] **5. Settings**
   - **What changes:** moved: `AgentHubScreen.kt`, `ProviderSettingsScreen.kt`, `ApiKeysScreen.kt`,

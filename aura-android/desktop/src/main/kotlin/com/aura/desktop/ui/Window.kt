@@ -1,8 +1,17 @@
 package com.aura.desktop.ui
 
+import com.aura.aura_ui.agentcore.ConnectorsPage
+import com.aura.aura_ui.agentcore.LogKeepPage
+import com.aura.aura_ui.agentcore.MemoryPage
+import com.aura.aura_ui.agentcore.PagesState
+import com.aura.aura_ui.agentcore.RunDetailPage
+import com.aura.aura_ui.agentcore.RunLogsPage
+import com.aura.aura_ui.agentcore.SchedulesPage
+import com.aura.aura_ui.agentcore.SkillsPage
+import com.aura.aura_ui.presentation.components.LocalMaxColumn
+import com.aura.desktop.signIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -21,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,9 +52,7 @@ import com.aura.aura_ui.agentcore.AllChatsPage
 import com.aura.aura_ui.agentcore.ChatDrawer
 import com.aura.aura_ui.agentcore.ChatPage
 import com.aura.aura_ui.agentcore.ChatState
-import com.aura.aura_ui.agentcore.runMarkdown
 import com.aura.aura_ui.platform.DesktopPlatform
-import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.presentation.components.LocalBack
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.presentation.navigation.LocalHasRoute
@@ -60,10 +63,8 @@ import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.desktop.DesktopCore
 import java.awt.Dimension
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Opens the window and returns when the user closed it. Schedules run while it is open. */
 fun openWindow(core: DesktopCore) = application {
@@ -85,6 +86,7 @@ fun openWindow(core: DesktopCore) = application {
 /** What the window has open: the chat, and the pages opened over it, newest last. */
 class Desk(val core: DesktopCore, scope: CoroutineScope) {
     val chat = ChatState(core, scope)
+    val agentPages = PagesState(core, scope) { id, url, open -> core.oauth.status.value = signIn(core.oauth, id, url, open) }
     private val pages = mutableStateListOf<String>()
 
     /** The route in view, or null for the chat. */
@@ -115,7 +117,13 @@ class Desk(val core: DesktopCore, scope: CoroutineScope) {
     }
 
     companion object {
-        fun has(route: String) = route == AuraRoutes.SETTINGS || route == AuraRoutes.CHATS || route.startsWith(RUN_LOG)
+        private val ROUTES = setOf(
+            AuraRoutes.SETTINGS, AuraRoutes.CHATS, AuraRoutes.RUN_LOGS, AuraRoutes.RUN_LOGS_KEEP, AuraRoutes.SCHEDULES,
+            AuraRoutes.AGENT_MEMORY, AuraRoutes.AGENT_SKILLS, AuraRoutes.AGENT_CONNECTORS,
+        )
+
+        /** Change together: `Page`, which draws each. */
+        fun has(route: String) = route in ROUTES || route.startsWith(RUN_LOG)
     }
 }
 
@@ -126,19 +134,31 @@ private val COLUMN = 760.dp
 
 /** Everything inside the window: the list of chats, always open, and what is in view beside it. */
 @Composable
-fun DeskView(desk: Desk) = CompositionLocalProvider(LocalHasRoute provides Desk::has, LocalBack provides desk::back) {
+fun DeskView(desk: Desk) = CompositionLocalProvider(LocalHasRoute provides Desk::has, LocalBack provides desk::back, LocalMaxColumn provides COLUMN) {
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(280.dp)) { ChatDrawer(desk.chat, desk::goTo, onOpenChat = desk::openChat) }
             Box(Modifier.width(1.dp).fillMaxHeight().background(LocalAura.current.hairline))
-            when (val route = desk.route) {
-                null -> ChatPage(desk.chat, desk::open, enterSends = true, maxColumn = COLUMN) { onPrompt -> Ideas(onPrompt) }
-                AuraRoutes.SETTINGS -> SettingsPage(desk.core)
-                AuraRoutes.CHATS -> AllChatsPage(desk.chat.chats, desk::openChat)
-                else -> LogPage(desk.core, route.removePrefix(RUN_LOG))
-            }
+            Page(desk)
         }
-        Copied(Modifier.align(Alignment.BottomCenter))
+        Notice(Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun Page(desk: Desk) {
+    val pages = desk.agentPages
+    when (val route = desk.route) {
+        null -> ChatPage(desk.chat, desk::open, enterSends = true) { onPrompt -> Ideas(onPrompt) }
+        AuraRoutes.SETTINGS -> SettingsPage(desk.core)
+        AuraRoutes.CHATS -> AllChatsPage(desk.chat.chats, desk::openChat)
+        AuraRoutes.RUN_LOGS -> RunLogsPage(pages, onOpen = { desk.open(AuraRoutes.runLog(it)) }, onKeep = { desk.open(AuraRoutes.RUN_LOGS_KEEP) })
+        AuraRoutes.RUN_LOGS_KEEP -> LogKeepPage(pages)
+        AuraRoutes.SCHEDULES -> SchedulesPage(pages)
+        AuraRoutes.AGENT_MEMORY -> MemoryPage(pages)
+        AuraRoutes.AGENT_SKILLS -> SkillsPage(pages)
+        AuraRoutes.AGENT_CONNECTORS -> ConnectorsPage(pages)
+        else -> RunDetailPage(pages, route.removePrefix(RUN_LOG), onDeleted = desk::back)
     }
 }
 
@@ -154,23 +174,14 @@ private fun Ideas(onPrompt: (String) -> Unit) = Column(Modifier.fillMaxWidth().p
     }
 }
 
-/** Says "Copied" for a moment after each copy. */
+/** The last short notice ("Copied"), for a moment. */
 @Composable
-private fun Copied(modifier: Modifier) {
+private fun Notice(modifier: Modifier) {
     val aura = LocalAura.current
-    val copies = DesktopPlatform.copies
-    var said by remember { mutableStateOf(copies) }
-    LaunchedEffect(copies) { delay(1_500); said = copies }
-    if (said != copies) Text("Copied", modifier.padding(bottom = 24.dp).clip(AuraShape.Pill).background(aura.label).padding(horizontal = 16.dp, vertical = 8.dp), style = AuraType.footnote, color = aura.canvas)
-}
-
-/** One task's log, as `aura log` prints it, to read or copy. */
-@Composable
-private fun LogPage(core: DesktopCore, runId: String) = AuraPage("Run log", scrollable = false) { padding ->
-    val lines by produceState<List<String>?>(null, runId) {
-        value = withContext(Dispatchers.IO) { core.telemetry.run(runId)?.let { runMarkdown(it, system = null).lines() } } ?: listOf("This task's log is gone.")
-    }
-    SelectionContainer { LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) { items(lines.orEmpty()) { Text(it, style = AuraType.code, color = LocalAura.current.label) } } }
+    val notice = DesktopPlatform.notice
+    var over by remember { mutableStateOf(notice) }
+    LaunchedEffect(notice) { delay(1_500); over = notice }
+    if (over != notice) Text(notice?.first.orEmpty(), modifier.padding(bottom = 24.dp).clip(AuraShape.Pill).background(aura.label).padding(horizontal = 16.dp, vertical = 8.dp), style = AuraType.footnote, color = aura.canvas)
 }
 
 /** AURA's mark for the title bar and the tray: a ring on a dark disc, which reads on light and dark bars. */

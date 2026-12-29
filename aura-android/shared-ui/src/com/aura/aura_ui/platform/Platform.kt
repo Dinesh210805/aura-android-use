@@ -1,5 +1,7 @@
 package com.aura.aura_ui.platform
 
+import androidx.compose.ui.graphics.painter.Painter
+import java.io.File
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,6 +30,19 @@ interface Platform {
     /** The picture at [uri], about [px] on its long side; null when it is gone or not a picture. Blocking. */
     fun picture(uri: String, px: Int): ImageBitmap?
 
+    /** The picture in [bytes], at its full size. Blocking. */
+    fun decode(bytes: ByteArray): ImageBitmap?
+
+    /** A small picture from the web, such as an app's logo (PNG or SVG). */
+    @Composable
+    fun webPicture(url: String): WebPicture
+
+    /** The folder to make a file in that goes to [handOver]. */
+    val exports: File
+
+    /** Gives a file AURA made to the user, who says where it goes. */
+    fun handOver(file: File)
+
     /** "1.2 MB" */
     fun fileSize(bytes: Long): String
 
@@ -35,7 +50,11 @@ interface Platform {
     fun ago(atMs: Long): String
 
     /** Says that something was copied, where the system does not say so itself. */
-    fun sayCopied()
+    fun sayCopied(message: String = "Copied")
+
+    /** Runs [action] when the page opens and each time the user comes back to AURA from another app. */
+    @Composable
+    fun OnReturn(action: () -> Unit)
 
     /** What can be done with a person on a card, besides choosing them. */
     fun contactActions(person: ChatCard.Person): List<ContactAction>
@@ -53,6 +72,9 @@ interface Platform {
     @Composable
     fun rememberDictation(onText: (String) -> Unit): Dictation?
 }
+
+/** [painter] is what to draw, which can start the loading; [loaded] is false until the picture is there. */
+class WebPicture(val painter: Painter?, val loaded: Boolean)
 
 class ContactAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
 

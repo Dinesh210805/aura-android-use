@@ -72,7 +72,7 @@ files per day in `files/agentcore/traces/`, plus pictures:
 `files/agentcore/traces/` and `files/agentcore/screens/` are left out of cloud backup and device
 transfer (`backup_rules.xml`, `data_extraction_rules.xml`): they hold screen text and screenshots.
 
-The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt`). Its share button exports every log
+The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt` in [`shared-ui/`](../../../../../../../../../shared-ui/README.md)). Its share button exports every log
 file as a zip, and a run's page exports just that run (`RunExport` in `Telemetry.kt`). On a debug
 build, `adb exec-out run-as com.aura.aura_ui.feature.debug tar c files/agentcore/traces > traces.tar`
 also pulls the folder.
@@ -91,16 +91,14 @@ folder are there.
 | `AgentCoreDatabase.kt` | The Room database over the agent's tables (declared in `ThreadStore.kt`, `Scheduler.kt`) and its migrations. |
 | `AndroidAgentPrefs.kt` | The log and screen-review settings, and loading `ui_words.txt`. |
 | `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |
-| `ScreenPictureView.kt` | Draws a recorded screen from its frame. |
 | `PhoneToolSource.kt` | The phone's own tools, from `:mcp-server` in process, and the lookups on the last screen read that approvals need. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |
 | `PhoneChat.kt` | The chat on the phone: `AgentChatScreen` puts the shared `ChatPage` ([`shared-ui/`](../../../../../../../../../shared-ui/README.md)) behind a drawer, with the app marquee and the "Accessibility is off" notice. `ChatViewModel` keeps its state through a rotation and gives it the overlay and the account. |
+| `PhonePages.kt` | The shared agent pages (memory, skills, schedules, run logs, connectors) with the state this phone keeps for them: `AgentPagesViewModel` holds a `PagesState` through a rotation, plus the app maps and the "Screen review" row. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
 | `AppMapPages.kt` | The App maps page (apps with a map, newest first) and one app's map: its screens, their controls, where a tap leads, and Delete. |
-| `ConnectorsUi.kt` | The Connectors page: "Sign in with Composio" (OAuth, no key), then every app one below the other with a switch and a search that takes any Composio app name; other MCP servers below. A re-check never turns an app off: one Composio wants signed in again says so on its row. A connector whose tools changed since approval shows "updated N tools" with Allow (`ConnectorStore.approveCurrent`). |
 | (edit and regenerate) | A foreground turn that changed nothing (every call past the gate was a read; `TurnState.changed`) and ended answered or failed leaves `threads.undo`: the context and taint from before it and its first item. The chat then offers Regenerate on the reply and Edit (Try again after a failure) on the message; both take the turn back (`ThreadStore.undo`) and send again. A turn that sent, tapped or saved anything can never be run twice this way. |
 | `AndroidAttachmentReader.kt` | What the user attached, read for the model: pictures as JPEG at most 1,568 px (same bytes every time, so a replayed picture keeps the prompt cache); document text a 20,000-character window at a time (text, PDF page by page with its text layer or ML Kit OCR of the rendered page, Word, Excel); OCR text of a picture for a model that cannot see. `read_attachment` pages a file attached in the current chat. |
-| `RunLogUi.kt` | Draws `RunLog`: a timeline per run, screenshots with the pressed element outlined, raw values under Details. |
 
 Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 `./gradlew :app:testDebugUnitTest --tests "com.aura.aura_ui.agentcore.*"`.

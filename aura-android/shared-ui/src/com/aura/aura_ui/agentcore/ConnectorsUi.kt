@@ -1,14 +1,8 @@
 package com.aura.aura_ui.agentcore
 
-import android.content.Context
+import com.aura.aura_ui.platform.platform
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.ui.platform.LocalContext
-import coil.ImageLoader
-import coil.compose.AsyncImagePainter
-import coil.compose.rememberAsyncImagePainter
-import coil.decode.SvgDecoder
-import coil.request.ImageRequest
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,15 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aura.aura_ui.presentation.components.AuraButton
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraHint
@@ -63,43 +51,38 @@ import com.aura.aura_ui.ui.theme.LocalAura
  *
  * - Contract: Sign in runs OAuth (`McpOAuth`), no key to paste. Turning an app on asks Composio
  *   about that one app and opens its sign-in page when it needs one; the row, and every
- *   connected app, re-checks when AURA comes back to the front (`AgentPagesViewModel.recheck`).
+ *   connected app, re-checks when AURA comes back to the front (`PagesState.recheck`).
  *   Turning one off makes AURA refuse its calls; revoking it at Composio is under Manage.
- * - Change together: `ComposioApps.kt` (catalog, sign-in calls), `McpOAuth.kt`, `AgentPagesViewModel`.
+ * - Change together: `ComposioApps.kt` (catalog, sign-in calls), `McpOAuth.kt`, `PagesState`.
  */
 @Composable
-fun ConnectorsPage(vm: AgentPagesViewModel = viewModel()) {
-    val connectors by vm.connectors.collectAsState()
-    val status by vm.connectorStatus.collectAsState()
-    val oauthStatus by vm.oauthStatus.collectAsState()
-    val apps by vm.apps.collectAsState()
-    val changed by vm.changedTools.collectAsState()
-    val uri = LocalUriHandler.current
-    val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) vm.recheck() }
-        owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
-    }
+fun ConnectorsPage(pages: PagesState) {
+    val connectors by pages.connectors.collectAsState()
+    val status by pages.connectorStatus.collectAsState()
+    val oauthStatus by pages.oauthStatus.collectAsState()
+    val apps by pages.apps.collectAsState()
+    val changed by pages.changedTools.collectAsState()
+    val platform = platform()
+    platform.OnReturn { pages.recheck() }
     val composio = connectors.firstOrNull { it.url == COMPOSIO_MCP_URL }
-    val open: (String) -> Unit = { url -> runCatching { uri.openUri(url) } }
+    val open = platform::openLink
 
     AuraPage("Connectors", subtitle = "Accounts AURA can use for you") {
         if (composio == null) {
-            ComposioSignIn(oauthStatus) { vm.signInComposio(open) }
+            ComposioSignIn(oauthStatus) { pages.signInComposio(open) }
         } else {
-            changed[composio.id]?.let { n -> ChangedTools(n) { vm.allowChangedTools(composio.id) } }
-            AppList(apps, { slug, on -> vm.toggleApp(slug, on, open) }, open)
+            changed[composio.id]?.let { n -> ChangedTools(n) { pages.allowChangedTools(composio.id) } }
+            AppList(apps, { slug, on -> pages.toggleApp(slug, on, open) }, open)
             AuraSection(footer = "Turning an app off stops AURA using it. To remove its access completely, use Manage. What AURA sends an app and reads back passes through Composio, and AURA treats what comes back as untrusted.") {
                 AuraRow("Manage at Composio", onClick = { open(COMPOSIO_DASHBOARD_URL) })
                 AuraDivider(16.dp)
-                AuraRow("Sign out of Composio", destructive = true, onClick = { vm.removeConnector(composio.id) })
+                AuraRow("Sign out of Composio", destructive = true, onClick = { pages.removeConnector(composio.id) })
             }
         }
         connectors.filterNot { it.url == COMPOSIO_MCP_URL }.forEach { server ->
-            changed[server.id]?.let { n -> ChangedTools(n, server.displayName) { vm.allowChangedTools(server.id) } }
+            changed[server.id]?.let { n -> ChangedTools(n, server.displayName) { pages.allowChangedTools(server.id) } }
         }
-        OtherServers(connectors.filterNot { it.url == COMPOSIO_MCP_URL }, status, vm)
+        OtherServers(connectors.filterNot { it.url == COMPOSIO_MCP_URL }, status ?: oauthStatus.takeIf { composio != null }, pages, open)
     }
 }
 
@@ -226,33 +209,20 @@ private fun AppRow(app: ComposioApp, state: AppState?, toggle: (String, Boolean)
  */
 @Composable
 private fun AppTile(app: ComposioApp, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val painter = rememberAsyncImagePainter(
-        ImageRequest.Builder(context).data("$COMPOSIO_LOGO_URL${app.slug}").crossfade(true).build(),
-        imageLoader = AppLogos.loader(context),
-    )
-    val loaded = painter.state is AsyncImagePainter.State.Success
+    val logo = platform().webPicture("$COMPOSIO_LOGO_URL${app.slug}")
+    val loaded = logo.loaded
     Box(
         modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (loaded) Color.White else Color(app.color)),
         contentAlignment = Alignment.Center,
     ) {
         if (!loaded) Text(app.name.take(1).uppercase(), style = AuraType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White)
-        Image(painter, contentDescription = null, modifier = Modifier.size(26.dp))
-    }
-}
-
-/** One image loader for every logo, with the SVG decoder they need; cached on disk by Coil. */
-private object AppLogos {
-    @Volatile private var loader: ImageLoader? = null
-
-    fun loader(context: Context): ImageLoader = loader ?: synchronized(this) {
-        loader ?: ImageLoader.Builder(context.applicationContext).components { add(SvgDecoder.Factory()) }.build().also { loader = it }
+        logo.painter?.let { Image(it, contentDescription = null, modifier = Modifier.size(26.dp)) }
     }
 }
 
 /** Any other MCP server (GitHub's, a self-hosted one), behind a fold. */
 @Composable
-private fun OtherServers(servers: List<ConnectorConfig>, status: String?, vm: AgentPagesViewModel) {
+private fun OtherServers(servers: List<ConnectorConfig>, status: String?, pages: PagesState, open: (String) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
@@ -261,7 +231,7 @@ private fun OtherServers(servers: List<ConnectorConfig>, status: String?, vm: Ag
     AuraSection(title = "Other MCP servers", footer = status ?: "A server you add here lends AURA all its tools at once.") {
         servers.forEachIndexed { i, server ->
             if (i > 0) AuraDivider(16.dp)
-            DeletableRow(server.displayName, "${server.approvedTools.size} tools", "Remove ${server.displayName}", { vm.removeConnector(server.id) })
+            DeletableRow(server.displayName, "${server.approvedTools.size} tools", "Remove ${server.displayName}", { pages.removeConnector(server.id) })
         }
         if (servers.isNotEmpty()) AuraDivider(16.dp)
         if (!adding) {
@@ -290,7 +260,7 @@ private fun OtherServers(servers: List<ConnectorConfig>, status: String?, vm: Ag
                 keyHeader = ""
             }, Modifier.weight(1f), primary = false)
             AuraButton("Connect", {
-                vm.addConnector(name, url, token, keyHeader)
+                pages.addConnector(name, url, token, keyHeader, open)
                 token = ""
             }, Modifier.weight(1f), enabled = name.isNotBlank() && url.isNotBlank())
         }

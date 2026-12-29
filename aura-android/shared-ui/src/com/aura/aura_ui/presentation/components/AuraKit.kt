@@ -1,5 +1,7 @@
 package com.aura.aura_ui.presentation.components
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -89,6 +91,13 @@ import dev.chrisbanes.haze.rememberHazeState
 /** Goes back one screen. The navigation shell provides it; null on the top screen. */
 val LocalBack = staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** How wide the content gets on a wide window; it then sits in the middle. The desktop app sets it. */
+val LocalMaxColumn = staticCompositionLocalOf { Dp.Infinity }
+
+/** The empty space on each side of a column of [LocalMaxColumn] in a box this wide. */
+@Composable
+fun BoxWithConstraintsScope.columnSide(): Dp = ((maxWidth - LocalMaxColumn.current) / 2).coerceAtLeast(0.dp)
+
 /**
  * A page: a round back button, a large title and the content, on the page background
  * ([auraBackground]: the sky or the flat canvas), edge to edge behind the system bars.
@@ -115,20 +124,21 @@ fun AuraPage(
     val haze = rememberHazeState()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(LocalHaze provides haze) {
-        Box(modifier.fillMaxSize().hazeSource(haze).auraBackground()) {
+        BoxWithConstraints(modifier.fillMaxSize().hazeSource(haze).auraBackground()) {
+            val gutter = PAGE_GUTTER + columnSide()
             if (orbits) SkyOrbits()
             if (scrollable) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-                        .padding(start = PAGE_GUTTER, end = PAGE_GUTTER, bottom = 32.dp + navBottom),
+                        .padding(start = gutter, end = gutter, bottom = 32.dp + navBottom),
                 ) {
                     PageHeader(title, subtitle, onBack, actions)
                     content(PaddingValues(0.dp))
                 }
             } else {
                 Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    Box(Modifier.padding(horizontal = PAGE_GUTTER)) { PageHeader(title, subtitle, onBack, actions) }
-                    content(PaddingValues(start = PAGE_GUTTER, end = PAGE_GUTTER, top = 4.dp, bottom = 32.dp + navBottom))
+                    Box(Modifier.padding(horizontal = gutter)) { PageHeader(title, subtitle, onBack, actions) }
+                    content(PaddingValues(start = gutter, end = gutter, top = 4.dp, bottom = 32.dp + navBottom))
                 }
             }
         }
