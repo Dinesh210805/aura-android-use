@@ -20,7 +20,7 @@ import io.modelcontextprotocol.kotlin.sdk.types.Tool as SdkTool
  * array, object, and enum. Unknown types fall back to String so a tool is never
  * dropped from the registry.
  */
-internal object McpToolSchemaParser {
+object McpToolSchemaParser {
 
     fun parse(sdkTool: SdkTool): ToolDescriptor {
         val schema = sdkTool.inputSchema

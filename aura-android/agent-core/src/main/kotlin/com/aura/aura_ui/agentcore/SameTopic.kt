@@ -9,7 +9,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - Fails: open, to "carries on". No model, an error, an unclear answer or [TIMEOUT_MS] without one all
  *   keep the chat: a follow-up that lost what "it" means fails, a shared chat is only untidy.
  */
-internal object SameTopic {
+object SameTopic {
     const val TIMEOUT_MS = 3_000L
     private const val MAX_CHARS = 600
     private val NEW = Regex("^\\W*NEW\\b", RegexOption.IGNORE_CASE)

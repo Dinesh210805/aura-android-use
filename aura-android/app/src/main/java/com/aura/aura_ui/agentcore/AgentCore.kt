@@ -27,6 +27,7 @@ import com.aura.aura_ui.agent.RunKeepAwake
 import com.aura.aura_ui.agent.hitl.AskUserAnswer
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agent.llm.ToolCallDebris
+import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.memory.profileBlockOrEmpty
 import com.aura.aura_ui.agent.readDeviceFacts
 import com.aura.aura_ui.agent.research.InstalledApp
@@ -36,6 +37,8 @@ import com.aura.aura_ui.agent.research.WebResearch
 import com.aura.aura_ui.mcp.bridge.AppBrowserBridge
 import com.aura.aura_ui.mcp.bridge.AppDeepLinkBridge
 import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
+import com.aura.aura_ui.asStore
+import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.notifications.AuraNotificationListenerService
 import com.aura.aura_ui.overlay.AuraOverlayService
@@ -73,7 +76,7 @@ class AgentCore private constructor(private val app: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val phone = PhoneToolSource(app)
 
-    internal val models = SavedSettingsModelProvider(app)
+    internal val models = SavedSettingsModelProvider({ ProviderKeyStore(app) }, { CustomEndpointStore(EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME)).allEndpoints() })
     private val keepAwake = RunKeepAwake(app)
     private val foregroundTurns = AtomicInteger()
     private val lock = ControlLockStore.shared
@@ -99,7 +102,7 @@ class AgentCore private constructor(private val app: Context) {
     val jobs = JobStore(dao)
 
     /** What the user attached, read for the model ([AttachmentReader]). */
-    private val files = AttachmentReader(app)
+    private val files = AndroidAttachmentReader(app)
     val telemetry = AgentTelemetry(File(root, "traces"), BuildConfig.VERSION_NAME, keepDays = { LogKeep.days(app) })
 
     /** Each app's map from earlier runs; see [AppMaps]. */
@@ -135,7 +138,7 @@ class AgentCore private constructor(private val app: Context) {
 
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
     val oauth: McpOAuth = McpOAuth(keyStore) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
-    val connectors: ConnectorStore = ConnectorStore(prefs, keyStore) { id -> oauth.accessToken(id) }
+    val connectors: ConnectorStore = ConnectorStore(prefs.asStore(), keyStore) { id -> oauth.accessToken(id) }
 
     private val native = NativeToolSource(
         "native",
@@ -168,6 +171,7 @@ class AgentCore private constructor(private val app: Context) {
                 pkg?.let(appMaps::render)
             }
         },
+        glideTotalMs = { com.aura.aura_ui.accessibility.AuraAccessibilityService.GLIDE_MS.get() },
         onPhoneClaimed = phone::startTask,
         onChain = { skill, ok -> skill?.let { withContext(Dispatchers.IO) { skills.noteChain(it, ok) } } },
         toolsetNote = { id ->

@@ -257,7 +257,7 @@ class ScreenHistory(
  * ponytail: O(n·m) table; a screen is a few hundred lines at most. Myers' algorithm if a
  * payload ever gets past a few thousand lines.
  */
-internal fun screenLineDiff(a: List<String>, b: List<String>): List<String> {
+fun screenLineDiff(a: List<String>, b: List<String>): List<String> {
     val lcs = Array(a.size + 1) { IntArray(b.size + 1) }
     for (i in a.indices.reversed()) for (j in b.indices.reversed()) {
         lcs[i][j] = if (a[i] == b[j]) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])

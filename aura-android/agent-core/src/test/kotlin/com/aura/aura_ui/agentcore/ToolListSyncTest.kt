@@ -18,13 +18,13 @@ class ToolListSyncTest {
     @Test
     fun `every tool the agent lists exists on the phone server`() {
         val lists = mapOf(
-            "CORE_TOOLS" to PhoneToolSource.CORE_TOOLS,
-            "SCREEN_TOOLS" to PhoneToolSource.SCREEN_TOOLS,
-            "COMMIT_TOOLS" to PhoneToolSource.COMMIT_TOOLS,
-            "TRUSTED_RESULTS" to PhoneToolSource.TRUSTED_RESULTS,
-            "PRESS_TOOLS" to PhoneToolSource.PRESS_TOOLS,
+            "CORE_TOOLS" to PhoneTools.CORE_TOOLS,
+            "SCREEN_TOOLS" to PhoneTools.SCREEN_TOOLS,
+            "COMMIT_TOOLS" to PhoneTools.COMMIT_TOOLS,
+            "TRUSTED_RESULTS" to PhoneTools.TRUSTED_RESULTS,
+            "PRESS_TOOLS" to PhoneTools.PRESS_TOOLS,
             "Presses.TOOLS" to Presses.TOOLS,
-            "HIDDEN" to PhoneToolSource.HIDDEN,
+            "HIDDEN" to PhoneTools.HIDDEN,
             "ContextAssembler.SCREEN_CHANGING" to ContextAssembler.SCREEN_CHANGING,
             "ContextAssembler.SCREEN_TOOLS" to ContextAssembler.SCREEN_TOOLS,
         )

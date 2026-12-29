@@ -17,9 +17,6 @@ import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Reads what the user attached, for the model: pictures sized for a model, the text of documents
@@ -33,7 +30,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * - Why JPEG at 1,568 px: every provider accepts it, and a bigger picture costs tokens without
  *   showing a model more.
  */
-class AttachmentReader(private val app: Context) {
+class AndroidAttachmentReader(private val app: Context) : AttachmentReader {
     private val jpegs = object : LruCache<String, ByteArray>(JPEG_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
     }
@@ -42,7 +39,7 @@ class AttachmentReader(private val app: Context) {
     private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     /** The picture as JPEG, at most [MAX_IMAGE_PX] on its long side. Same bytes every call, so a replayed image keeps the prompt cache. */
-    suspend fun image(file: Attachment): ByteArray? = withContext(Dispatchers.IO) {
+    override suspend fun image(file: Attachment): ByteArray? = withContext(Dispatchers.IO) {
         jpegs.get(file.uri)?.let { return@withContext it }
         val bitmap = decode(Uri.parse(file.uri), MAX_IMAGE_PX) ?: return@withContext null
         val out = ByteArrayOutputStream()
@@ -55,17 +52,17 @@ class AttachmentReader(private val app: Context) {
     }
 
     /** The text in a picture, "" when there is none, null when it cannot be read. */
-    suspend fun ocr(file: Attachment): String? = withContext(Dispatchers.IO) {
+    override suspend fun ocr(file: Attachment): String? = withContext(Dispatchers.IO) {
         val bitmap = decode(Uri.parse(file.uri), OCR_PX) ?: return@withContext null
         runCatching { recognizer.process(InputImage.fromBitmap(bitmap, 0)).await().text.trim() }.getOrNull()
     }
 
-    /** [WINDOW] characters of the attachment's text from [offset], or null when it has no text AURA can read. */
-    suspend fun text(file: Attachment, offset: Int = 0): DocChunk? = withContext(Dispatchers.IO) {
+    /** [AttachmentReader.WINDOW] characters of the attachment's text from [offset], or null when it has no text AURA can read. */
+    override suspend fun text(file: Attachment, offset: Int): DocChunk? = withContext(Dispatchers.IO) {
         val start = offset.coerceAtLeast(0)
-        if (file.mimeType == PDF) return@withContext pdf(file, start)
+        if (file.mimeType == AttachmentReader.PDF) return@withContext pdf(file, start)
         val whole = texts.get(file.uri) ?: readWhole(file)?.also { texts.put(file.uri, it) } ?: return@withContext null
-        DocChunk(whole.drop(start).take(WINDOW), start.coerceAtMost(whole.length), whole.length)
+        DocChunk(whole.drop(start).take(AttachmentReader.WINDOW), start.coerceAtMost(whole.length), whole.length)
     }
 
     private fun readWhole(file: Attachment): String? {
@@ -88,7 +85,7 @@ class AttachmentReader(private val app: Context) {
         runCatching {
             PdfRenderer(pfd).use { renderer ->
                 state.count = renderer.pageCount
-                while (state.pages.size < state.count && state.joined.length < start + WINDOW) {
+                while (state.pages.size < state.count && state.joined.length < start + AttachmentReader.WINDOW) {
                     val index = state.pages.size
                     val text = renderer.openPage(index).use { page -> pageText(page) }
                     state.pages += "[page ${index + 1} of ${state.count}]\n$text"
@@ -98,7 +95,7 @@ class AttachmentReader(private val app: Context) {
         val whole = state.joined
         if (whole.isBlank()) return null
         val total = if (state.pages.size == state.count) whole.length else null
-        return DocChunk(whole.drop(start).take(WINDOW), start.coerceAtMost(whole.length), total)
+        return DocChunk(whole.drop(start).take(AttachmentReader.WINDOW), start.coerceAtMost(whole.length), total)
     }
 
     private suspend fun pageText(page: PdfRenderer.Page): String {
@@ -137,10 +134,8 @@ class AttachmentReader(private val app: Context) {
     }.getOrNull()
 
     companion object {
-        const val WINDOW = 20_000
-        const val PDF = "application/pdf"
         /** What the composer's file picker offers. */
-        val PICKABLE = arrayOf("image/*", "text/*", "application/json", PDF, DocText.DOCX, DocText.XLSX)
+        val PICKABLE = arrayOf("image/*", "text/*", "application/json", AttachmentReader.PDF, DocText.DOCX, DocText.XLSX)
         private const val MAX_IMAGE_PX = 1_568
         private const val MAX_IMAGE_BYTES = 300 * 1024
         private const val JPEG_QUALITY = 85
@@ -152,56 +147,3 @@ class AttachmentReader(private val app: Context) {
         private const val PDF_TEXT_EXTENSION = 13
     }
 }
-
-/**
- * `read_attachment`: the next window of a file attached in the current chat.
- * - Contract: resolves [name] only among the turn's own chat's attachments, so a model cannot
- *   reach another chat's files. The result is fenced FILE text and taints the turn.
- */
-fun attachmentTools(reader: AttachmentReader, threads: ThreadStore): List<NativeTool> = listOf(
-    NativeTool(
-        ToolSpec(
-            ai.koog.agents.core.tools.ToolDescriptor(
-                name = "read_attachment",
-                description = "Read more of a file the user attached in this chat (PDF, Word, Excel or text). Returns up to " +
-                    "20,000 characters of its text starting at offset, and the total length. Use it only when the excerpt in " +
-                    "the chat stops before the part the user asks about.",
-                requiredParameters = listOf(
-                    ai.koog.agents.core.tools.ToolParameterDescriptor(
-                        "name",
-                        "The attached file's name, exactly as shown in the chat.",
-                        ai.koog.agents.core.tools.ToolParameterType.String,
-                    ),
-                ),
-                optionalParameters = listOf(
-                    ai.koog.agents.core.tools.ToolParameterDescriptor(
-                        "offset",
-                        "The character to start from. Default 0. To continue, pass the number of characters you have already seen.",
-                        ai.koog.agents.core.tools.ToolParameterType.Integer,
-                    ),
-                ),
-            ),
-            ToolRisk.READ,
-            ToolOrigin.NATIVE,
-            ToolHub.CORE,
-            resultOrigin = Origin.FILE,
-        ),
-    ) { args, turn ->
-        val name = args["name"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-        val offset = args["offset"]?.jsonPrimitive?.intOrNull ?: 0
-        val files = threads.attachments(turn.threadId).filterNot { it.isImage }
-        val file = files.lastOrNull { it.displayName == name } ?: files.lastOrNull { it.displayName.equals(name, ignoreCase = true) }
-        val chunk = file?.let { reader.text(it, offset) }
-        when {
-            file == null -> SourceResult(
-                "No file named \"$name\" is attached in this chat. Attached: ${files.joinToString { it.displayName }.ifBlank { "none" }}.",
-                isError = true,
-            )
-            chunk == null -> SourceResult("\"$name\" has no text AURA can read.", isError = true)
-            else -> SourceResult(
-                "Characters ${chunk.offset + 1} to ${chunk.end} of ${chunk.total ?: "more than ${chunk.end}"}:\n${chunk.text}" +
-                    if (chunk.more) "" else "\n[end of file]",
-            )
-        }
-    },
-)

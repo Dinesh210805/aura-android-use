@@ -22,7 +22,7 @@ class AppMapsTest {
     private val review = ScreenReview(
         journal = journal,
         ask = { _, _ -> """{"screens":[{"id":"S1","name":"Profile","description":"The profile."},{"id":"S2","name":"Settings","description":"All settings."}]}""" },
-        words = UiWords.parse(File("src/main/assets/ui_words.txt").readText()),
+        words = UiWords.parse(File("../app/src/main/assets/ui_words.txt").readText()),
         maps = maps,
         isBrowser = { false },
         appNames = { setOf("Instagram") },

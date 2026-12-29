@@ -402,6 +402,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     
     // Testing
+    testImplementation(testFixtures(project(":agent-core")))
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.11.1")
     testImplementation("org.mockito:mockito-core:5.6.0")

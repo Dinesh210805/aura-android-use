@@ -3,10 +3,7 @@ package com.aura.aura_ui.agent.mcpbridge.client
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class) // real android.util.Base64 for genuine PKCE values
 class McpOAuthFlowTest {
     private val oauth = McpAuthConfig.OAuth(
         authorizationEndpoint = "https://auth.example.com/authorize",

@@ -11,8 +11,7 @@ AURA is an Android app that automates the phone by voice or text. Everything run
 The code is in `aura-android/`:
 - `:app`: the app (UI, the on-device agent, accessibility and gesture execution)
 - `:mcp-server`: the tool server the app hosts in-process, i.e. the agent's action space
-- `:agent-core`: the agent, shared by the Android app and the desktop app (no Android). It holds the
-  model layer (`agent/llm/`) so far; `docs/specs/agent/arch-desktop-app.md` moves the rest in.
+- `:agent-core`: the agent, shared by the Android app and the desktop app (no Android)
 - `:mcp-contract`: the plain types and safety policy the tool server and the agent share (no Android)
 
 `aura-mcp-connect/` is the desktop bridge (Node, MIT-licensed) that lets MCP clients on a
@@ -46,8 +45,8 @@ see `aura-mcp-connect/README.md`.
 ## Documentation rules
 - **Folder READMEs are the map.** Before editing a folder, read its `README.md` if it has one.
   Current ones, under `aura-android/app/src/main/java/com/aura/aura_ui/`: `agentcore/` (the
-  agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`.
-  Also `benchmark/` (the AndroidWorld benchmark).
+  Android side of the agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`.
+  Also `aura-android/agent-core/` (the agent itself) and `benchmark/` (the AndroidWorld benchmark).
 - **Update the README in the same commit** when you add, remove, rename or repurpose anything it
   describes, then bump its **Last reviewed** date.
 - "Last reviewed" means *someone checked this doc against the code on that date*. Don't bump it

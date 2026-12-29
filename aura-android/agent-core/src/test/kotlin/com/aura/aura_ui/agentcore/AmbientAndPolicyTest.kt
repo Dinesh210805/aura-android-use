@@ -82,23 +82,23 @@ class AmbientAndPolicyTest {
 
     @Test
     fun `phone tools are classified by what they can do`() {
-        assertEquals(ToolRisk.READ, PhoneToolSource.riskOf("read_screen"))
-        assertEquals(ToolRisk.ACT, PhoneToolSource.riskOf("tap"))
-        assertEquals(ToolRisk.COMMIT, PhoneToolSource.riskOf("notification_action"))
-        assertEquals(ToolRisk.ACT, PhoneToolSource.riskOf("a_tool_nobody_classified"))
+        assertEquals(ToolRisk.READ, PhoneTools.riskOf("read_screen"))
+        assertEquals(ToolRisk.ACT, PhoneTools.riskOf("tap"))
+        assertEquals(ToolRisk.COMMIT, PhoneTools.riskOf("notification_action"))
+        assertEquals(ToolRisk.ACT, PhoneTools.riskOf("a_tool_nobody_classified"))
 
-        assertEquals(ToolHub.CORE, PhoneToolSource.toolsetOf("system_intent"))
-        assertEquals(ToolHub.SCREEN, PhoneToolSource.toolsetOf("tap"))
-        assertEquals("browser", PhoneToolSource.toolsetOf("browser_open"))
+        assertEquals(ToolHub.CORE, PhoneTools.toolsetOf("system_intent"))
+        assertEquals(ToolHub.SCREEN, PhoneTools.toolsetOf("tap"))
+        assertEquals("browser", PhoneTools.toolsetOf("browser_open"))
         // The direct routes load from the first request, so a call never starts by tapping.
-        assertEquals(ToolHub.CORE, PhoneToolSource.toolsetOf("resolve_contact"))
-        assertEquals(ToolHub.CORE, PhoneToolSource.toolsetOf("open_deeplink"))
-        assertEquals(ToolHub.CORE, PhoneToolSource.toolsetOf("find_files"))
-        assertEquals("phone", PhoneToolSource.toolsetOf("clipboard"))
+        assertEquals(ToolHub.CORE, PhoneTools.toolsetOf("resolve_contact"))
+        assertEquals(ToolHub.CORE, PhoneTools.toolsetOf("open_deeplink"))
+        assertEquals(ToolHub.CORE, PhoneTools.toolsetOf("find_files"))
+        assertEquals("phone", PhoneTools.toolsetOf("clipboard"))
 
-        assertEquals(Origin.WEB, PhoneToolSource.resultOriginOf("web_search"))
-        assertEquals(Origin.SCREEN, PhoneToolSource.resultOriginOf("tap"))
-        assertNull(PhoneToolSource.resultOriginOf("get_device_status"))
+        assertEquals(Origin.WEB, PhoneTools.resultOriginOf("web_search"))
+        assertEquals(Origin.SCREEN, PhoneTools.resultOriginOf("tap"))
+        assertNull(PhoneTools.resultOriginOf("get_device_status"))
     }
 
     @Test

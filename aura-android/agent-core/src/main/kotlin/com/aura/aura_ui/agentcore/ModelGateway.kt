@@ -1,6 +1,5 @@
 package com.aura.aura_ui.agentcore
 
-import android.content.Context
 import ai.koog.prompt.dsl.prompt
 import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
@@ -13,7 +12,6 @@ import com.aura.aura_ui.agent.llm.LlmEndpoint
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import com.aura.aura_ui.agent.llm.ProviderRegistry
 import com.aura.aura_ui.agent.llm.ThinkingSupport
-import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 
@@ -80,13 +78,17 @@ interface ModelProvider {
  * - While the main provider is down ([noteOutage]), [ModelRole.FAST] is the fallback's model. Without
  *   that every side job of the turn fails, and a press nobody could check asks the user each time.
  */
-class SavedSettingsModelProvider(context: Context, private val now: () -> Long = System::currentTimeMillis) : ModelProvider {
-    private val app = context.applicationContext
+class SavedSettingsModelProvider(
+    private val keyStore: () -> ProviderKeyStore,
+    /** The built-in providers and the ones the user added. */
+    private val endpoints: () -> List<LlmEndpoint>,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ModelProvider {
 
     override fun resolve(role: ModelRole): ResolvedModel? = when (role) {
-        ModelRole.MAIN -> runCatching { saved(ProviderKeyStore(app).getSelectedEndpointId(), sideJob = false) }.getOrNull()
+        ModelRole.MAIN -> runCatching { saved(keyStore().getSelectedEndpointId(), sideJob = false) }.getOrNull()
         ModelRole.FAST -> runCatching {
-            val main = ProviderKeyStore(app).getSelectedEndpointId()
+            val main = keyStore().getSelectedEndpointId()
             (if (outage?.covers(main, now()) == true) fallback(sideJob = true) else null) ?: saved(main, sideJob = true)
         }.getOrNull()
         ModelRole.LOCAL -> null
@@ -97,16 +99,14 @@ class SavedSettingsModelProvider(context: Context, private val now: () -> Long =
     private var outage: Outage? = null
 
     override fun noteOutage() {
-        outage = Outage(ProviderKeyStore(app).getSelectedEndpointId(), now())
+        outage = Outage(keyStore().getSelectedEndpointId(), now())
     }
 
     /** The first other provider with a key and a model, at the user's saved settings for it. */
     private fun fallback(sideJob: Boolean): ResolvedModel? {
-        val keys = ProviderKeyStore(app)
+        val keys = keyStore()
         val main = keys.getSelectedEndpointId()
-        val others = LlmEndpointCatalog.BUILTINS.map { it.id } +
-            CustomEndpointStore(EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME)).allEndpoints().map { it.id }
-        return others.distinct().filter { it != main }.firstNotNullOfOrNull { id -> runCatching { saved(id, sideJob) }.getOrNull() }
+        return endpoints().map { it.id }.distinct().filter { it != main }.firstNotNullOfOrNull { id -> runCatching { saved(id, sideJob) }.getOrNull() }
     }
 
     /**
@@ -114,7 +114,7 @@ class SavedSettingsModelProvider(context: Context, private val now: () -> Long =
      * must not pay for the reasoning the user chose for tasks.
      */
     private fun saved(endpointId: String, sideJob: Boolean): ResolvedModel? {
-        val keys = ProviderKeyStore(app)
+        val keys = keyStore()
         val endpoint = endpointFor(endpointId) ?: return null
         val apiKey = if (endpoint.requiresKey) keys.getKey(endpointId) ?: return null else ""
         // A keyless endpoint (a local server) counts only when the user picked a model for it.
@@ -143,8 +143,7 @@ class SavedSettingsModelProvider(context: Context, private val now: () -> Long =
 
     private fun endpointFor(id: String): LlmEndpoint? =
         LlmEndpointCatalog.builtinById(id)
-            ?: CustomEndpointStore(EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME)).allEndpoints()
-                .firstOrNull { it.id == id }
+            ?: endpoints().firstOrNull { it.id == id }
 }
 
 /** Provider [endpointId] was down at [atMs]. It is asked again [RETRY_MS] after the last turn saw it down. */

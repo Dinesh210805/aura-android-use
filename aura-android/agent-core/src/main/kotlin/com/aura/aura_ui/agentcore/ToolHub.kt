@@ -1,6 +1,5 @@
 package com.aura.aura_ui.agentcore
 
-import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import ai.koog.agents.core.annotation.InternalAgentsApi
 import ai.koog.agents.core.tools.Tool
 import ai.koog.agents.core.tools.ToolDescriptor
@@ -21,7 +20,6 @@ import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.bridge.BrowserSessionMode
 import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.tools.ScreenRead
-import com.aura.mcp.tools.ScreenSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -486,12 +484,14 @@ class ToolHub(
      */
     private val beforeScreenAction: suspend () -> Unit = {},
     /**
-     * A silent full read of the phone's screen ([ScreenSnapshot]) for the screen history, or null
+     * A silent full read of the phone's screen (`ScreenSnapshot`) for the screen history, or null
      * when there is no phone. Never moves the som_ids `tap` resolves against.
      */
     private val snapshot: suspend () -> ScreenRead? = { null },
     /** The rendered map ([AppMaps.render]) of the app a name or package names, or null when it has none. */
     private val appMap: suspend (app: String) -> String? = { null },
+    /** Milliseconds spent so far moving the on-screen arrow to its targets, for the run log's time table. */
+    private val glideTotalMs: () -> Long = { 0 },
     /** Runs when a turn becomes the one that has the phone ([claimPhone]): `PhoneToolSource.startTask`. */
     private val onPhoneClaimed: suspend () -> Unit = {},
 ) {
@@ -888,7 +888,7 @@ class ToolHub(
         suspend fun gated(raw: JsonObject): ToolOutcome {
             val args = argsFor(raw)
             if (spec.origin == ToolOrigin.PHONE) {
-                (raw[PhoneToolSource.SEEN_PARAM] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
+                (raw[PhoneTools.SEEN_PARAM] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
                     ?.let { turn.screens.annotate(it.take(MAX_NOTE_CHARS)) }
             }
             val wantsScreen = wantsScreen(args)
@@ -995,7 +995,7 @@ class ToolHub(
          *   error result, so a `do_steps` chain stops there.
          */
         private suspend fun askFirst(judged: Judged, verdict: Verdict.Ask, raw: JsonObject, argsText: String): ToolOutcome? {
-            val about = (raw[PhoneToolSource.ABOUT_PARAM] as? JsonPrimitive)?.contentOrNull
+            val about = (raw[PhoneTools.ABOUT_PARAM] as? JsonPrimitive)?.contentOrNull
             val card = when (spec.origin) {
                 ToolOrigin.CONNECTOR -> ApprovalCard.forConnector(judged, spec.toolset, connectorActions(raw), argsText)
                 ToolOrigin.NATIVE -> ApprovalCard.forOwnTool(judged, spec.name, argsText)
@@ -1103,7 +1103,7 @@ class ToolHub(
                 is Presses.Built.Check -> built.presses
             }
             // A connector has no agent's word; its server's own word takes that place.
-            val said = if (spec.declaresWrite) Effect.CHANGE else Effect.of((raw[PhoneToolSource.EFFECT_PARAM] as? JsonPrimitive)?.contentOrNull)
+            val said = if (spec.declaresWrite) Effect.CHANGE else Effect.of((raw[PhoneTools.EFFECT_PARAM] as? JsonPrimitive)?.contentOrNull)
             val started = System.nanoTime()
             // Every press is checked, so the log and the answer cover all of them; none at all is no answer.
             val checked = presses.map { effects?.effect(it) }
@@ -1166,7 +1166,7 @@ class ToolHub(
         /**
          * Splits a source call's [callMs] into `glide` (the cursor's lead, [glideMs]), `settle` (the
          * `settle_ms` the phone server writes into an action's result) and `action` (the rest).
-         * ponytail: [AuraAccessibilityService.GLIDE_MS] is process-wide, so a background turn
+         * ponytail: [glideTotalMs] is process-wide, so a background turn
          * acting at the same moment would mix in; pass the glide back per call if that shows up.
          */
         private fun noteCallTime(callMs: Long, glideMs: Long, resultText: String) {
@@ -1181,15 +1181,15 @@ class ToolHub(
             if (spec.origin == ToolOrigin.PHONE && spec.risk != ToolRisk.READ && !spec.name.startsWith(BROWSER_PREFIX)) {
                 beforeScreenAction()
             }
-            val glideBefore = AuraAccessibilityService.GLIDE_MS.get()
+            val glideBefore = glideTotalMs()
             val called = System.nanoTime()
             val result = try {
                 source.call(spec.name, onKnownPage(args), turn)
             } catch (e: Exception) {
                 rethrowIfCancelled(e)
                 SourceResult("${spec.name} failed: ${e.message ?: e::class.simpleName}", isError = true)
-            }.let { if (it.isError && PhoneAccess.OFF_ERROR in it.text) SourceResult(PhoneAccess.MODEL_MESSAGE, isError = true) else it }
-            noteCallTime(msSince(called), AuraAccessibilityService.GLIDE_MS.get() - glideBefore, result.text)
+            }.let { if (it.isError && PhoneTools.ACCESS_OFF_ERROR in it.text) SourceResult(PhoneTools.ACCESS_OFF_MESSAGE, isError = true) else it }
+            noteCallTime(msSince(called), glideTotalMs() - glideBefore, result.text)
             spec.resultOrigin?.let(turn.taint::mark)
             if (!result.isError) turn.seenLinks.result(spec.name, args.toString(), result.text)
             result.imagePng?.let(turn::stashImage)
@@ -1327,7 +1327,7 @@ class ToolHub(
         }.getOrDefault(emptyMap())
 
         /** What the agent adds to a phone call for AURA, not for the phone. */
-        private val NOTE_PARAMS = setOf(PhoneToolSource.SEEN_PARAM, PhoneToolSource.EFFECT_PARAM, PhoneToolSource.ABOUT_PARAM)
+        private val NOTE_PARAMS = setOf(PhoneTools.SEEN_PARAM, PhoneTools.EFFECT_PARAM, PhoneTools.ABOUT_PARAM)
 
         /** A `seen` note is one line; anything longer is cut before it reaches the screen history. */
         private const val MAX_NOTE_CHARS = 200

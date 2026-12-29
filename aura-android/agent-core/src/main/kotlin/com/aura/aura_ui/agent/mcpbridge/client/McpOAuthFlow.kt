@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agent.mcpbridge.client
 
-import android.util.Base64
+import java.util.Base64
 import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -48,12 +48,12 @@ object McpOAuthFlow {
 
     private fun randomUrlSafe(bytes: Int): String {
         val b = ByteArray(bytes).also { SecureRandom().nextBytes(it) }
-        return Base64.encodeToString(b, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 
     private fun s256(verifier: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
-        return Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
     private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")

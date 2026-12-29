@@ -1,6 +1,5 @@
 package com.aura.aura_ui.agentcore
 
-import android.content.Context
 import java.io.File
 import java.time.LocalDate
 import kotlinx.serialization.Serializable
@@ -354,25 +353,17 @@ data class ModelCall(
 
 /**
  * How long run logs stay on this phone: the steps, the pictures and the spans.
- * - Contract: [days] 0 means never delete.
- * - Reads/Writes: prefs `agentcore_logs`, key `keep_days`.
+ * - Contract: 0 days means never delete. Each app keeps the user's choice in its own settings.
  */
 object LogKeep {
     const val DEFAULT = 7L
     val CHOICES = listOf(1L, 7L, 30L, 90L, 0L)
-
-    fun days(context: Context): Long = prefs(context).getLong(KEY, DEFAULT)
-
-    fun set(context: Context, days: Long) = prefs(context).edit().putLong(KEY, days).apply()
 
     fun label(days: Long): String = when (days) {
         0L -> "Never delete"
         1L -> "1 day"
         else -> "$days days"
     }
-
-    private const val KEY = "keep_days"
-    private fun prefs(context: Context) = context.getSharedPreferences("agentcore_logs", Context.MODE_PRIVATE)
 }
 
 object RunLogBuilder {
@@ -480,7 +471,7 @@ object RunLogBuilder {
                     record.args?.takeIf { it.length > 2 }?.let { "sent" to it },
                     record.result?.takeIf { it.isNotBlank() }?.let { (if (record.ok) "got back" else "error") to it },
                 ),
-                note = argsOf(record)?.get(PhoneToolSource.SEEN_PARAM)?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank),
+                note = argsOf(record)?.get(PhoneTools.SEEN_PARAM)?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank),
             )
         }
         RunJournal.TYPE_SAY -> LogStep(record.atMs, LogKind.SAY, record.text.orEmpty())

@@ -1,6 +1,5 @@
 package com.aura.aura_ui.agentcore
 
-import android.content.Context
 import com.aura.aura_ui.agent.memory.PiiFirewall
 
 /**
@@ -68,9 +67,5 @@ class UiWords(private val words: Set<String>) {
         private val REPEATED_NAME = Regex("\\[name](?:\\s+\\[name])+")
 
         fun parse(text: String): UiWords = UiWords(text.lineSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet())
-
-        /** Fails: an unreadable asset gives an empty list, so every label is held back (closed). */
-        fun load(context: Context): UiWords =
-            parse(runCatching { context.assets.open("ui_words.txt").bufferedReader().use { it.readText() } }.getOrDefault(""))
     }
 }

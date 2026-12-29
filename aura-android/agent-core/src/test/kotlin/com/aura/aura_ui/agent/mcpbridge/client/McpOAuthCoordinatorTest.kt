@@ -4,10 +4,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class) // McpOAuthFlow.begin uses android.util.Base64
 class McpOAuthCoordinatorTest {
     private val oauth = McpAuthConfig.OAuth(
         authorizationEndpoint = "https://auth.example.com/authorize",

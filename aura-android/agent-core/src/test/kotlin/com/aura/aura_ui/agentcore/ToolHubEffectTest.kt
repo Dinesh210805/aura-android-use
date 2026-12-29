@@ -148,7 +148,7 @@ class ToolHubEffectTest {
 
     @Test
     fun `withEffect adds both and leaves the rest alone`() {
-        val d = PhoneToolSource.withEffect(toolSpec("tap").descriptor)
+        val d = PhoneTools.withEffect(toolSpec("tap").descriptor)
         assertEquals(listOf("effect", "about"), d.optionalParameters.map { it.name })
     }
 }

@@ -10,7 +10,7 @@ import org.junit.Test
 /** Step 8c: what the screen review sends to the model, and what it writes back. */
 class ScreenReviewTest {
 
-    private val words = UiWords.parse(File("src/main/assets/ui_words.txt").readText())
+    private val words = UiWords.parse(File("../app/src/main/assets/ui_words.txt").readText())
     private var clock = 1_000L
     private val journal = RunJournal(kotlin.io.path.createTempDirectory().toFile(), now = { clock++ })
     private val inputs = mutableListOf<String>()
@@ -83,7 +83,7 @@ class ScreenReviewTest {
 
     @Test
     fun `the word list loads, has no duplicates and holds no common given name`() {
-        val lines = File("src/main/assets/ui_words.txt").readLines().filter { it.isNotBlank() }
+        val lines = File("../app/src/main/assets/ui_words.txt").readLines().filter { it.isNotBlank() }
         assertTrue(lines.size > 1_000)
         assertEquals(lines.size, lines.toSet().size)
         val names = """grace will rose mark may june april august joy hope faith bill jack pat sue art rob max ray dawn

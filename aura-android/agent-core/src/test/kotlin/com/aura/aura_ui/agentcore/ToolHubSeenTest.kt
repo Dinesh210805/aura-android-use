@@ -32,7 +32,7 @@ class ToolHubSeenTest {
         override val id = "phone"
         override suspend fun list() = listOf(
             ToolSpec(ToolDescriptor("read_screen", "Look.", emptyList(), emptyList()), ToolRisk.READ, ToolOrigin.PHONE, ToolHub.SCREEN, Origin.SCREEN),
-            ToolSpec(PhoneToolSource.withSeen(tapDescriptor), ToolRisk.ACT, ToolOrigin.PHONE, ToolHub.SCREEN, Origin.SCREEN),
+            ToolSpec(PhoneTools.withSeen(tapDescriptor), ToolRisk.ACT, ToolOrigin.PHONE, ToolHub.SCREEN, Origin.SCREEN),
         )
         override suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult {
             if (name == "read_screen") return SourceResult("SEEN: Pro Expense | Add expense\nSCREEN 1x1\n| 3 Name |")
@@ -60,10 +60,10 @@ class ToolHubSeenTest {
 
     @Test
     fun `withSeen adds an optional seen and leaves the required parameters alone`() {
-        val d = PhoneToolSource.withSeen(tapDescriptor)
+        val d = PhoneTools.withSeen(tapDescriptor)
         assertEquals(tapDescriptor.requiredParameters, d.requiredParameters)
         assertEquals(listOf("seen"), d.optionalParameters.map { it.name })
-        assertEquals(d, PhoneToolSource.withSeen(d))
+        assertEquals(d, PhoneTools.withSeen(d))
     }
 
     @Test

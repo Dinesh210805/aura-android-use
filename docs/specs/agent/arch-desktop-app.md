@@ -97,7 +97,7 @@ moves files:
   - **Result (2026-12-29):** `:agent-core` 227, `:app` 1,820, `:mcp-server` 588: 2,635 tests, 0
     failures. The APK builds.
 
-- [ ] **3. The agent moves into `:agent-core`**
+- [x] **3. The agent moves into `:agent-core`**
   - **What changes:** moved from `agentcore/`: `AgentEngine`, `AgentModels`, `Ambient`, `AppMaps`,
     `Approvals`, `Btw`, `Cards`, `ComposioApps`, `ConnectorRisk`, `ContextAssembler`, `DoSteps`,
     `DocText`, `EffectCheck`, `Goals`, `Learning`, `McpOAuth`, `Memory`, `ModelGateway`, `Presses`,
@@ -129,6 +129,10 @@ moves files:
     `:app:testDebugUnitTest` pass and no test is lost;
     `grep -rnE "^import (android\.|dagger)" aura-android/agent-core/src` finds nothing;
     `:app:assembleDebug` succeeds.
+  - **Also moved:** `RunMarkdown.kt` and `ScreenPicture.kt`, cut out of the run log screens because the
+    journal's code and tests use them. The shared test helper is in `agent-core/src/testFixtures/`.
+  - **Result (2026-12-29):** `:agent-core` 550, `:app` 1,497, `:mcp-server` 588: 2,635 tests, 0
+    failures. The grep finds nothing. The APK builds.
 
 - [ ] **4. `aura chat`: the agent in a terminal**
   - **What changes:** `desktop/build.gradle.kts` (new) and, under

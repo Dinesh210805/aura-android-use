@@ -3,6 +3,8 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
+    // Fake tools and controls that the tests of :app and :desktop use too.
+    `java-test-fixtures`
 }
 
 java {
@@ -19,7 +21,9 @@ dependencies {
     api(libs.koog.agents)
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
-    implementation(libs.mcp.kotlin.sdk.client)
+    api(libs.mcp.kotlin.sdk.client)
+    // The tables and queries carry Room's annotations; each app builds its own database from them.
+    api("androidx.room:room-common:2.7.0")
     implementation(libs.ktor.client.okhttp)
     implementation(libs.okhttp)
     // Built into Android; a library everywhere else.
