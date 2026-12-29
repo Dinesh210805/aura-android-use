@@ -1,10 +1,6 @@
 package com.aura.aura_ui.mcp.bridge
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.aura.aura_ui.KeyValueStore
 import com.aura.aura_ui.agent.llm.GenerationConfig
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import kotlinx.serialization.decodeFromString
@@ -32,32 +28,11 @@ import kotlinx.serialization.json.Json
  * - Reads/Writes: `aura_secure_keys.xml`, excluded from backups (`backup_rules.xml`,
  *   `data_extraction_rules.xml`): a restored copy could not be decrypted on another phone.
  */
-class ProviderKeyStore(context: Context) {
-
-    /** Whether keys can be stored: false when the Keystore is broken on this phone. */
-    val isEncrypted: Boolean
-
-    private val prefs: SharedPreferences
-
-    init {
-        val encrypted = runCatching {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }
-        isEncrypted = encrypted.isSuccess
-        prefs = encrypted.getOrElse { t ->
-            Log.w(TAG, "EncryptedSharedPreferences unavailable, falling back to plain prefs", t)
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        }
-    }
+class ProviderKeyStore(
+    private val prefs: KeyValueStore,
+    /** Whether keys can be stored: false when this device cannot encrypt them. */
+    val isEncrypted: Boolean,
+) {
 
     /** Per-endpoint API key. Returns null when the user has not configured one. */
     fun getKey(endpointId: String): String? =
@@ -200,9 +175,8 @@ class ProviderKeyStore(context: Context) {
     }
 
     companion object {
-        private const val TAG = "ProviderKeyStore"
-        // Shared with TavilyKeyStore — same encrypted file, distinct key names.
-        private const val PREFS_NAME = "aura_secure_keys"
+        /** Shared with TavilyKeyStore: same encrypted file, distinct key names. */
+        const val PREFS_NAME = "aura_secure_keys"
         private const val KEY_SELECTED_PROVIDER = "provider_selected"
 
         private val JSON = Json { ignoreUnknownKeys = true }

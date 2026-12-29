@@ -260,6 +260,9 @@ dependencies {
     // On-device MCP server (Phase 1 — echo tool only)
     implementation(project(":mcp-server"))
 
+    // The agent itself, shared with the desktop app. No Android in it.
+    implementation(project(":agent-core"))
+
     // On-device AI agent framework — Koog 1.0.0 (JetBrains GA).
     // Umbrella artifact: agent core + MCP integration + provider clients.
     // KMP → Android .aar variant resolved automatically by Gradle.

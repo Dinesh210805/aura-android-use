@@ -11,7 +11,7 @@ package com.aura.aura_ui.agent.llm
  * Used by both [GeminiThinkingConfig] (the trace shim that enables thought summaries) and
  * [GenerationParams] (the user's thinking level), so they can never disagree on the field.
  */
-internal object GeminiThinkingWire {
+object GeminiThinkingWire {
 
     private val GENERATION = Regex("""\bgemini-(\d+(?:\.\d+)?)""")
 

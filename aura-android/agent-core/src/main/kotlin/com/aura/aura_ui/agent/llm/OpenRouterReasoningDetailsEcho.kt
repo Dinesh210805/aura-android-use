@@ -1,7 +1,6 @@
 package com.aura.aura_ui.agent.llm
 
-import android.util.Log
-import com.aura.aura_ui.BuildConfig
+import com.aura.aura_ui.AuraLog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -76,14 +75,14 @@ internal object OpenRouterReasoningDetailsEcho {
         val found = extractReasoningDetails(responseBody)
         if (found.isEmpty()) return
         synchronized(details) { found.forEach { (id, d) -> details[id] = d } }
-        if (BuildConfig.DEBUG) Log.i(TAG, "Captured reasoning_details for ${found.size} message(s)")
+        if (AuraLog.debug) AuraLog.i(TAG, "Captured reasoning_details for ${found.size} message(s)")
     }
 
     /** Re-injects stored details into [requestBody]; null when nothing changes. */
     fun injectIntoRequest(requestBody: String): String? {
         val snapshot = synchronized(details) { if (details.isEmpty()) return null else HashMap(details) }
         return injectReasoningDetails(requestBody, snapshot)?.also {
-            if (BuildConfig.DEBUG) Log.i(TAG, "Re-injected reasoning_details")
+            if (AuraLog.debug) AuraLog.i(TAG, "Re-injected reasoning_details")
         }
     }
 

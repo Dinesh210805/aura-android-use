@@ -15,12 +15,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.TimeUnit
 
 /** Verifies the `include_thoughts` injection shape (uses org.json → Robolectric). */
-@RunWith(RobolectricTestRunner::class)
 class GeminiThinkingConfigTest {
 
     @After

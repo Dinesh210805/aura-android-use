@@ -1,7 +1,6 @@
 package com.aura.aura_ui.agent.llm
 
-import android.util.Log
-import com.aura.aura_ui.BuildConfig
+import com.aura.aura_ui.AuraLog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -85,14 +84,14 @@ internal object GeminiThoughtSignatureRelay {
         val sigs = extractToolCallSignatures(responseBody)
         if (sigs.isEmpty()) return
         synchronized(signatures) { sigs.forEach { (id, sig) -> signatures[id] = sig } }
-        if (BuildConfig.DEBUG) Log.i(TAG, "Captured ${sigs.size} Gemini thought-signature(s)")
+        if (AuraLog.debug) AuraLog.i(TAG, "Captured ${sigs.size} Gemini thought-signature(s)")
     }
 
     /** Re-injects stored signatures into [requestBody]; null when nothing changes. */
     fun injectIntoRequest(requestBody: String): String? {
         val snapshot = synchronized(signatures) { if (signatures.isEmpty()) return null else HashMap(signatures) }
         return injectToolCallSignatures(requestBody, snapshot)?.also {
-            if (BuildConfig.DEBUG) Log.i(TAG, "Re-injected Gemini thought-signature(s)")
+            if (AuraLog.debug) AuraLog.i(TAG, "Re-injected Gemini thought-signature(s)")
         }
     }
 

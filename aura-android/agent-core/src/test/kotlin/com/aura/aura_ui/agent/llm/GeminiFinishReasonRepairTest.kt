@@ -4,8 +4,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Crash fix: Gemini 3.x thought-only responses arrive with `choices[0]` missing
@@ -14,7 +12,6 @@ import org.robolectric.RobolectricTestRunner
  * (observed in on-device runs 1783008241421 / 1783007902441). The repair injects
  * `finish_reason: "stop"` so deserialization survives.
  */
-@RunWith(RobolectricTestRunner::class)
 class GeminiFinishReasonRepairTest {
 
     @Test

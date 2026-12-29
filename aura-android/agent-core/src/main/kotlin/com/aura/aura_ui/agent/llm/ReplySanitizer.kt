@@ -15,7 +15,7 @@ package com.aura.aura_ui.agent.llm
  *
  * Pure and provider-agnostic — unit-tested in `ReplySanitizerTest`.
  */
-internal object ReplySanitizer {
+object ReplySanitizer {
 
     private const val TAG_NAMES = "think(?:ing)?|thought"
     private val PAIRED_BLOCK = Regex("(?is)<(?:$TAG_NAMES)>.*?</(?:$TAG_NAMES)>")

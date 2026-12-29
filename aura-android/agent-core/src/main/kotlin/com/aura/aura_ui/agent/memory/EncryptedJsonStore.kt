@@ -1,10 +1,7 @@
 package com.aura.aura_ui.agent.memory
 
-import android.content.Context
-import android.content.SharedPreferences
-import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.aura.aura_ui.AuraLog
+import com.aura.aura_ui.KeyValueStore
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -24,8 +21,8 @@ import kotlinx.serialization.json.Json
  *    holding user-derived PII (`aura_memory`, `aura_learnings`) opt in; durability-critical stores
  *    that carry less sensitive data (the run ledger) stay warn-only so they keep working.
  */
-class EncryptedJsonStore internal constructor(
-    private val prefs: SharedPreferences,
+class EncryptedJsonStore(
+    private val prefs: KeyValueStore,
     /** True when the at-rest AES cipher is active; false when we fell back to plaintext prefs. */
     val isEncrypted: Boolean,
     private val failClosedWhenUnencrypted: Boolean,
@@ -58,7 +55,7 @@ class EncryptedJsonStore internal constructor(
         prefs.edit().putString(key, raw).apply()
     }
 
-    fun keys(): Set<String> = prefs.all.keys
+    fun keys(): Set<String> = prefs.keys()
     fun clearAll() = prefs.edit().clear().apply()
 
     /**
@@ -67,37 +64,11 @@ class EncryptedJsonStore internal constructor(
      */
     private fun persistAllowed(key: String): Boolean {
         if (isEncrypted || !failClosedWhenUnencrypted) return true
-        Log.w(TAG, "refusing plaintext write to '$key' — keystore unavailable, store is fail-closed")
+        AuraLog.w(TAG, "refusing plaintext write to '$key' — keystore unavailable, store is fail-closed")
         return false
     }
 
     companion object {
         private const val TAG = "EncryptedJsonStore"
-
-        /**
-         * Build the store, transparently falling back to plaintext prefs if the Keystore is broken.
-         * Kept as an `invoke` operator so existing `EncryptedJsonStore(context, name)` call sites are
-         * unchanged; [failClosedWhenUnencrypted] is opt-in for PII stores.
-         */
-        operator fun invoke(
-            context: Context,
-            storeName: String,
-            failClosedWhenUnencrypted: Boolean = false,
-        ): EncryptedJsonStore {
-            var encrypted = true
-            val prefs: SharedPreferences = runCatching {
-                val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-                EncryptedSharedPreferences.create(
-                    context, storeName, key,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-                )
-            }.getOrElse {
-                encrypted = false
-                Log.w(TAG, "EncryptedSharedPreferences unavailable for '$storeName', plain fallback", it)
-                context.getSharedPreferences(storeName, Context.MODE_PRIVATE)
-            }
-            return EncryptedJsonStore(prefs, encrypted, failClosedWhenUnencrypted)
-        }
     }
 }

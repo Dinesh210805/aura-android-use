@@ -11,6 +11,8 @@ AURA is an Android app that automates the phone by voice or text. Everything run
 The code is in `aura-android/`:
 - `:app`: the app (UI, the on-device agent, accessibility and gesture execution)
 - `:mcp-server`: the tool server the app hosts in-process, i.e. the agent's action space
+- `:agent-core`: the agent, shared by the Android app and the desktop app (no Android). It holds the
+  model layer (`agent/llm/`) so far; `docs/specs/agent/arch-desktop-app.md` moves the rest in.
 - `:mcp-contract`: the plain types and safety policy the tool server and the agent share (no Android)
 
 `aura-mcp-connect/` is the desktop bridge (Node, MIT-licensed) that lets MCP clients on a
@@ -27,6 +29,7 @@ Run from `aura-android/` (`gradlew.bat` on Windows):
 ./gradlew :app:testDebugUnitTest
 ./gradlew :mcp-server:test
 ./gradlew :mcp-contract:test
+./gradlew :agent-core:test
 ```
 `:mcp-server` tests include the tool bench (`bench/ToolBenchTest`): adversarial scenarios run
 against a mock phone (`bench/MockPhone`, no emulator) and write `mcp-server/build/toolbench/report.html`.

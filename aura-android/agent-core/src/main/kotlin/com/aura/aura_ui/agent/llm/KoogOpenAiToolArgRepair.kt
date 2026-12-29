@@ -1,7 +1,6 @@
 package com.aura.aura_ui.agent.llm
 
-import android.util.Log
-import com.aura.aura_ui.BuildConfig
+import com.aura.aura_ui.AuraLog
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -82,7 +81,7 @@ internal object KoogOpenAiToolArgRepair {
         )
 
         if (!changed) return null
-        if (BuildConfig.DEBUG) Log.i(TAG, "Repaired Koog double-encoded tool-call arguments (#2095/#2096)")
+        if (AuraLog.debug) AuraLog.i(TAG, "Repaired Koog double-encoded tool-call arguments (#2095/#2096)")
         val newBody = json.encodeToString(JsonObject(root + ("messages" to newMessages))).toRequestBody(mediaType)
         return request.newBuilder().method(request.method, newBody).build()
     }

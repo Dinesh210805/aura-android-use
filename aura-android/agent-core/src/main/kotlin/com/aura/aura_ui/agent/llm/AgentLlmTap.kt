@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agent.llm
 
-import android.util.Log
+import com.aura.aura_ui.AuraLog
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -85,11 +85,11 @@ object AgentLlmTap {
     /** Called when a run starts, so its first call is not diffed against the previous run's last. */
     /** A stretch of the phrase instruction that survives JSON escaping unchanged. */
     private val RESEARCH_MARKER =
-        com.aura.aura_ui.agent.research.ResearchText.PHRASE_INSTRUCTION.substring(0, 60)
+        ResearchPrompts.PHRASE_INSTRUCTION.substring(0, 60)
 
     /** Same, for the call that reads a web page into a note (F9: it was logged as an agent turn). */
     private val RESEARCH_READ_MARKER =
-        com.aura.aura_ui.agent.research.ResearchText.EXTRACT_INSTRUCTION.substring(0, 60)
+        ResearchPrompts.EXTRACT_INSTRUCTION.substring(0, 60)
 
     fun resetPrefixProbe() { lastRequestBody = null }
 
@@ -147,7 +147,7 @@ object AgentLlmTap {
         if (u != null && !isResearch) {
             runCatching {
                 u(parseTokenUsage(usageObjectOrNull(responseBody)))
-            }.onFailure { Log.w(TAG, "Failed to parse token usage for budget", it) }
+            }.onFailure { AuraLog.w(TAG, "Failed to parse token usage for budget", it) }
         }
         if (s == null) return
         runCatching {
@@ -190,7 +190,7 @@ object AgentLlmTap {
                     purpose = researchPurpose,
                 ),
             )
-        }.onFailure { Log.w(TAG, "Failed to parse LLM call for tap", it) }
+        }.onFailure { AuraLog.w(TAG, "Failed to parse LLM call for tap", it) }
         if (!isResearch) lastRequestBody = requestBody
     }
 

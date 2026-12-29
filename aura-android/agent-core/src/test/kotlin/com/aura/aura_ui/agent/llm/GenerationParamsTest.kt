@@ -15,15 +15,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.TimeUnit
 
 /**
  * The wire mapping of user generation controls (D2 piece 2). These tests ARE the spec of each
  * provider's reasoning dialect + the byte-identical-when-default invariant. Uses org.json → Robolectric.
  */
-@RunWith(RobolectricTestRunner::class)
 class GenerationParamsTest {
 
     private val body = """{"model":"m","messages":[]}"""

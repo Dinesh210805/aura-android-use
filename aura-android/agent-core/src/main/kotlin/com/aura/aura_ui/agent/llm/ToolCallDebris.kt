@@ -40,7 +40,7 @@ package com.aura.aura_ui.agent.llm
  * tool surface large enough to provoke this in the first place — are separate work. This exists
  * because that work cannot make the guarantee this makes: *no tool-call syntax is ever spoken*.
  */
-internal object ToolCallDebris {
+object ToolCallDebris {
 
     /**
      * Markers that mean the text carries tool-call machinery.

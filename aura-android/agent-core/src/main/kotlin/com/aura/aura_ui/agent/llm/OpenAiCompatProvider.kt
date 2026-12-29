@@ -9,8 +9,7 @@ import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMProvider
 import ai.koog.prompt.llm.LLModel
 import com.aura.aura_ui.agent.strategy.AgentContextConfig
-import android.util.Log
-import com.aura.aura_ui.BuildConfig
+import com.aura.aura_ui.AuraLog
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -199,16 +198,16 @@ object OpenAiCompatProvider {
             addInterceptor { chain ->
                 val req = chain.request()
                 val reqBody = req.body?.let { Buffer().also { buf -> it.writeTo(buf) }.readUtf8() } ?: ""
-                if (BuildConfig.DEBUG) {
-                    Log.i("AuraAgentHttp", "→ ${req.method} ${req.url} (body ${reqBody.length} chars)")
-                    reqBody.chunked(3000).forEachIndexed { idx, c -> Log.i("AuraAgentHttp", "BODY[$idx] $c") }
+                if (AuraLog.debug) {
+                    AuraLog.i("AuraAgentHttp", "→ ${req.method} ${req.url} (body ${reqBody.length} chars)")
+                    reqBody.chunked(3000).forEachIndexed { idx, c -> AuraLog.i("AuraAgentHttp", "BODY[$idx] $c") }
                 }
                 val startedAt = System.currentTimeMillis()
                 val resp = chain.proceed(req)
-                if (BuildConfig.DEBUG) {
+                if (AuraLog.debug) {
                     // Error bodies carry the reason a retry follows (quota, overload); success bodies are not logged.
                     val why = if (resp.isSuccessful) "" else " " + runCatching { resp.peekBody(600).string() }.getOrDefault("").replace('\n', ' ')
-                    Log.w("AuraAgentHttp", "← ${resp.code} in ${System.currentTimeMillis() - startedAt}ms$why")
+                    AuraLog.w("AuraAgentHttp", "← ${resp.code} in ${System.currentTimeMillis() - startedAt}ms$why")
                 }
                 if (AgentLlmTap.isActive) {
                     val respBody = runCatching { resp.peekBody(Long.MAX_VALUE).string() }.getOrDefault("")

@@ -74,7 +74,7 @@ moves files:
   - **Result (2026-12-29):** before: `:app` 2,047 and `:mcp-server` 588, together **2,635**, 0 failures.
     After: the same 2,635, 0 failures.
 
-- [ ] **2. `:agent-core`, with the model layer in it**
+- [x] **2. `:agent-core`, with the model layer in it**
   - **What changes:** `agent-core/build.gradle.kts` (new). Moved from `:app`: the files in
     `agent/llm/` that `ProviderRegistry.chatModel` and `ModelCatalog` need, `ProviderKeyStore.kt`,
     `CustomEndpointStore.kt`, `EncryptedJsonStore.kt`. New: `KeyValueStore` (interface) and `AuraLog`.
@@ -90,8 +90,12 @@ moves files:
       same prefs files under the same names.
     - `AuraLog` replaces `android.util.Log` and `BuildConfig.DEBUG` in moved files. The Android app
       sends it to logcat at process start; until something is set it is silent.
+    - `AgentTraceTap.kt` stays in `:app`: only the old agent uses it. The two research prompts that
+      `AgentLlmTap` recognises move to `ResearchPrompts.kt` (new).
   - **Done when:** `:agent-core:test` and `:app:testDebugUnitTest` pass with no test lost, and
     `:app:assembleDebug` succeeds.
+  - **Result (2026-12-29):** `:agent-core` 227, `:app` 1,820, `:mcp-server` 588: 2,635 tests, 0
+    failures. The APK builds.
 
 - [ ] **3. The agent moves into `:agent-core`**
   - **What changes:** moved from `agentcore/`: `AgentEngine`, `AgentModels`, `Ambient`, `AppMaps`,

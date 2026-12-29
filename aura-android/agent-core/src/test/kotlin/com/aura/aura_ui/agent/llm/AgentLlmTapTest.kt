@@ -7,15 +7,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /**
  * Trace-v2 behavior of [AgentLlmTap]: split the system block out (so the logger can
  * store it once), keep only the per-turn delta as `prompt`, and surface
- * reasoning + finish_reason. Uses Robolectric because the tap parses with `org.json`.
+ * reasoning + finish_reason.
  */
-@RunWith(RobolectricTestRunner::class)
 class AgentLlmTapTest {
 
     @After fun tearDown() { AgentLlmTap.sink = null }
@@ -293,7 +290,7 @@ class AgentLlmTapTest {
             val req = JSONObject().put("model", "m").put(
                 "messages",
                 org.json.JSONArray()
-                    .put(JSONObject().put("role", "system").put("content", com.aura.aura_ui.agent.research.ResearchText.PHRASE_INSTRUCTION))
+                    .put(JSONObject().put("role", "system").put("content", ResearchPrompts.PHRASE_INSTRUCTION))
                     .put(JSONObject().put("role", "user").put("content", "text Amma I am late")),
             ).toString()
             val resp = """{"choices":[{"message":{"content":"send a message"}}],"usage":{"prompt_tokens":50,"completion_tokens":4,"total_tokens":54}}"""
@@ -311,7 +308,7 @@ class AgentLlmTapTest {
         val req = JSONObject().put("model", "m").put(
             "messages",
             org.json.JSONArray()
-                .put(JSONObject().put("role", "system").put("content", com.aura.aura_ui.agent.research.ResearchText.EXTRACT_INSTRUCTION))
+                .put(JSONObject().put("role", "system").put("content", ResearchPrompts.EXTRACT_INSTRUCTION))
                 .put(JSONObject().put("role", "user").put("content", "page text")),
         ).toString()
         val call = capture(req, """{"choices":[{"message":{"content":"NONE"}}]}""")
