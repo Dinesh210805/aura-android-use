@@ -1,7 +1,6 @@
 package com.aura.desktop.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +33,9 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.window.rememberWindowState
+import com.aura.aura_ui.ui.theme.AuraType
+import com.aura.aura_ui.ui.theme.LocalAura
+import com.aura.aura_ui.ui.theme.AuraUITheme
 import com.aura.aura_ui.agentcore.runMarkdown
 import com.aura.desktop.DesktopCore
 import java.awt.Desktop
@@ -56,7 +58,7 @@ fun openWindow(core: DesktopCore) = application {
     Tray(Mark, tray, "AURA", menu = { Item("Quit AURA", onClick = { close() }) })
     Window(onCloseRequest = { close() }, rememberWindowState(size = DpSize(1120.dp, 780.dp)), title = "AURA", icon = Mark) {
         LaunchedEffect(Unit) { window.minimumSize = Dimension(760, 520) }
-        AuraTheme(isSystemInDarkTheme()) { DeskView(desk) }
+        AuraUITheme { DeskView(desk) }
     }
 }
 

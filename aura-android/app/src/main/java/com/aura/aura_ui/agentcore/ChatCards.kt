@@ -63,6 +63,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -159,7 +160,7 @@ private fun FilesCard(card: ChatCard.Files) {
 private fun Thumbnail(file: ChatCard.FileItem, modifier: Modifier) {
     val aura = LocalAura.current
     val context = LocalContext.current
-    val picture by rememberBitmap(file.uri) { thumbnail(context, file.uri) }
+    val picture by rememberBitmap(file.uri) { thumbnail(context, file.uri)?.asImageBitmap() }
     Box(
         modifier.aspectRatio(1f).clip(AuraShape.Inner).background(aura.well)
             .combinedClickable(onClickLabel = "Open ${file.name}", onLongClickLabel = "Share", onLongClick = { share(context, file) }) { open(context, file) },
@@ -257,7 +258,7 @@ private fun ContactsCard(card: ChatCard.Contacts, onPick: (String) -> Unit) {
 private fun PersonRow(person: ChatCard.Person, onPick: ((String) -> Unit)?) {
     val aura = LocalAura.current
     val context = LocalContext.current
-    val photo by rememberBitmap(person.contactId) { contactPhoto(context, person.contactId) }
+    val photo by rememberBitmap(person.contactId) { contactPhoto(context, person.contactId)?.asImageBitmap() }
     Row(
         Modifier.fillMaxWidth().clip(AuraShape.Inner)
             .then(if (onPick != null) Modifier.clickable(onClickLabel = "Choose ${person.name}") { onPick(person.name) } else Modifier)

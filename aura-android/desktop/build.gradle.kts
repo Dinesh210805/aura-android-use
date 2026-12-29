@@ -18,6 +18,9 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
+// The screens both apps share; see shared-ui/README.md.
+sourceSets["main"].kotlin.srcDir("../shared-ui/src")
+
 application {
     applicationName = "aura"
     mainClass.set("com.aura.desktop.MainKt")
@@ -27,7 +30,8 @@ dependencies {
     implementation(project(":agent-core"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
+    implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
     implementation(libs.ktor.client.okhttp)
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
@@ -46,8 +50,11 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.2.1")
 }
 
-// The phone's own fonts, so there is one copy of them.
-tasks.processResources { from("../app/src/main/res/font") { into("font") } }
+// The phone's own fonts and mark, so there is one copy of them.
+tasks.processResources {
+    from("../app/src/main/res/font") { into("font") }
+    from("../app/src/main/res/drawable-nodpi/aura_mark.png")
+}
 
 tasks.startScripts {
     doLast {

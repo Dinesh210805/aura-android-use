@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agentcore.ItemKind
 import com.aura.aura_ui.agentcore.MemoryKind
 import com.aura.aura_ui.agentcore.TurnEnd
-import com.aura.desktop.ui.AuraTheme
+import com.aura.aura_ui.ui.theme.AuraUITheme
 import com.aura.desktop.ui.Desk
 import com.aura.desktop.ui.DeskView
 import com.aura.desktop.ui.Page
@@ -67,7 +67,7 @@ class WindowTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             desk = androidx.compose.runtime.remember { Desk(core, scope) }
-            AuraTheme(dark) { Box(Modifier.requiredSize(1000.dp, 740.dp).testTag("window")) { DeskView(desk) } }
+            AuraUITheme(dark) { Box(Modifier.requiredSize(1000.dp, 740.dp).testTag("window")) { DeskView(desk) } }
         }
     }
 

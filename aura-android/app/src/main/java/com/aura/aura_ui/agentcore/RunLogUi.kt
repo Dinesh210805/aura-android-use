@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -189,7 +190,7 @@ internal fun iconFor(kind: LogKind): ImageVector = when (kind) {
 @Composable
 internal fun Shot(file: File, box: List<Float>?, caption: String, width: Dp = 132.dp) {
     val aura = LocalAura.current
-    val picture by rememberBitmap(file.path) { BitmapFactory.decodeFile(file.path) }
+    val picture by rememberBitmap(file.path) { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }
     var full by remember(file.path) { mutableStateOf(false) }
     val bitmap = picture ?: return
     Box(

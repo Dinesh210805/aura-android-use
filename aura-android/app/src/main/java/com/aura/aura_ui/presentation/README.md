@@ -91,6 +91,9 @@ story view). Every build records, shows and exports the same full log.
 | `overlay/RunReportOverlay.kt` | The report card when a run ends (done, partial, failed, stopped, or a remote client went quiet) or the user presses Pause on a remote run. Draws the `end_session` `report` markdown via `overlay/ReportMarkdown.kt`, else AURA's reply, else the last steps. State comes from `services/RemoteRun.kt`, which also puts remote runs on the status strip and run controls. On-device runs reach it through `agent/OnDeviceReport.kt`: from `AuraAgent.runSpike`, and from the overlay when a task it ran drove the phone (`OnDeviceReport.forTurn`, steps in the cursor's words from `services/StepPill`). AURA's own reports are drawn on the prompt box in `VoiceAssistantOverlay` (this window is for remote runs). Tasks the chat handed off get a chat card instead, and benchmark runs none. The next task closes it. |
 
 ### `components/`
+`AuraKit`, `MonoComponents`, `MonoList`, `CapsuleComponents`, `AuraScreenScaffold`, `AuraSwitch`, `AiDisclaimer` and all of
+`ui/theme/` but `AuraAssets.kt` are in [`shared-ui/`](../../../../../../../../shared-ui/README.md), which the desktop app draws with too.
+
 | File | What it is |
 |---|---|
 | `MonoComponents.kt` | Primary/secondary pill buttons and other Mono basics. Use these before writing new ones. |
@@ -120,7 +123,7 @@ AURA's App info page, because Android gives apps no way to revoke their own gran
   `ShapePill`. (`Capsule` has its own `ShapeCard` at 22dp, for Capsule cards only.)
 - Every overlay window (prompt box, strip, question card, report card) follows the user's light or
   dark mode in the Classic style, never the sky: `overlayIsDark` / `overlayColors` /
-  `rememberOverlayDark` in `../ui/theme/AuraTheme.kt`. A theme change applies when a window is next shown.
+  `rememberOverlayDark` in `ui/theme/` (`AuraTheme.kt`, `AuraAssets.kt`). A theme change applies when a window is next shown.
 
 ## How to add a screen
 1. Create `screens/<area>/<Name>Screen.kt` (a ViewModel next to it only if it owns state).

@@ -79,6 +79,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -731,7 +732,7 @@ private fun GlassIconButton(icon: ImageVector, label: String, onClick: () -> Uni
 fun Avatar(profile: Profile, sizeDp: Int, onClick: (() -> Unit)? = null) {
     val aura = LocalAura.current
     val photo by rememberBitmap(profile.photoUrl) {
-        profile.photoUrl?.let { url -> URL(url).openStream().use(BitmapFactory::decodeStream) }
+        profile.photoUrl?.let { url -> URL(url).openStream().use(BitmapFactory::decodeStream)?.asImageBitmap() }
     }
     val initial = (profile.name ?: profile.email)?.take(1)?.uppercase()
     val picture = photo

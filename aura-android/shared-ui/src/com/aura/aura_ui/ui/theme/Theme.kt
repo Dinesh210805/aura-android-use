@@ -1,6 +1,5 @@
 package com.aura.aura_ui.ui.theme
 
-import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -8,14 +7,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.delay
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 
 /**
  * The root theme for every Compose surface in the app and the overlay.
@@ -23,8 +19,7 @@ import androidx.core.view.WindowCompat
  * - Contract: provides [LocalAura] and a Material colour scheme built from it, so Material
  *   components (switches, fields, dialogs, menus) match the custom ones. With [darkTheme] null
  *   it follows the user's choice in [AppearanceStore]; the overlay passes `true`.
- * - Reads/Writes: sets the status and navigation bar icon colours of the hosting Activity, when
- *   there is one. The overlay has no Activity window.
+ * - [SystemBars] is each app's own: on the phone it colours the status and navigation bar icons.
  */
 @Composable
 fun AuraUITheme(
@@ -54,21 +49,7 @@ fun AuraUITheme(
         auraColors(dark, accent, style, if (style == StyleChoice.SKY) SkyPalette.at(hour, dark) else null)
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        val activity = view.context as? Activity
-        if (activity != null) {
-            SideEffect {
-                runCatching {
-                    val controller = WindowCompat.getInsetsController(activity.window, view)
-                    // On the sky, the status bar sits on the sky's top and the nav bar on its pale
-                    // bottom, so their icons follow the sky rather than the mode.
-                    controller.isAppearanceLightStatusBars = colors.sky?.darkText ?: !dark
-                    controller.isAppearanceLightNavigationBars = colors.sky != null || !dark
-                }
-            }
-        }
-    }
+    SystemBars(colors, dark)
 
     CompositionLocalProvider(LocalAura provides colors) {
         MaterialTheme(colorScheme = colors.toMaterial(), typography = Typography, content = content)

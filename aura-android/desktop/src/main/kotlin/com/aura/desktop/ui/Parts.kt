@@ -39,6 +39,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.aura.aura_ui.ui.theme.AuraShape
+import com.aura.aura_ui.ui.theme.AuraType
+import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.agentcore.blocks
 
 // The small pieces every page of the window is made of.

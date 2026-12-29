@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.presentation.components.AuraDivider
@@ -47,7 +46,6 @@ import com.aura.aura_ui.ui.theme.ThemeChoice
  */
 @Composable
 fun AppearanceScreen() {
-    val context = LocalContext.current
     val aura = LocalAura.current
     val mode by AppearanceStore.theme.collectAsState()
     val style by AppearanceStore.style.collectAsState()
@@ -57,14 +55,14 @@ fun AppearanceScreen() {
         AuraSection(title = "Theme") {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StyleChoice.entries.forEach { choice ->
-                    ThemeTile(choice, choice == style, Modifier.weight(1f)) { AppearanceStore.setStyle(context, choice) }
+                    ThemeTile(choice, choice == style, Modifier.weight(1f)) { AppearanceStore.setStyle(choice) }
                 }
             }
         }
         AuraSection(title = "Mode") {
             ThemeChoice.entries.forEachIndexed { i, choice ->
                 if (i > 0) AuraDivider(16.dp)
-                AuraRow(choice.title, onClick = { AppearanceStore.setTheme(context, choice) }, trailing = {
+                AuraRow(choice.title, onClick = { AppearanceStore.setTheme(choice) }, trailing = {
                     if (choice == mode) Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = aura.label, modifier = Modifier.size(20.dp))
                 })
             }
@@ -76,7 +74,7 @@ fun AppearanceScreen() {
                     Box(
                         Modifier.size(36.dp).clip(CircleShape).background(choice.color(aura.isDark))
                             .border(if (on) 3.dp else 1.dp, if (on) aura.label.copy(alpha = 0.35f) else aura.hairline, CircleShape)
-                            .clickable(role = Role.RadioButton, onClickLabel = choice.title) { AppearanceStore.setAccent(context, choice) },
+                            .clickable(role = Role.RadioButton, onClickLabel = choice.title) { AppearanceStore.setAccent(choice) },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (on) Icon(Icons.Rounded.Check, contentDescription = "${choice.title}, selected", tint = choice.on(aura.isDark), modifier = Modifier.size(18.dp))

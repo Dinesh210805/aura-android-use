@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.aura.aura_ui.ui.theme.AuraShape
+import com.aura.aura_ui.ui.theme.AuraType
+import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agentcore.ApprovalMode

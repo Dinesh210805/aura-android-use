@@ -33,6 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.aura.aura_ui.ui.theme.AuraShape
+import com.aura.aura_ui.ui.theme.AuraType
+import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.agentcore.ChatHit
 import com.aura.aura_ui.agentcore.state
 import kotlinx.coroutines.launch

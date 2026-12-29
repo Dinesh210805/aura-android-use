@@ -46,16 +46,16 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.aura.aura_ui.R
 import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
+import com.aura.aura_ui.ui.theme.animationsOn
+import com.aura.aura_ui.ui.theme.auraMarkPainter
 import com.aura.aura_ui.ui.theme.LocalHaze
 import com.aura.aura_ui.ui.theme.auraCard
 import com.aura.aura_ui.ui.theme.auraBackground
@@ -159,7 +159,7 @@ fun BoxScope.SkyOrbits() {
     val aura = LocalAura.current
     val sky = aura.sky ?: return
     val line = sky.onSkyLine.copy(alpha = sky.onSkyLine.alpha * 0.7f)
-    val animate = remember { android.animation.ValueAnimator.areAnimatorsEnabled() }
+    val animate = remember { animationsOn() }
     val turn = if (animate) {
         val spin = rememberInfiniteTransition(label = "orbits")
         spin.animateFloat(0f, 360f, infiniteRepeatable(tween(48_000, easing = LinearEasing)), label = "turn").value
@@ -345,7 +345,7 @@ fun AuraHint(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun AuraMark(modifier: Modifier = Modifier, size: Dp = 24.dp, tint: Color = LocalAura.current.label) {
     Image(
-        painter = painterResource(R.drawable.aura_mark),
+        painter = auraMarkPainter(),
         contentDescription = "AURA",
         modifier = modifier.size(size),
         colorFilter = ColorFilter.tint(tint),

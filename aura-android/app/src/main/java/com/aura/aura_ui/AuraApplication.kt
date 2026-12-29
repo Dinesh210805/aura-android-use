@@ -21,7 +21,7 @@ class AuraApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.aura.aura_ui.ui.theme.AppearanceStore.hydrate(this)
+        com.aura.aura_ui.ui.theme.AppearanceStore.hydrate(getSharedPreferences("aura_appearance", MODE_PRIVATE).asStore())
         instance = this
         // Before the agent does anything: its log lines go to logcat, whole requests only in debug builds.
         AuraLog.debug = BuildConfig.DEBUG

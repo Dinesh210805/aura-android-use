@@ -1,39 +1,13 @@
 package com.aura.aura_ui.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.unit.sp
-import com.aura.aura_ui.R
-
-// Fonts ship in res/font (SIL Open Font License), so text never waits on a download or falls
-// back to the system face. Instrument Sans is variable (weight 400-700); each weight picks its
-// axis value, clamped to what the file has.
-@OptIn(ExperimentalTextApi::class)
-private fun sans(weight: FontWeight) = Font(
-    R.font.instrument_sans,
-    weight = weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight.coerceIn(400, 700))),
-)
-
-/** Instrument Sans: every piece of UI text. */
-val AuraBodyFamily = FontFamily(
-    sans(FontWeight.Normal),
-    sans(FontWeight.Medium),
-    sans(FontWeight.SemiBold),
-    sans(FontWeight.Bold),
-    sans(FontWeight.ExtraBold),
-)
 
 /** Display text uses the same face as the body; hierarchy comes from size and weight. */
 val AuraDisplayFamily = AuraBodyFamily
-
-/** Instrument Serif: the greeting and page titles, the app's editorial voice. One weight only. */
-val AuraSerifFamily = FontFamily(Font(R.font.instrument_serif, FontWeight.Normal))
 
 /** Code, ids and raw payloads. */
 val AuraMonoFamily = FontFamily.Monospace

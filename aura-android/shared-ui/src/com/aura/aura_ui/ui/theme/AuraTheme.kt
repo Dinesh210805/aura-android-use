@@ -1,7 +1,5 @@
 package com.aura.aura_ui.ui.theme
 
-import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,15 +20,17 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aura.aura_ui.KeyValueStore
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  *   through `rememberMonoScheme`, `Capsule.scheme` and `rememberWarmScheme`, which are derived
  *   from it. Colour carries meaning only (the accent, danger, warning). Text inside a card uses
  *   [AuraColors.label]; text on the page itself uses [AuraColors.onSky].
- * - Reads/Writes: prefs file [AppearanceStore.PREFS] (mode, theme and accent).
+ * - Reads/Writes: [AppearanceStore] (mode, theme and accent).
  * - Change together: `Theme.kt` (Material colours), `Type.kt` (fonts), `README.md` in `presentation/`.
  */
 data class AuraColors(
@@ -257,18 +257,6 @@ fun auraColors(dark: Boolean, accent: AccentChoice, style: StyleChoice = StyleCh
 val LocalAura = staticCompositionLocalOf { auraColors(dark = false, accent = AccentChoice.DEFAULT) }
 
 /**
- * Whether the overlay is dark: the user's Light, Dark or System choice. Readable outside Compose,
- * for the overlay windows a service builds from plain views.
- */
-fun overlayIsDark(context: Context): Boolean = when (AppearanceStore.theme.value) {
-    ThemeChoice.LIGHT -> false
-    ThemeChoice.DARK -> true
-    ThemeChoice.SYSTEM ->
-        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-}
-
-/**
  * The overlay's colours: the Classic look in the user's light or dark mode, never the sky. The
  * overlay floats over other apps, where a sky gradient would be a second wallpaper.
  */
@@ -294,11 +282,11 @@ val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
  * - Contract: [hydrate] once at process start; until then both are the defaults.
  */
 object AppearanceStore {
-    const val PREFS = "aura_appearance"
     private const val KEY_THEME = "theme"
     private const val KEY_ACCENT = "accent"
     private const val KEY_STYLE = "style"
 
+    private var store: KeyValueStore? = null
     private val _theme = MutableStateFlow(ThemeChoice.SYSTEM)
     private val _accent = MutableStateFlow(AccentChoice.DEFAULT)
     val theme: StateFlow<ThemeChoice> = _theme.asStateFlow()
@@ -307,26 +295,32 @@ object AppearanceStore {
     private val _style = MutableStateFlow(StyleChoice.CLASSIC)
     val style: StateFlow<StyleChoice> = _style.asStateFlow()
 
-    fun hydrate(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _theme.value = prefs.getString(KEY_THEME, null)?.let { name -> ThemeChoice.entries.firstOrNull { it.name == name } } ?: ThemeChoice.SYSTEM
-        _accent.value = prefs.getString(KEY_ACCENT, null)?.let { name -> AccentChoice.entries.firstOrNull { it.name == name } } ?: AccentChoice.DEFAULT
-        _style.value = prefs.getString(KEY_STYLE, null)?.let { name -> StyleChoice.entries.firstOrNull { it.name == name } } ?: StyleChoice.CLASSIC
+    fun hydrate(from: KeyValueStore) {
+        store = from
+        _theme.value = saved(KEY_THEME, ThemeChoice.entries) ?: ThemeChoice.SYSTEM
+        _accent.value = saved(KEY_ACCENT, AccentChoice.entries) ?: AccentChoice.DEFAULT
+        _style.value = saved(KEY_STYLE, StyleChoice.entries) ?: StyleChoice.CLASSIC
     }
 
-    fun setTheme(context: Context, choice: ThemeChoice) {
+    private fun <T : Enum<T>> saved(key: String, choices: List<T>): T? = store?.getString(key, null)?.let { name -> choices.firstOrNull { it.name == name } }
+
+    fun setTheme(choice: ThemeChoice) {
         _theme.value = choice
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_THEME, choice.name).apply()
+        save(KEY_THEME, choice)
     }
 
-    fun setStyle(context: Context, choice: StyleChoice) {
+    fun setStyle(choice: StyleChoice) {
         _style.value = choice
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_STYLE, choice.name).apply()
+        save(KEY_STYLE, choice)
     }
 
-    fun setAccent(context: Context, choice: AccentChoice) {
+    fun setAccent(choice: AccentChoice) {
         _accent.value = choice
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ACCENT, choice.name).apply()
+        save(KEY_ACCENT, choice)
+    }
+
+    private fun save(key: String, choice: Enum<*>) {
+        store?.edit()?.putString(key, choice.name)?.apply()
     }
 }
 
@@ -469,15 +463,21 @@ private object Grain {
     private const val GRAIN_SCALE = 3
     val tile: ImageBitmap by lazy {
         val random = java.util.Random(7)
-        val pixels = IntArray(SIZE * SIZE) {
-            val alpha = random.nextInt(12)
-            val shade = if (random.nextBoolean()) 255 else 0
-            android.graphics.Color.argb(alpha, shade, shade, shade)
-        }
-        val tile = Bitmap.createBitmap(pixels, SIZE, SIZE, Bitmap.Config.ARGB_8888)
         // Why scale: MilkLogger's tile is laid out in logical pixels, so each speck is about 3
         // device pixels wide. Drawn 1:1 here it would vanish on a dense screen.
-        Bitmap.createScaledBitmap(tile, SIZE * GRAIN_SCALE, SIZE * GRAIN_SCALE, false).asImageBitmap()
+        val side = SIZE * GRAIN_SCALE
+        val tile = ImageBitmap(side, side)
+        val canvas = Canvas(tile)
+        val paint = Paint().apply { isAntiAlias = false }
+        repeat(SIZE * SIZE) { at ->
+            val alpha = random.nextInt(12)
+            val shade = if (random.nextBoolean()) 255 else 0
+            paint.color = Color(shade, shade, shade, alpha)
+            val x = (at % SIZE * GRAIN_SCALE).toFloat()
+            val y = (at / SIZE * GRAIN_SCALE).toFloat()
+            canvas.drawRect(x, y, x + GRAIN_SCALE, y + GRAIN_SCALE, paint)
+        }
+        tile
     }
 }
 
@@ -486,9 +486,9 @@ private object Grain {
  * - Contract: the value is null until [load] returns, and stays null when it fails or throws.
  */
 @Composable
-fun rememberBitmap(key: Any?, load: suspend () -> Bitmap?): State<ImageBitmap?> =
+fun rememberBitmap(key: Any?, load: suspend () -> ImageBitmap?): State<ImageBitmap?> =
     produceState<ImageBitmap?>(initialValue = null, key) {
-        value = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull()?.asImageBitmap() }
+        value = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() }
     }
 
 /** The older palettes, derived from [AuraColors] so screens written against them follow the theme. */

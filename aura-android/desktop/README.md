@@ -41,7 +41,7 @@ environment.
 | `ui/Window.kt` | The window, its tray icon, and one task's log. |
 | `ui/Desk.kt` | What is open and which tasks run. |
 | `ui/Sidebar.kt`, `ui/Chat.kt`, `ui/Settings.kt`, `ui/Parts.kt` | The pages and their shared pieces. |
-| `ui/Theme.kt` | The phone's Classic colours and type. Change together with `ui/theme/AuraTheme.kt` in `:app`. The fonts are read from `:app`'s `res/font`. |
+| `AuraAssets.kt` | The fonts and the mark for the shared look in [`shared-ui/`](../shared-ui/README.md). Both are read from `:app`'s `res/`. |
 
 ## Tests
 `./gradlew :desktop:test` runs the real engine and database against a local fake provider
