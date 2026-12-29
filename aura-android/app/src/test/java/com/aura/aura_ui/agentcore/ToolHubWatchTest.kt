@@ -3,7 +3,7 @@ package com.aura.aura_ui.agentcore
 import ai.koog.agents.core.tools.ToolDescriptor
 import com.aura.aura_ui.uistream.ScreenIdle
 import com.aura.mcp.cache.ScreenActivity
-import com.aura.mcp.tools.ScreenSnapshot
+import com.aura.mcp.tools.ScreenRead
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -31,7 +31,7 @@ class ToolHubWatchTest {
         broker = UserBroker(),
         snapshot = {
             reads.incrementAndGet()
-            ScreenSnapshot.Snapshot("app", "SEEN: app | screen $screen", screen, screen, false)
+            ScreenRead("app", "SEEN: app | screen $screen", screen, screen, false)
         },
     )
 

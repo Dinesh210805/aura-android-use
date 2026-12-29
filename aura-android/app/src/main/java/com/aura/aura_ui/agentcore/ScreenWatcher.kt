@@ -1,7 +1,7 @@
 package com.aura.aura_ui.agentcore
 
 import com.aura.aura_ui.uistream.ScreenIdle
-import com.aura.mcp.tools.ScreenSnapshot
+import com.aura.mcp.tools.ScreenRead
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.coroutineContext
@@ -23,8 +23,8 @@ import kotlin.coroutines.coroutineContext
  * - Fails: a null read (accessibility off) records nothing and waits for the next event.
  */
 class ScreenWatcher(
-    private val read: suspend () -> ScreenSnapshot.Snapshot?,
-    private val onScreen: suspend (ScreenSnapshot.Snapshot) -> Boolean,
+    private val read: suspend () -> ScreenRead?,
+    private val onScreen: suspend (ScreenRead) -> Boolean,
     private val onLimit: suspend () -> Unit = {},
     private val lastEventMs: () -> Long = { ScreenIdle.lastEventMs },
     private val now: () -> Long = System::currentTimeMillis,

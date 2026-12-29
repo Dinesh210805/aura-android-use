@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agentcore
 
-import com.aura.mcp.tools.ScreenSnapshot
+import com.aura.mcp.tools.ScreenRead
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,7 +14,7 @@ class ScreenHistoryTest {
     private val fareChanged = "SEEN: com.ubercab | UberGo ₹598\nSCREEN 1080x2400\nCHANGES since your last look; som_ids of unchanged elements are the same.\n~ 1 UberGo ₹598"
 
     private fun snap(text: String, content: Long, pkg: String = "com.ubercab", blind: Boolean = false) =
-        ScreenSnapshot.Snapshot(pkg, text, content, layoutKey = 0, blind = blind)
+        ScreenRead(pkg, text, content, layoutKey = 0, blind = blind)
 
     @Test
     fun `every screen is the next id on one timeline`() {

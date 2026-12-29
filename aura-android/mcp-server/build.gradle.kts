@@ -41,6 +41,8 @@ android {
 }
 
 dependencies {
+    // The types the agent and this server share. `api`, so :app sees them through this module.
+    api(project(":mcp-contract"))
     implementation(libs.mcp.kotlin.sdk.server)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)

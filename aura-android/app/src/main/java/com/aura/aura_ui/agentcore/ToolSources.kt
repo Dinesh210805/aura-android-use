@@ -35,6 +35,7 @@ import com.aura.mcp.server.InProcessMcpHandle
 import com.aura.mcp.server.InProcessMcpServer
 import com.aura.mcp.server.McpToolScopes
 import com.aura.mcp.server.SensitivePolicy
+import com.aura.mcp.tools.ScreenRead
 import com.aura.mcp.tools.ScreenSnapshot
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -146,7 +147,7 @@ class PhoneToolSource(context: Context) : ToolSource {
      *   `read_screen` out of sensitive apps. A blocked app's screen keeps only its package, judged
      *   from the snapshot's own package so a switch between check and read can't slip through.
      */
-    suspend fun snapshot(): ScreenSnapshot.Snapshot? {
+    suspend fun snapshot(): ScreenRead? {
         val snap = ScreenSnapshot.read(uiTree) ?: return null
         val blocked = snap.pkg.isEmpty() || SensitivePolicy.screenPackage(snap.pkg) is SensitivePolicy.Decision.Block
         return if (blocked) snap.copy(text = "SEEN: ${snap.pkg} | $HIDDEN_SCREEN", frame = "") else snap

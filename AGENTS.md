@@ -2,7 +2,7 @@
 
 > **Keep this file current.** Update it in the same commit as any change it describes.
 >
-> **Last reviewed:** 2026-12-24.
+> **Last reviewed:** 2026-12-29.
 
 Instructions for AI coding agents (and humans) working in this repo.
 
@@ -11,6 +11,7 @@ AURA is an Android app that automates the phone by voice or text. Everything run
 The code is in `aura-android/`:
 - `:app`: the app (UI, the on-device agent, accessibility and gesture execution)
 - `:mcp-server`: the tool server the app hosts in-process, i.e. the agent's action space
+- `:mcp-contract`: the plain types and safety policy the tool server and the agent share (no Android)
 
 `aura-mcp-connect/` is the desktop bridge (Node, MIT-licensed) that lets MCP clients on a
 computer reach the phone.
@@ -25,6 +26,7 @@ Run from `aura-android/` (`gradlew.bat` on Windows):
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
 ./gradlew :mcp-server:test
+./gradlew :mcp-contract:test
 ```
 `:mcp-server` tests include the tool bench (`bench/ToolBenchTest`): adversarial scenarios run
 against a mock phone (`bench/MockPhone`, no emulator) and write `mcp-server/build/toolbench/report.html`.

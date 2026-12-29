@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agentcore
 
-import com.aura.mcp.tools.ScreenSnapshot
+import com.aura.mcp.tools.ScreenRead
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -77,7 +77,7 @@ class ScreenHistory(
      * one. Returns null when [text] is not a screen.
      */
     @Synchronized
-    fun record(text: String, snap: ScreenSnapshot.Snapshot? = null, hidden: Boolean = false): Recorded? {
+    fun record(text: String, snap: ScreenRead? = null, hidden: Boolean = false): Recorded? {
         val caption = captionOf(text) ?: return null
         val body = text.lines().filterNot(::isHeader)
         if (!body.any { NO_CHANGES in it } && bodies.add(body.hashCode())) distinct++
@@ -94,7 +94,7 @@ class ScreenHistory(
 
     /** Record a screen nobody asked to read; null when it repeats the newest entry. */
     @Synchronized
-    fun passed(snap: ScreenSnapshot.Snapshot, hidden: Boolean = false): Entry? {
+    fun passed(snap: ScreenRead, hidden: Boolean = false): Entry? {
         val newest = entries.lastOrNull()
         if (newest != null && sameContent(newest, snap)) return null
         return append(captionOf(snap.text).orEmpty(), snap.text, byModel = false, snap, hidden)
@@ -125,7 +125,7 @@ class ScreenHistory(
         entries[entries.lastIndex] = newest.copy(note = note)
     }
 
-    private fun append(caption: String, text: String, byModel: Boolean, snap: ScreenSnapshot.Snapshot?, hidden: Boolean): Entry {
+    private fun append(caption: String, text: String, byModel: Boolean, snap: ScreenRead?, hidden: Boolean): Entry {
         val earlier = snap?.takeIf { !it.blind }?.let { s -> entries.lastOrNull { !it.blind && it.pkg == s.pkg && it.contentKey == s.contentKey } }
         val entry = Entry(
             id = "S${next++}", caption = caption, text = text, byModel = byModel, full = snap?.text,
@@ -138,7 +138,7 @@ class ScreenHistory(
     }
 
     /** Same screen as [e]: equal content in the same app, or both blind there (their keys mean nothing). */
-    private fun sameContent(e: Entry, snap: ScreenSnapshot.Snapshot): Boolean = when {
+    private fun sameContent(e: Entry, snap: ScreenRead): Boolean = when {
         e.pkg != snap.pkg -> false
         snap.blind || e.blind -> snap.blind && e.blind
         else -> e.contentKey == snap.contentKey

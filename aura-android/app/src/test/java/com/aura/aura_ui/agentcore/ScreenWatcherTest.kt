@@ -1,6 +1,6 @@
 package com.aura.aura_ui.agentcore
 
-import com.aura.mcp.tools.ScreenSnapshot
+import com.aura.mcp.tools.ScreenRead
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -14,7 +14,7 @@ class ScreenWatcherTest {
     private val history = ScreenHistory()
 
     private fun watcher() = ScreenWatcher(
-        read = { reads++; ScreenSnapshot.Snapshot("app", "SEEN: app | screen $screen", screen, screen, false) },
+        read = { reads++; ScreenRead("app", "SEEN: app | screen $screen", screen, screen, false) },
         onScreen = { history.passed(it) != null },
         lastEventMs = { lastEvent },
         now = { clock },

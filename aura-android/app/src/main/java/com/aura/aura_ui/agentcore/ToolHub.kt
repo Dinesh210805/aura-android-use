@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicReference
 import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.bridge.BrowserSessionMode
 import com.aura.mcp.cache.ScreenControl
+import com.aura.mcp.tools.ScreenRead
 import com.aura.mcp.tools.ScreenSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -488,7 +489,7 @@ class ToolHub(
      * A silent full read of the phone's screen ([ScreenSnapshot]) for the screen history, or null
      * when there is no phone. Never moves the som_ids `tap` resolves against.
      */
-    private val snapshot: suspend () -> ScreenSnapshot.Snapshot? = { null },
+    private val snapshot: suspend () -> ScreenRead? = { null },
     /** The rendered map ([AppMaps.render]) of the app a name or package names, or null when it has none. */
     private val appMap: suspend (app: String) -> String? = { null },
     /** Runs when a turn becomes the one that has the phone ([claimPhone]): `PhoneToolSource.startTask`. */
