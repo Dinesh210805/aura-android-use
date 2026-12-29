@@ -18,7 +18,7 @@ import com.aura.aura_ui.accessibility.RestrictedAppAccessibilityGate
  *   service has connected. [openSettings] opens the accessibility list with AURA's row picked
  *   out where Settings supports it (an app cannot open AURA's own switch directly).
  * - Change together: `PhoneTools.ACCESS_OFF_ERROR` (the server's text `ToolHub.dispatch` rewrites), `AccessChip` in
- *   `ChatUi.kt`, the Accessibility row in `MonoSettingsScreen.kt`.
+ *   `PhoneChat.kt`, the Accessibility row in `MonoSettingsScreen.kt`.
  */
 object PhoneAccess {
     fun isOn(context: Context): Boolean = runCatching {

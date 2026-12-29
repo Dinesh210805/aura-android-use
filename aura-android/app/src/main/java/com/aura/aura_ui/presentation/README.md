@@ -49,7 +49,7 @@ presentation/
 ### Routes → screens
 | Route | Screen |
 |---|---|
-| `home` | `agentcore/ChatUi.kt` (outside this folder): the chat with the agent. The bottom bar is hidden here; the chat's drawer links to the other screens |
+| `home` | `agentcore/PhoneChat.kt` (outside this folder): the chat with the agent. The bottom bar is hidden here; the chat's drawer links to the other screens |
 | `home/dashboard` | `screens/home/AuraHomeScreen.kt` (+ `AppPromptMarquee.kt`, the scrolling example prompts): the status dashboard, opened from the chat's drawer |
 | `agent` | `screens/agent/AgentHubScreen.kt`, the hub linking to everything below |
 | `agent/brain` | `ProviderSettingsScreen.kt`: LLM provider, model and keys |

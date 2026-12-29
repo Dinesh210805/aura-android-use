@@ -1,14 +1,8 @@
 package com.aura.aura_ui.agentcore
 
-import android.content.ContentResolver
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.Build
-import android.util.LruCache
-import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import com.aura.aura_ui.platform.Platform
+import com.aura.aura_ui.platform.platform
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,10 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,7 +59,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AttachmentRail(items: List<Attachment>, onRemove: ((Attachment) -> Unit)? = null, modifier: Modifier = Modifier, wrap: Boolean = false) {
     var open by remember { mutableStateOf<Attachment?>(null) }
-    val context = LocalContext.current
+    val platform = platform()
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     val layout: @Composable (@Composable () -> Unit) -> Unit = if (wrap) {
         { content -> androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() } }
@@ -76,7 +68,7 @@ fun AttachmentRail(items: List<Attachment>, onRemove: ((Attachment) -> Unit)? = 
     }
     layout {
         items.forEach { item ->
-            val onOpen = { if (item.isImage) open = item else openFile(context, item) }
+            val onOpen = { if (item.isImage) open = item else platform.openFile(item.uri, item.mimeType) }
             Box {
                 if (item.isImage) ImageThumb(item.uri, THUMB, onOpen) else FileChip(item, onOpen)
                 onRemove?.let { remove ->
@@ -95,9 +87,9 @@ fun AttachmentRail(items: List<Attachment>, onRemove: ((Attachment) -> Unit)? = 
 @Composable
 private fun ImageThumb(uri: String, size: Dp, onClick: () -> Unit) {
     val aura = LocalAura.current
-    val bitmap = rememberBitmap(uri, size)
+    val bitmap = rememberPicture(uri, size)
     Box(Modifier.size(size).clip(AuraShape.Inner).background(aura.well).clickable(onClickLabel = "Open image", onClick = onClick)) {
-        bitmap?.let { Image(it.asImageBitmap(), contentDescription = "Attached image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        bitmap?.let { Image(it, contentDescription = "Attached image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
     }
 }
 
@@ -125,19 +117,19 @@ private fun FileChip(item: Attachment, onClick: () -> Unit) {
 private fun FullImage(item: Attachment, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Close", onClick = onDismiss), contentAlignment = Alignment.Center) {
-            rememberBitmap(item.uri, FULL)?.let {
-                Image(it.asImageBitmap(), contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            rememberPicture(item.uri, FULL)?.let {
+                Image(it, contentDescription = item.displayName, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             }
         }
     }
 }
 
 @Composable
-private fun rememberBitmap(uri: String, size: Dp): Bitmap? {
-    val context = LocalContext.current
+private fun rememberPicture(uri: String, size: Dp): ImageBitmap? {
+    val platform = platform()
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val bitmap by produceState<Bitmap?>(Thumbnails.cached(uri, px), uri, px) {
-        if (value == null) value = withContext(Dispatchers.IO) { Thumbnails.load(context.contentResolver, uri, px) }
+    val bitmap by produceState<ImageBitmap?>(Thumbnails.cached(uri, px), uri, px) {
+        if (value == null) value = withContext(Dispatchers.IO) { Thumbnails.load(platform, uri, px) }
     }
     return bitmap
 }
@@ -166,48 +158,31 @@ private fun fileIcon(mime: String): ImageVector = when {
     else -> Icons.Outlined.InsertDriveFile
 }
 
-private fun openFile(context: Context, item: Attachment) {
-    val view = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.uri), item.mimeType)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(Intent.createChooser(view, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
-
 /**
- * Decoded pictures for the chat, at most [px] on the long side.
- * - Contract: [load] is blocking; call it off the main thread. Null when the URI is gone or not an image.
+ * Decoded pictures for the chat.
+ * - Contract: [load] is blocking; call it off the main thread. Null when the file is gone or not a picture.
  */
-internal object Thumbnails {
-    private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
-    }
-
-    fun cached(uri: String, px: Int): Bitmap? = cache.get("$px:$uri")
-
-    fun load(resolver: ContentResolver, uri: String, px: Int): Bitmap? {
-        cached(uri, px)?.let { return it }
-        val parsed = Uri.parse(uri)
-        val bitmap = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.loadThumbnail(parsed, Size(px, px), null)
-            } else {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                val sample = sampleSize(bounds.outWidth, bounds.outHeight, px)
-                resolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-            }
-        }.getOrNull() ?: return null
-        cache.put("$px:$uri", bitmap)
-        return bitmap
-    }
-
+private object Thumbnails {
     private const val CACHE_BYTES = 16 * 1024 * 1024
-}
+    private val cache = LinkedHashMap<String, ImageBitmap>(16, 0.75f, true)
 
-/** The largest power of two that keeps the long side at or above [px]. Pure. */
-internal fun sampleSize(width: Int, height: Int, px: Int): Int {
-    var sample = 1
-    while (maxOf(width, height) / (sample * 2) >= px) sample *= 2
-    return sample
+    @Synchronized
+    fun cached(uri: String, px: Int): ImageBitmap? = cache["$px:$uri"]
+
+    fun load(platform: Platform, uri: String, px: Int): ImageBitmap? =
+        cached(uri, px) ?: runCatching { platform.picture(uri, px) }.getOrNull()?.also { keep("$px:$uri", it) }
+
+    /** Lets go of the pictures not looked at for longest when the kept ones get too big. */
+    @Synchronized
+    private fun keep(key: String, picture: ImageBitmap) {
+        cache[key] = picture
+        var bytes = cache.values.sumOf { it.width * it.height * 4L }
+        val oldest = cache.entries.iterator()
+        while (bytes > CACHE_BYTES && oldest.hasNext()) {
+            bytes -= oldest.next().value.let { it.width * it.height * 4L }
+            oldest.remove()
+        }
+    }
 }
 
 private val THUMB = 72.dp

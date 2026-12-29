@@ -12,7 +12,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,7 +31,14 @@ import com.aura.aura_ui.agentcore.TurnEnd
 import com.aura.aura_ui.ui.theme.AuraUITheme
 import com.aura.desktop.ui.Desk
 import com.aura.desktop.ui.DeskView
-import com.aura.desktop.ui.Page
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.rightClick
+import com.aura.aura_ui.presentation.navigation.AuraRoutes
+import org.junit.Assert.assertFalse
 import java.io.File
 import javax.imageio.ImageIO
 import kotlinx.coroutines.flow.first
@@ -61,7 +67,6 @@ class WindowTest {
 
     @Before
     fun open() {
-        // Nothing listens on port 1, so a phone bridge running on this PC stays out of the test.
         core = testCore(folder.root)
         provider.useIn(core)
         rule.setContent {
@@ -88,7 +93,7 @@ class WindowTest {
         ImageIO.write(rule.onNodeWithTag("window").captureToImage().toAwtImage(), "png", file)
     }
 
-    private fun items(kind: ItemKind) = runBlocking { core.threads.items(desk.chat!!).first() }.filter { it.kind == kind.name }
+    private fun items(kind: ItemKind) = runBlocking { core.threads.items(desk.chat.current.value!!).first() }.filter { it.kind == kind.name }
 
     @Test
     fun `sending a message shows the reply`() {
@@ -100,9 +105,11 @@ class WindowTest {
         picture("chat")
         rule.waitUntil(20_000) { core.telemetry.recent(1).single().modelCalls == 1 }
         rule.onNodeWithText("View log").performClick()
+        waitFor("Run log")
         waitFor("What is the capital of France?")
-        waitFor("Back to the chat")
         picture("log")
+        rule.onNodeWithContentDescription("Back").performClick()
+        waitFor("On the Seine")
     }
 
     @Test
@@ -119,7 +126,8 @@ class WindowTest {
         provider.calls("schedule_task", """{"prompt":"Tell me the top story","daily_at":"08:00"}""").says("Okay, I won't.")
         send("Every day at 8, tell me the top story")
         waitFor("Needs your OK")
-        waitFor("Waiting for you")
+        // On the card and in the status line, which must not say the step was done.
+        rule.waitUntil(20_000) { rule.onAllNodesWithText("Waiting for you").fetchSemanticsNodes().size == 2 }
         picture("card")
         rule.onNodeWithText("Cancel").performClick()
         waitFor("Okay, I won't.")
@@ -133,7 +141,7 @@ class WindowTest {
         rule.waitUntil(20_000) { provider.requests.isNotEmpty() }
         rule.onNodeWithContentDescription("Stop").performClick()
         waitFor("Stopped")
-        rule.waitUntil(20_000) { desk.working.isEmpty() }
+        rule.waitUntil(20_000) { !desk.chat.running.value }
         assertEquals(TurnEnd.CANCELLED.name, items(ItemKind.RUN).single().tool)
     }
 
@@ -144,17 +152,69 @@ class WindowTest {
             core.threads.create("Rent").id
         }
         waitFor("Rent")
-        rule.onNodeWithContentDescription("Options for Rent").performClick()
+        picture("empty")
+        rule.onNodeWithText("Rent").performMouseInput { rightClick() }
         rule.onNodeWithText("Rename").performClick()
-        rule.onNode(hasSetTextAction() and hasContentDescription("Chat name")).performTextInput("July ")
+        rule.onNode(hasSetTextAction() and hasContentDescription("Name")).performTextReplacement("July rent")
         rule.onNodeWithText("Save").performClick()
-        rule.waitUntil(20_000) { "July" in runBlocking { core.threads.thread(id)!!.title } }
+        rule.waitUntil(20_000) { runBlocking { core.threads.thread(id)!!.title } == "July rent" }
+        rule.onNodeWithText("View all").performClick()
+        waitFor("Today")
+        picture("chats")
         rule.onNode(hasSetTextAction() and hasContentDescription("Search chats")).performTextInput("July")
-        rule.waitUntil(20_000) { rule.onAllNodesWithText("Trip to Goa").fetchSemanticsNodes().isEmpty() }
-        rule.onNode(hasContentDescription("Options for", substring = true)).performClick()
+        // The list beside the page still names every chat; the page only what was found.
+        rule.waitUntil(20_000) { rule.onAllNodesWithText("Trip to Goa").fetchSemanticsNodes().size == 1 }
+        rule.onAllNodesWithText("July rent").onLast().performMouseInput { rightClick() }
         rule.onNodeWithText("Delete").performClick()
-        rule.onNode(hasText("Delete") and !hasText("undone", substring = true)).performClick()
+        waitFor("is removed from this PC")
+        rule.onAllNodesWithText("Delete").onLast().performClick()
         rule.waitUntil(20_000) { runBlocking { core.threads.thread(id) } == null }
+    }
+
+    @Test
+    fun `editing the last message replaces it`() {
+        provider.says("Berlin.").says("Paris.")
+        send("Capital of Germany?")
+        waitFor("Berlin.")
+        waitFor("View log")
+        rule.onNodeWithContentDescription("Edit message").performClick()
+        rule.onNode(hasSetTextAction() and hasContentDescription("Message")).performTextReplacement("Capital of France?")
+        rule.onNodeWithContentDescription("Send").performClick()
+        waitFor("Paris.")
+        assertEquals(listOf("Capital of France?"), items(ItemKind.USER).map { it.text })
+        assertEquals(listOf("Paris."), items(ItemKind.ASSISTANT).map { it.text })
+        assertFalse("Germany" in provider.requests.last())
+    }
+
+    @Test
+    fun `find goes to the match`() {
+        val id = runBlocking {
+            core.threads.create("Long chat").id.also { id ->
+                core.threads.append(id, ItemKind.USER, "Where is the lighthouse?")
+                repeat(40) { core.threads.append(id, ItemKind.ASSISTANT, "Line $it of a long talk") }
+            }
+        }
+        rule.runOnIdle { desk.openChat(id) }
+        waitFor("Line 39")
+        assertTrue("the first message is scrolled away", rule.onAllNodesWithText("Where is the lighthouse?").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithContentDescription("Find in chat").performClick()
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextInput("lighthouse")
+        waitFor("1 of 1")
+        rule.waitUntil(20_000) { rule.onAllNodesWithText("Where is the lighthouse?").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Where is the lighthouse?").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the model sheet changes the model`() {
+        waitFor("fake")
+        rule.onNodeWithText("fake").performClick()
+        waitFor("fake-large")
+        rule.onNodeWithText("fake-large").performClick()
+        rule.waitUntil(20_000) { core.keys.getSelectedModel(FakeProvider.ID) == "fake-large" }
+        provider.says("Hello.")
+        send("Hi")
+        waitFor("Hello.")
+        assertTrue("\"model\":\"fake-large\"" in provider.requests.single())
     }
 
     @Test
@@ -164,7 +224,7 @@ class WindowTest {
             core.memory.save(MemoryKind.USER, "Works in Goa in January", staged = true)
             core.jobs.add("Tell me the top news", null, 8 * 60)
         }
-        rule.runOnIdle { desk.page = Page.Settings }
+        rule.runOnIdle { desk.goTo(AuraRoutes.SETTINGS) }
         waitFor("Prefers tea over coffee")
         waitFor("Not connected")
         waitFor("Daily at 08:00")

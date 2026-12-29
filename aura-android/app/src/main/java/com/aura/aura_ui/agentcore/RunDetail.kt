@@ -24,10 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -500,18 +498,4 @@ private fun Card(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun Caption(text: String) {
     Text(text.uppercase(), style = AuraType.caption.copy(fontWeight = FontWeight.SemiBold), color = LocalAura.current.secondary)
-}
-
-/** A delete confirmation in the app's type. */
-@Composable
-internal fun ConfirmDelete(title: String, message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val aura = LocalAura.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = aura.surfaceStrong,
-        title = { Text(title, style = AuraType.title, color = aura.label) },
-        text = { Text(message, style = AuraType.callout, color = aura.secondary) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Delete", style = AuraType.headline, color = aura.danger) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", style = AuraType.headline, color = aura.label) } },
-    )
 }

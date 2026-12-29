@@ -147,3 +147,10 @@ class AndroidAttachmentReader(private val app: Context) : AttachmentReader {
         private const val PDF_TEXT_EXTENSION = 13
     }
 }
+
+/** The largest power of two that keeps the long side at or above [px]. Pure. */
+internal fun sampleSize(width: Int, height: Int, px: Int): Int {
+    var sample = 1
+    while (maxOf(width, height) / (sample * 2) >= px) sample *= 2
+    return sample
+}

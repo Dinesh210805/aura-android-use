@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
@@ -40,10 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
@@ -62,11 +58,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,7 +70,7 @@ import kotlinx.coroutines.withContext
 class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AgentCore.get(app)
 
-    val threads: StateFlow<List<ThreadHead>> = core.threads.threads().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val chats = ChatListState(core, viewModelScope)
     val connectors = MutableStateFlow(core.connectors.configs())
     val connectorStatus = MutableStateFlow<String?>(null)
     val jobs = MutableStateFlow(emptyList<JobRow>())
@@ -88,17 +79,6 @@ class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
     val drafts = MutableStateFlow(emptyList<Skill>())
     val staleSkills = MutableStateFlow(emptySet<String>())
     val log = MutableStateFlow<List<RunLog>?>(null)
-
-    /** The chats a task is running in now. */
-    val runningThreads: StateFlow<Set<String>> = core.engine.runningThreads
-    val chats = ChatListActions(core, viewModelScope)
-    val chatQuery = MutableStateFlow("")
-
-    /** The chats [chatQuery] finds; found again when a chat changes. */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val chatHits: StateFlow<List<ChatHit>> = combine(chatQuery, threads) { query, _ -> query }
-        .mapLatest(core.threads::find)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun loadJobs() = viewModelScope.launch { jobs.value = core.jobs.list() }
 
@@ -732,20 +712,6 @@ internal fun DeletableRow(
     }
 }
 
-/** A text field as a table row: the label as placeholder. */
+/** Every chat; see [AllChatsPage]. */
 @Composable
-internal fun Field(value: String, onChange: (String) -> Unit, label: String, secret: Boolean = false) {
-    val aura = LocalAura.current
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        if (value.isEmpty()) Text(label, style = AuraType.body, color = aura.tertiary)
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = AuraType.body.copy(color = aura.label),
-            cursorBrush = SolidColor(aura.label),
-            singleLine = true,
-            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        )
-    }
-}
+fun AllChatsPage(onOpen: (String) -> Unit, vm: AgentPagesViewModel = viewModel()) = AllChatsPage(vm.chats, onOpen)

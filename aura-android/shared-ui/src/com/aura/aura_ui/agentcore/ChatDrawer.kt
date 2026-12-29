@@ -1,5 +1,6 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.aura_ui.presentation.navigation.LocalHasRoute
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -48,22 +49,24 @@ import com.aura.aura_ui.ui.theme.LocalAura
 private const val RECENT_CHATS = 8
 
 /**
- * The drawer: where to go in the app, the latest chats, and the account.
+ * The list beside the chat, in a drawer or always open: where to go in the app, the latest chats, and the account.
  *
- * - Contract: navigation only. Switches and appearance live on the agent page and in Settings.
- * - Change together: the routes are registered in `AuraAppShell.kt`.
+ * - Contract: navigation only. [onOpenChat] gets null for a new chat. Switches and appearance live on the agent page and in Settings.
+ * - Change together: each app registers the routes: `AuraAppShell.kt` in `:app`, `Window.kt` in `:desktop`.
  */
 @Composable
 fun ChatDrawer(
-    vm: ChatViewModel,
-    threads: List<ThreadHead>,
-    current: String?,
+    chat: ChatState,
     onNavigate: (String) -> Unit,
-    close: () -> Unit,
+    close: () -> Unit = {},
+    onOpenChat: (id: String?) -> Unit = chat::open,
 ) {
     val aura = LocalAura.current
-    val profile by vm.profile.collectAsState()
-    val running by vm.runningThreads.collectAsState()
+    val threads by chat.chats.threads.collectAsState()
+    val running by chat.chats.running.collectAsState()
+    val current by chat.current.collectAsState()
+    val profile by chat.profile.collectAsState()
+    val has = LocalHasRoute.current
     val go: (String) -> Unit = { route ->
         close()
         onNavigate(route)
@@ -75,19 +78,19 @@ fun ChatDrawer(
             Text("AURA", Modifier.padding(start = 10.dp).weight(1f), style = AuraType.title, color = aura.label)
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            item { NavRow("On-device agent", Icons.Outlined.Psychology) { go(AuraRoutes.AGENT) } }
-            item { NavRow("Connectors", Icons.Outlined.Cable) { go(AuraRoutes.AGENT_CONNECTORS) } }
-            item { NavRow("Voice", Icons.Outlined.GraphicEq) { go(AuraRoutes.AGENT_COMPANION) } }
-            item { NavRow("Scheduled tasks", Icons.Outlined.EventRepeat) { go(AuraRoutes.SCHEDULES) } }
-            item { NavRow("Run logs", Icons.Outlined.History) { go(AuraRoutes.RUN_LOGS) } }
-            item { NavRow("MCP server", Icons.Outlined.Lan) { go(AuraRoutes.SETTINGS_MCP_CENTER) } }
-            item { NavRow("Settings", Icons.Outlined.Settings) { go(AuraRoutes.SETTINGS) } }
+            if (has(AuraRoutes.AGENT)) item { NavRow("On-device agent", Icons.Outlined.Psychology) { go(AuraRoutes.AGENT) } }
+            if (has(AuraRoutes.AGENT_CONNECTORS)) item { NavRow("Connectors", Icons.Outlined.Cable) { go(AuraRoutes.AGENT_CONNECTORS) } }
+            if (has(AuraRoutes.AGENT_COMPANION)) item { NavRow("Voice", Icons.Outlined.GraphicEq) { go(AuraRoutes.AGENT_COMPANION) } }
+            if (has(AuraRoutes.SCHEDULES)) item { NavRow("Scheduled tasks", Icons.Outlined.EventRepeat) { go(AuraRoutes.SCHEDULES) } }
+            if (has(AuraRoutes.RUN_LOGS)) item { NavRow("Run logs", Icons.Outlined.History) { go(AuraRoutes.RUN_LOGS) } }
+            if (has(AuraRoutes.SETTINGS_MCP_CENTER)) item { NavRow("MCP server", Icons.Outlined.Lan) { go(AuraRoutes.SETTINGS_MCP_CENTER) } }
+            if (has(AuraRoutes.SETTINGS)) item { NavRow("Settings", Icons.Outlined.Settings) { go(AuraRoutes.SETTINGS) } }
             if (threads.isNotEmpty()) {
                 item { SectionLabel("Chats") }
             }
             items(threads.filter { it.pinned } + threads.filterNot { it.pinned }.take(RECENT_CHATS), key = { it.id }) { thread ->
-                ChatRow(thread, thread.state(running), detail = null, vm.chats, selected = thread.id == current) {
-                    vm.open(thread.id)
+                ChatRow(thread, thread.state(running), detail = null, chat.chats, selected = thread.id == current) {
+                    onOpenChat(thread.id)
                     close()
                 }
             }
@@ -106,7 +109,7 @@ fun ChatDrawer(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.clip(AuraShape.Pill).background(aura.accent).clickable(onClickLabel = "New chat", role = Role.Button) {
-                    vm.open(null)
+                    onOpenChat(null)
                     close()
                 }.heightIn(min = 44.dp).padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,

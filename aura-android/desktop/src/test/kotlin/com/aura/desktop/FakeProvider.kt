@@ -29,6 +29,9 @@ class FakeProvider : AutoCloseable {
     init {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "GET") {
+                    return MockResponse.Builder().addHeader("Content-Type", "application/json").body("""{"data":[{"id":"fake"},{"id":"fake-large"}]}""").build()
+                }
                 val body = request.body?.utf8().orEmpty()
                 val message = if ("\"tools\"" in body) {
                     requests += body

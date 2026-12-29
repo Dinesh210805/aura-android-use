@@ -1,22 +1,13 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.aura_ui.platform.Platform
+import com.aura.aura_ui.platform.platform
 import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.ui.theme.auraCard
 import com.aura.aura_ui.ui.theme.glass
 import com.aura.aura_ui.ui.theme.rememberBitmap
-import android.content.ContentUris
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.os.Build
-import android.provider.ContactsContract
-import android.text.format.DateUtils
-import android.text.format.Formatter
-import android.util.Size
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -42,11 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -63,14 +51,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,9 +65,8 @@ import androidx.compose.ui.unit.dp
  * The cards the chat draws: files, contacts, results, the plan, and the two cards that wait for
  * the user (a question, and an Allow or Deny in front of a step that commits them).
  *
- * - Contract: a card only starts an Android intent or calls the lambda it was given. It never
+ * - Contract: a card only asks [Platform] or calls the lambda it was given. It never
  *   talks to the agent itself.
- * - Fails: an intent nothing on the phone can handle is dropped silently; the card stays.
  * - Change together: a new [ChatCard] subclass needs a branch in [CardView].
  */
 @Composable
@@ -98,24 +83,17 @@ fun CardView(card: ChatCard, onPick: (String) -> Unit) {
 @Composable
 private fun SourcesRow(card: ChatCard.Sources) {
     val aura = LocalAura.current
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val platform = platform()
     Row(
         Modifier.fillMaxWidth().then(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         card.links.forEachIndexed { i, link ->
-            val host = runCatching { android.net.Uri.parse(link.url).host?.removePrefix("www.") }.getOrNull() ?: link.url
+            val host = hostOf(link.url)
             Text(
                 "${i + 1} · $host",
                 Modifier.clip(AuraShape.Pill).background(aura.well)
-                    .clickable(onClickLabel = "Open ${link.title}") {
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.url))
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    }
+                    .clickable(onClickLabel = "Open ${link.title}") { platform.openLink(link.url) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 style = AuraType.caption,
                 color = aura.label,
@@ -125,6 +103,10 @@ private fun SourcesRow(card: ChatCard.Sources) {
         }
     }
 }
+
+/** The site a web address is on, without "www.". Pure. */
+internal fun hostOf(url: String): String =
+    url.substringAfter("://").takeWhile { it !in "/?#" }.substringAfterLast('@').substringBefore(':').removePrefix("www.").ifBlank { url }
 
 @Composable
 private fun CardFrame(title: String, trailing: String? = null, content: @Composable () -> Unit) {
@@ -151,19 +133,18 @@ private fun FilesCard(card: ChatCard.Files) {
             }
         }
         other.forEach { FileRow(it) }
-        Text("Tap to open, hold to share", style = AuraType.footnote, color = LocalAura.current.tertiary)
+        Text(if (platform().shareFile != null) "Tap to open, hold to share" else "Click to open", style = AuraType.footnote, color = LocalAura.current.tertiary)
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Thumbnail(file: ChatCard.FileItem, modifier: Modifier) {
     val aura = LocalAura.current
-    val context = LocalContext.current
-    val picture by rememberBitmap(file.uri) { thumbnail(context, file.uri)?.asImageBitmap() }
+    val platform = platform()
+    val picture by rememberBitmap(file.uri) { platform.picture(file.uri, THUMB_PX) }
     Box(
         modifier.aspectRatio(1f).clip(AuraShape.Inner).background(aura.well)
-            .combinedClickable(onClickLabel = "Open ${file.name}", onLongClickLabel = "Share", onLongClick = { share(context, file) }) { open(context, file) },
+            .fileClicks(file),
         contentAlignment = Alignment.Center,
     ) {
         picture?.let { Image(it, contentDescription = file.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -175,14 +156,13 @@ private fun Thumbnail(file: ChatCard.FileItem, modifier: Modifier) {
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(file: ChatCard.FileItem) {
     val aura = LocalAura.current
-    val context = LocalContext.current
+    val platform = platform()
     Row(
         Modifier.fillMaxWidth().clip(AuraShape.Inner)
-            .combinedClickable(onClickLabel = "Open ${file.name}", onLongClickLabel = "Share", onLongClick = { share(context, file) }) { open(context, file) }
+            .fileClicks(file)
             .heightIn(min = 48.dp).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -192,8 +172,8 @@ private fun FileRow(file: ChatCard.FileItem) {
             Text(file.name, style = AuraType.callout, color = aura.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text(
                 listOfNotNull(
-                    file.sizeBytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
-                    file.modifiedMs.takeIf { it > 0 }?.let { DateUtils.getRelativeTimeSpanString(it).toString() },
+                    file.sizeBytes.takeIf { it > 0 }?.let { platform.fileSize(it) },
+                    file.modifiedMs.takeIf { it > 0 }?.let { platform.ago(it) },
                 ).joinToString(" · "),
                 style = AuraType.footnote,
                 color = aura.secondary,
@@ -209,36 +189,17 @@ private fun IconTile(icon: ImageVector, tint: Color) {
     }
 }
 
-private fun thumbnail(context: Context, uri: String): Bitmap? {
-    val parsed = Uri.parse(uri)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        runCatching { return context.contentResolver.loadThumbnail(parsed, Size(THUMB_PX, THUMB_PX), null) }
-    }
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(parsed)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    val sample = (maxOf(bounds.outWidth, bounds.outHeight) / THUMB_PX).coerceAtLeast(1)
-    return context.contentResolver.openInputStream(parsed)?.use {
-        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-    }
-}
-
-private fun open(context: Context, file: ChatCard.FileItem) = start(
-    context,
-    Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(file.uri), file.mimeType.ifBlank { "*/*" })
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-)
-
-private fun share(context: Context, file: ChatCard.FileItem) = start(
-    context,
-    Intent.createChooser(
-        Intent(Intent.ACTION_SEND).setType(file.mimeType.ifBlank { "*/*" }).putExtra(Intent.EXTRA_STREAM, Uri.parse(file.uri))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-        file.name,
-    ),
-)
-
-private fun start(context: Context, intent: Intent) {
-    runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+/** Tap opens the file; a long press shares it where the device can share. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.fileClicks(file: ChatCard.FileItem): Modifier {
+    val platform = platform()
+    val share = platform.shareFile
+    return combinedClickable(
+        onClickLabel = "Open ${file.name}",
+        onLongClickLabel = "Share".takeIf { share != null },
+        onLongClick = share?.let { { it(file.uri, file.mimeType, file.name) } },
+    ) { platform.openFile(file.uri, file.mimeType) }
 }
 
 // ── Contacts ─────────────────────────────────────────────────────────────────
@@ -257,8 +218,9 @@ private fun ContactsCard(card: ChatCard.Contacts, onPick: (String) -> Unit) {
 @Composable
 private fun PersonRow(person: ChatCard.Person, onPick: ((String) -> Unit)?) {
     val aura = LocalAura.current
-    val context = LocalContext.current
-    val photo by rememberBitmap(person.contactId) { contactPhoto(context, person.contactId)?.asImageBitmap() }
+    val platform = platform()
+    val photo by rememberBitmap(person.contactId) { platform.contactPhoto(person) }
+    val actions = remember(person) { platform.contactActions(person) }
     Row(
         Modifier.fillMaxWidth().clip(AuraShape.Inner)
             .then(if (onPick != null) Modifier.clickable(onClickLabel = "Choose ${person.name}") { onPick(person.name) } else Modifier)
@@ -274,14 +236,7 @@ private fun PersonRow(person: ChatCard.Person, onPick: ((String) -> Unit)?) {
             Text(person.name, style = AuraType.headline, color = aura.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(person.number, style = AuraType.footnote, color = aura.secondary)
         }
-        RoundAction(Icons.Outlined.Call, "Call ${person.name}") { start(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:${person.number}"))) }
-        RoundAction(Icons.Outlined.Sms, "Message ${person.name}") { start(context, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${person.number}"))) }
-        if (remember { installed(context, WHATSAPP) }) {
-            RoundAction(Icons.Outlined.ChatBubbleOutline, "WhatsApp ${person.name}") {
-                val digits = person.number.filter { it.isDigit() }
-                start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")).setPackage(WHATSAPP))
-            }
-        }
+        actions.forEach { RoundAction(it.icon, it.label, it.onClick) }
     }
 }
 
@@ -294,15 +249,6 @@ private fun RoundAction(icon: ImageVector, label: String, onClick: () -> Unit) {
         }
     }
 }
-
-private fun contactPhoto(context: Context, contactId: Long): Bitmap? {
-    if (contactId <= 0) return null
-    val uri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
-    return ContactsContract.Contacts.openContactPhotoInputStream(context.contentResolver, uri)?.use(BitmapFactory::decodeStream)
-}
-
-private fun installed(context: Context, packageName: String): Boolean =
-    runCatching { context.packageManager.getApplicationInfo(packageName, 0).enabled }.getOrDefault(false)
 
 // ── Result ───────────────────────────────────────────────────────────────────
 
@@ -478,4 +424,3 @@ fun StepsFold(steps: List<ItemRow>) {
 
 private const val GRID_COLUMNS = 3
 private const val THUMB_PX = 320
-private const val WHATSAPP = "com.whatsapp"

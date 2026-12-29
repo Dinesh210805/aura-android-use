@@ -59,13 +59,13 @@ private const val FILTER_FROM = 10
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModelSheet(vm: ChatViewModel, onDismiss: () -> Unit, onMoreSettings: () -> Unit, onAddKey: () -> Unit) {
+fun ModelSheet(chat: ChatState, onDismiss: () -> Unit, onMoreSettings: () -> Unit, onAddKey: () -> Unit) {
     val aura = LocalAura.current
-    val providers by vm.models.collectAsState()
-    val catalog by vm.catalog.collectAsState()
+    val providers by chat.models.collectAsState()
+    val catalog by chat.catalog.collectAsState()
     val selected = providers.firstOrNull { it.selected }
     var filter by remember { mutableStateOf("") }
-    LaunchedEffect(selected?.endpointId) { if (selected != null) vm.loadCatalog(selected.endpointId) }
+    LaunchedEffect(selected?.endpointId) { if (selected != null) chat.loadCatalog(selected.endpointId) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -77,7 +77,7 @@ fun ModelSheet(vm: ChatViewModel, onDismiss: () -> Unit, onMoreSettings: () -> U
             Text("Model", style = AuraType.title, color = aura.label)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 providers.forEach { choice ->
-                    ProviderPill(choice.provider, choice.selected) { vm.pickProvider(choice) }
+                    ProviderPill(choice.provider, choice.selected) { chat.pickProvider(choice) }
                 }
                 ProviderPill("Add provider", false, icon = true, onClick = onAddKey)
             }
@@ -93,7 +93,7 @@ fun ModelSheet(vm: ChatViewModel, onDismiss: () -> Unit, onMoreSettings: () -> U
                         items(models, key = { it.id }) { model ->
                             if (model != models.first()) AuraDivider(16.dp)
                             ModelRow(model, model.id == selected.model) {
-                                vm.chooseModel(model)
+                                chat.chooseModel(model)
                                 onDismiss()
                             }
                         }
@@ -101,7 +101,7 @@ fun ModelSheet(vm: ChatViewModel, onDismiss: () -> Unit, onMoreSettings: () -> U
                     if (shown.loading) Loading()
                 }
             }
-            val usage by vm.usage.collectAsState()
+            val usage by chat.usage.collectAsState()
             usage?.let { ContextMeter(it) }
             Column(Modifier.fillMaxWidth().auraCard()) {
                 AuraRow("More settings", icon = Icons.Outlined.Tune, onClick = onMoreSettings)

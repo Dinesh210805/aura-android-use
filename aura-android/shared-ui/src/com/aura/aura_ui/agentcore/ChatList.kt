@@ -1,5 +1,13 @@
 package com.aura.aura_ui.agentcore
 
+import com.aura.aura_ui.platform.platform
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -33,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aura.aura_ui.presentation.components.AuraEmpty
 import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.ui.theme.AuraShape
@@ -46,8 +53,23 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** What a long press on a chat can do, for the drawer and the Chats page. */
-class ChatListActions(private val core: AgentCore, private val scope: CoroutineScope) {
+/**
+ * The list of chats, what a search finds in it, and what a long press on a chat can do. For the drawer
+ * and the Chats page.
+ */
+class ChatListState(private val core: AppCore, private val scope: CoroutineScope) {
+    val threads: StateFlow<List<ThreadHead>> = core.threads.threads().stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The chats a task is running in, on this screen or on another surface. */
+    val running: StateFlow<Set<String>> = core.engine.runningThreads
+    val query = MutableStateFlow("")
+
+    /** The chats [query] finds; found again when a chat changes. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val hits: StateFlow<List<ChatHit>> = combine(query, threads) { query, _ -> query }
+        .mapLatest(core.threads::find)
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     fun rename(id: String, name: String) = scope.launch { core.threads.rename(id, name) }
 
     fun pin(id: String, pinned: Boolean) = scope.launch { core.threads.pin(id, pinned) }
@@ -57,12 +79,12 @@ class ChatListActions(private val core: AgentCore, private val scope: CoroutineS
 
 /**
  * One chat in a list: its name, a mic when it was started by voice, a pin, and [detail] under it.
- * A long press opens Rename, Pin and Delete. A running chat cannot be deleted: its task would go on
+ * A long press, or a right click, opens Rename, Pin and Delete. A running chat cannot be deleted: its task would go on
  * writing to it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ChatRow(chat: ThreadHead, state: TaskState?, detail: String?, actions: ChatListActions, selected: Boolean = false, onOpen: () -> Unit) {
+internal fun ChatRow(chat: ThreadHead, state: TaskState?, detail: String?, actions: ChatListState, selected: Boolean = false, onOpen: () -> Unit) {
     val aura = LocalAura.current
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -70,6 +92,7 @@ internal fun ChatRow(chat: ThreadHead, state: TaskState?, detail: String?, actio
     Box {
         Row(
             Modifier.fillMaxWidth().clip(AuraShape.Inner).then(if (selected) Modifier.background(aura.well) else Modifier)
+                .onRightClick { menu = true }
                 .combinedClickable(onClickLabel = "Open ${chat.title}", onLongClickLabel = "Rename, pin or delete", onLongClick = { menu = true }, onClick = onOpen)
                 .heightIn(min = 40.dp).padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,7 +128,7 @@ internal fun ChatRow(chat: ThreadHead, state: TaskState?, detail: String?, actio
         }
     }
     if (deleting) {
-        ConfirmDelete("Delete this chat?", "\"${chat.title}\" is removed from this phone. This cannot be undone.", { deleting = false }) {
+        ConfirmDelete("Delete this chat?", "\"${chat.title}\" is removed from ${platform().deviceName}. This cannot be undone.", { deleting = false }) {
             deleting = false
             actions.delete(chat.id)
         }
@@ -132,27 +155,27 @@ private fun RenameDialog(name: String, onDismiss: () -> Unit, onSave: (String) -
 
 /** Every chat, pinned first, then by day, with a search over names and what was said. Tapping one opens it on Home. */
 @Composable
-fun AllChatsPage(onOpen: (String) -> Unit, vm: AgentPagesViewModel = viewModel()) {
-    val threads by vm.threads.collectAsState()
-    val running by vm.runningThreads.collectAsState()
-    val query by vm.chatQuery.collectAsState()
-    val hits by vm.chatHits.collectAsState()
+fun AllChatsPage(chats: ChatListState, onOpen: (String) -> Unit) {
+    val threads by chats.threads.collectAsState()
+    val running by chats.running.collectAsState()
+    val query by chats.query.collectAsState()
+    val hits by chats.hits.collectAsState()
     val groups = remember(threads) { groupByDay(threads) }
     AuraPage("Chats", scrollable = false) { padding ->
         if (threads.isEmpty()) {
             Box(Modifier.fillMaxSize()) { AuraEmpty("No chats yet", "Start one from Home.") }
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
-                item(key = "search") { SearchField(query, "Search chats") { vm.chatQuery.value = it } }
+                item(key = "search") { SearchField(query, "Search chats") { chats.query.value = it } }
                 if (query.isNotBlank()) {
                     items(hits, key = { it.chat.id }) { hit ->
-                        ChatRow(hit.chat, hit.chat.state(running), hit.words ?: time(hit.chat), vm.chats) { onOpen(hit.chat.id) }
+                        ChatRow(hit.chat, hit.chat.state(running), hit.words ?: time(hit.chat), chats) { onOpen(hit.chat.id) }
                     }
                     if (hits.isEmpty()) item(key = "none") { Label("Nothing found") }
                 } else {
                     groups.forEach { (label, rows) ->
                         item(key = "h-$label") { Label(label) }
-                        items(rows, key = { it.id }) { chat -> ChatRow(chat, chat.state(running), time(chat), vm.chats) { onOpen(chat.id) } }
+                        items(rows, key = { it.id }) { chat -> ChatRow(chat, chat.state(running), time(chat), chats) { onOpen(chat.id) } }
                     }
                 }
             }

@@ -6,17 +6,13 @@ import com.aura.aura_ui.agent.llm.ToolCallDebris
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agentcore.AgentChoices
 import com.aura.aura_ui.agentcore.AgentEngine
-import com.aura.aura_ui.agentcore.AgentEvent
 import com.aura.aura_ui.agentcore.AgentTelemetry
 import com.aura.aura_ui.agentcore.AppCore
 import com.aura.aura_ui.agentcore.ApprovalMode
-import com.aura.aura_ui.agentcore.Attachment
 import com.aura.aura_ui.agentcore.ConnectorStore
 import com.aura.aura_ui.agentcore.DeviceSnapshot
 import com.aura.aura_ui.agentcore.EffectCheck
-import com.aura.aura_ui.agentcore.Goals
 import com.aura.aura_ui.agentcore.Host
-import com.aura.aura_ui.agentcore.ItemKind
 import com.aura.aura_ui.agentcore.JobRunner
 import com.aura.aura_ui.agentcore.JobStore
 import com.aura.aura_ui.agentcore.Learning
@@ -44,7 +40,6 @@ import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.mcp.server.SensitivePolicy
 import java.io.File
 import java.util.TimeZone
-import kotlinx.coroutines.flow.Flow
 
 /**
  * The agent on the PC, built once per run of the program: what `AgentCore` is in the Android app.
@@ -181,17 +176,6 @@ class DesktopCore(
 
     override fun interrupted(): Pair<String, String>? = running.left()
     override fun forgetInterrupted(threadId: String) = running.mark(threadId, null)
-
-    /** Start [text] as a new turn in [threadId], or as a goal when it begins with `/goal`. */
-    fun send(threadId: String, text: String, files: List<Attachment> = emptyList(), stream: Boolean = false): Flow<AgentEvent> {
-        val goal = Goals.goalIn(text) ?: return engine.runTurn(threadId, text, files, stream = stream)
-        return Goals.goalLoop(
-            goal,
-            turn = { said, quiet -> engine.runTurn(threadId, said, files.takeIf { !quiet }.orEmpty(), quiet = quiet, stream = stream) },
-            judge = { evidence -> askFast(Goals.JUDGE_SYSTEM, evidence) },
-            notice = { threads.append(threadId, ItemKind.NOTICE, it) },
-        )
-    }
 
     companion object {
         const val VERSION = "desktop"

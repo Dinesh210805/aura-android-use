@@ -3,6 +3,7 @@ package com.aura.aura_ui.agentcore
 import com.aura.aura_ui.KeyValueStore
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import kotlinx.coroutines.flow.Flow
 
 /**
  * What a shared screen may ask of the app it runs in: `AgentCore` on the phone, `DesktopCore` on the PC.
@@ -50,6 +51,20 @@ interface AppCore {
     var approvalMode: ApprovalMode
         get() = choices.approvalMode
         set(value) { choices.approvalMode = value }
+
+    /**
+     * Start [text] as a new turn in [threadId], or as a goal when it begins with `/goal`.
+     * - Contract: a goal stays in the chat for all its turns, so its loop keeps control: [handOffScreen] does not apply to it.
+     */
+    fun send(threadId: String, text: String, files: List<Attachment> = emptyList(), handOffScreen: Boolean = false, stream: Boolean = false): Flow<AgentEvent> {
+        val goal = Goals.goalIn(text) ?: return engine.runTurn(threadId, text, files, handOffScreen = handOffScreen, stream = stream)
+        return Goals.goalLoop(
+            goal,
+            turn = { said, quiet -> engine.runTurn(threadId, said, files.takeIf { !quiet }.orEmpty(), quiet = quiet, stream = stream) },
+            judge = { evidence -> askFast(Goals.JUDGE_SYSTEM, evidence) },
+            notice = { threads.append(threadId, ItemKind.NOTICE, it) },
+        )
+    }
 
     /** One question to the FAST model, or null when it gave no answer. */
     suspend fun askFast(system: String, input: String): String? = models.resolve(ModelRole.FAST)?.ask(system, input)

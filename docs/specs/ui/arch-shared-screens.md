@@ -41,10 +41,10 @@ aura-android/shared-ui/src/     the screens: one folder, compiled into both apps
 - Shared screens reach their app through two things only:
   - `AppCore` (new, in `:agent-core`): the stores and settings a screen reads. `AgentCore` and
     `DesktopCore` both implement it.
-  - `Platform` (new, in `shared-ui/`), given by `LocalPlatform`: open a link or a file, save or share a file, pick
+  - `Platform` (new, in `shared-ui/`), given by each app's `platform()`: open a link or a file, save or share a file, pick
     files, load a picture at a size, a short notice ("Copied"), read aloud, and slots an app may fill with its own
     content (dictation, a contact's buttons, a screen that screenshots cannot capture). An ability an app does not have is null, and its button is not shown.
-    File sizes and "5 min ago" are written by shared code that gives the phone's exact words in English.
+    File sizes and "5 minutes ago" come from the app, so the phone keeps Android's own words.
 
 ## Steps
 Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_ui/`. Rules for every step:
@@ -92,11 +92,11 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
     that another open AURA is still running is not offered (`a task another open AURA is running is not offered`). The desktop's tests no
     longer reach a real bridge on this PC. With no bridge running, a message no longer waits for Windows to refuse the port twice.
 
-- [ ] **3. The chat**
+- [x] **3. The chat**
   - **What changes:** `Platform.kt` (new); `P/platform/AndroidPlatform.kt` (new);
     `desktop/.../DesktopPlatform.kt` (new). Moved from `P/agentcore/`: `ChatUi.kt`, `ChatCards.kt`, `ChatDrawer.kt`,
     `ChatList.kt`, `ChatFind.kt`, `ChatAttachments.kt`, `ModelSheet.kt`, `CodeBlocks.kt`. The desktop's
-    `ui/Chat.kt`, `Desk.kt`, `Sidebar.kt`, `Parts.kt` and `Theme.kt` are deleted.
+    `ui/Chat.kt`, `Desk.kt` and `Sidebar.kt` are deleted; `Parts.kt` goes with the old Settings page in step 5.
   - **Logic:** the logic of `ChatViewModel` becomes `ChatState` (new), a plain class over `AppCore` and a
     coroutine scope. The phone keeps `ChatViewModel` as a holder, so rotation and notification taps
     work as before, and gives it what only it has: hand-over to the overlay and the account. The app says whether the
@@ -104,6 +104,14 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Done when:** `WindowTest`, rewritten on `ChatState`, passes its 6 tests, plus three new ones: `editing the last message replaces it`, `find goes
     to the match`, `the model sheet changes the model`. The phone's pictures of an empty chat, a chat with steps, cards and code, and the
     drawer are identical.
+  - **Result (2026-12-29):** `WindowTest` passes its 9. `0 of 44 pages differ`, with a new picture of files, attachments and a waiting
+    card. 2,705 tests, 0 failures.
+  - **Differs from the plan:** each app supplies a function `platform()` instead of a `LocalPlatform`, as it does for the look, so a page
+    cannot be drawn without one. File sizes and "5 minutes ago" come from the app too: the phone keeps Android's own words. `AuraRoutes` and
+    the rule that hides missing pages (`LocalHasRoute`) came here from step 5, because the list beside the chat needs them. The
+    phone's part of the screen is `PhoneChat.kt` (new).
+  - **Changes on the phone:** while a card waits, the status line says "Waiting for you" and no longer that the step was done. Opening an
+    attachment uses the user's default app and no longer asks for one each time.
 
 - [ ] **4. The agent's pages**
   - **What changes:** moved from `P/agentcore/`: `AgentPages.kt`, `RunDetail.kt`, `RunLogUi.kt`, `ScreenPictureView.kt`,
@@ -116,9 +124,8 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
 
 - [ ] **5. Settings**
   - **What changes:** moved: `AgentHubScreen.kt`, `ProviderSettingsScreen.kt`, `ApiKeysScreen.kt`,
-    `AppearanceScreen.kt`, `LegalScreens.kt`, `LegalCopy.kt`. `AuraRoutes` moves out of `AuraAppShell.kt` into
-    `AuraRoutes.kt` (new, shared). The desktop's `ui/Settings.kt` becomes its list of rows and loses its pages.
-  - **Logic:** `LocalRoutes` (new) is the set of routes the app has. A row whose route is not in it is not drawn; that
+    `AppearanceScreen.kt`, `LegalScreens.kt`, `LegalCopy.kt`. The desktop's `ui/Settings.kt` becomes its list of rows and loses its pages.
+  - **Logic:** `LocalHasRoute` (step 3) says which routes the app has. A row to any other is not drawn; that
     is the one rule that hides phone-only parts. The PC adds one row of its own, "Phone": connected or not, and how to
     connect. The key editor's screenshot protection stays on the phone through `Platform`. Keys on a PC that cannot
     store them safely keep today's message.

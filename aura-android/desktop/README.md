@@ -38,9 +38,9 @@ environment.
 | `DesktopStores.kt`, `DesktopDatabase.kt` | Settings, encrypted keys, the marks of running tasks (`running/`, one file per chat, so a task AURA died in can be offered again) and the database. |
 | `DesktopAttachments.kt`, `DesktopTools.kt`, `DesktopSchedules.kt`, `DesktopConnectors.kt` | Files, web search, schedules and the idle review (only while AURA is open; one program at a time runs them) and browser sign-in. |
 | `BridgePhoneSource.kt` | The phone, through `aura-mcp-connect`. |
-| `ui/Window.kt` | The window, its tray icon, and one task's log. |
-| `ui/Desk.kt` | What is open and which tasks run. |
-| `ui/Sidebar.kt`, `ui/Chat.kt`, `ui/Settings.kt`, `ui/Parts.kt` | The pages and their shared pieces. |
+| `ui/Window.kt` | The window, its tray icon, what is in view (`Desk`) and the routes the PC has a page for. The chat itself is the phone's, from [`shared-ui/`](../shared-ui/README.md). |
+| `ui/Settings.kt`, `ui/Parts.kt` | The Settings page and its pieces. |
+| `DesktopPlatform.kt` | What the shared pages may ask of the PC: open, pick a file, show a picture. |
 | `AuraAssets.kt` | The fonts and the mark for the shared look in [`shared-ui/`](../shared-ui/README.md). Both are read from `:app`'s `res/`. |
 
 ## Tests

@@ -16,6 +16,7 @@ import com.aura.aura_ui.agentcore.AgentChatScreen
 import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agentcore.AgentCoreDatabase
 import com.aura.aura_ui.agentcore.AllChatsPage
+import com.aura.aura_ui.agentcore.Attachment
 import com.aura.aura_ui.agentcore.ChatCard
 import com.aura.aura_ui.agentcore.ChatViewModel
 import com.aura.aura_ui.agentcore.ConnectorsPage
@@ -27,9 +28,11 @@ import com.aura.aura_ui.agentcore.MemoryPage
 import com.aura.aura_ui.agentcore.MemoryRow
 import com.aura.aura_ui.agentcore.RunDetailPage
 import com.aura.aura_ui.agentcore.RunLogsPage
+import com.aura.aura_ui.agentcore.RunMode
 import com.aura.aura_ui.agentcore.SchedulesPage
 import com.aura.aura_ui.agentcore.SkillsPage
 import com.aura.aura_ui.agentcore.ThreadRow
+import com.aura.aura_ui.agentcore.TurnState
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.presentation.screens.ProviderSettingsScreen
 import com.aura.aura_ui.presentation.screens.agent.AgentHubScreen
@@ -47,7 +50,12 @@ import com.aura.aura_ui.ui.theme.auraColors
 import java.io.File
 import java.time.LocalDate
 import java.util.TimeZone
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -158,7 +166,7 @@ class PhonePicturesTest {
         )
     }
 
-    private fun openChat(id: String?) = rule.runOnUiThread { ViewModelProvider(rule.activity)[ChatViewModel::class.java].open(id) }
+    private fun openChat(id: String?) = rule.runOnUiThread { ViewModelProvider(rule.activity)[ChatViewModel::class.java].chat.open(id) }
 
     @Test fun chat_open() { chat(); picture("chat", { openChat("goa") }) { AgentChatScreen() } }
 
@@ -173,6 +181,28 @@ class PhonePicturesTest {
     @Test fun chat_ready() { key(); chat(); picture("chat-ready", { openChat("rent") }) { AgentChatScreen(onVoice = {}) } }
 
     @Test fun api_keys_saved() { key(); picture("api-keys-saved") { ApiKeysScreen() } }
+
+    /** Files in a message and in a card, and a card that waits for a yes. */
+    @OptIn(DelicateCoroutinesApi::class)
+    @Test fun chat_waiting() {
+        chat()
+        runBlocking {
+            val sent = listOf(Attachment("content://gone/1", "application/pdf", "Tickets.pdf", 90_000), Attachment("content://gone/2", "image/png", "Beach.png", 1_000))
+            dao.insertItem(ItemRow(threadId = "rent", atMs = at + 1, kind = ItemKind.USER.name, text = "Which of these is the lease?", attachmentsJson = Json.encodeToString(ListSerializer(Attachment.serializer()), sent)))
+            val found = listOf(
+                ChatCard.FileItem("content://gone/3", "Front door.jpg", "image/jpeg"),
+                ChatCard.FileItem("content://gone/4", "Lease 2025.pdf", "application/pdf", sizeBytes = 1_234_567, modifiedMs = at),
+                ChatCard.FileItem("content://gone/5", "Voice note.m4a", "audio/mp4", sizeBytes = 900, modifiedMs = at),
+            )
+            dao.insertItem(ItemRow(threadId = "rent", atMs = at + 2, kind = ItemKind.CARD.name, text = ChatCard.Files(found).encode()))
+        }
+        val broker = AgentCore.get(app).broker
+        val waiting = GlobalScope.launch {
+            broker.ask(TurnState("rent", RunMode.FOREGROUND, sink = {}), "Send this to Asha?\n\"The lease is attached.\"", listOf("Send", "Cancel"), confirm = true, canChange = true)
+        }
+        picture("chat-waiting", { openChat("rent") }) { AgentChatScreen() }
+        waiting.cancel()
+    }
 
     @Test fun drawer() { chat(); picture("drawer", { openChat("goa"); settle(); rule.onNodeWithContentDescription("Chats and places").performClick() }) { AgentChatScreen() } }
 

@@ -38,6 +38,7 @@ import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.JobRow
 import com.aura.aura_ui.agentcore.MemoryRow
+import com.aura.aura_ui.platform.DesktopPlatform
 import com.aura.desktop.DesktopCore
 import com.aura.desktop.WindowsCipher
 import com.aura.desktop.signIn
@@ -139,7 +140,7 @@ private fun ModelSection(core: DesktopCore) = Section("Model") {
                 key = ""
             }
         }
-        if (!hasKey && endpoint.keyUrl.isNotBlank()) Row { PillButton("Get a key") { openPage(endpoint.keyUrl) } }
+        if (!hasKey && endpoint.keyUrl.isNotBlank()) Row { PillButton("Get a key") { DesktopPlatform.openLink(endpoint.keyUrl) } }
     }
     told?.let { Note(it) }
 }
@@ -249,7 +250,7 @@ private fun ConnectorSection(core: DesktopCore) = Section("Connectors") {
         PillButton(if (busy) "Connecting…" else "Connect", filled = true, enabled = !busy && name.isNotBlank() && url.isNotBlank()) {
             busy = true
             scope.launch {
-                val failed = if (key.isBlank()) signIn(core.oauth, name.trim().lowercase(), url.trim(), ::openPage)
+                val failed = if (key.isBlank()) signIn(core.oauth, name.trim().lowercase(), url.trim(), DesktopPlatform::openLink)
                 else core.connectors.add(name, url.trim(), key.trim()).exceptionOrNull()?.let { "Could not connect: ${it.message}" }
                 told = failed ?: "Connected ${name.trim()}."
                 if (failed == null) { name = ""; url = "" }
