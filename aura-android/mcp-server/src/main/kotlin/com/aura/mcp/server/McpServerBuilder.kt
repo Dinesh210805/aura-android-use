@@ -238,6 +238,7 @@ internal object McpServerBuilder {
                 learnings = learningsGateway,
                 trail = trailSink,
                 guard = actionGuard,
+                controls = ScreenControls(perceptionCache, deviceBridge::frontApp),
             ),
         )
 

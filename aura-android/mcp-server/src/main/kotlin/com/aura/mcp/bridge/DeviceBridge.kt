@@ -1,5 +1,7 @@
 package com.aura.mcp.bridge
 
+import com.aura.mcp.cache.FrontApp
+
 /**
  * Port (Hexagonal Architecture term) into the host Android app.
  *
@@ -99,6 +101,9 @@ interface DeviceBridge {
 
     /** Resolve a human-readable [query] to an [AppLookupResult]. */
     fun lookupApp(query: String): AppLookupResult
+
+    /** The app in front, for a client that judges a press before it happens; null when unknown. */
+    fun frontApp(): FrontApp? = null
 
     /**
      * The clipboard's text, or null when it is empty or Android refuses the read (Android 10+

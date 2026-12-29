@@ -342,6 +342,9 @@ internal class PerceptionCache(
      */
     fun labelFor(somId: Int): String? = capture.labels[somId]
 
+    /** The last look itself: another object after every look, so a caller can tell whether there was one. */
+    val look: Any get() = capture
+
     /**
      * Every element of the last look, for a host that judges a press before it happens.
      * - Why not [previous]: after a `perceive_screen` look that still describes the tree look

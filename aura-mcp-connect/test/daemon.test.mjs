@@ -52,6 +52,7 @@ function makeFakePhoneTransport() {
     inFlightCalls--;
     return {
       content: [{ type: "text", text: `echo: ${req.params.arguments?.text}` }],
+      ...(req.params._meta?.["aura/controls"] ? { _meta: { "aura/controls": { controls: [] } } } : {}),
     };
   });
 
@@ -97,6 +98,16 @@ try {
     arguments: { text: "hello-from-a" },
   });
   assert.equal(resultA.content[0].text, "echo: hello-from-a");
+  assert.equal(resultA._meta, undefined);
+
+  // AURA on the desktop asks for the screen's controls in a call's _meta and reads them from the
+  // result's: both must cross the bridge untouched.
+  const asked = await a.client.callTool({
+    name: "echo",
+    arguments: { text: "with-meta" },
+    _meta: { "aura/controls": true },
+  });
+  assert.deepEqual(asked._meta, { "aura/controls": { controls: [] } });
 
   // ── Session 2 concurrently: both must work, sharing ONE phone link ──
   const b = await connectHttpClient(daemon.port, "client-b");

@@ -23,6 +23,7 @@ application {
 
 dependencies {
     implementation(project(":agent-core"))
+    implementation(libs.ktor.client.okhttp)
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
     implementation("androidx.sqlite:sqlite-bundled:2.5.0")

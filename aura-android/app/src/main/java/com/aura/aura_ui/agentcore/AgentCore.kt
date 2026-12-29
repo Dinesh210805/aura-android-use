@@ -152,9 +152,9 @@ class AgentCore private constructor(private val app: Context) {
         broker = broker,
         effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
         controls = phone::controls,
-        screenPlace = { AppDeviceBridge(app).foregroundPackage()?.takeIf { it != app.packageName && it !in browserPackages() } },
+        screenPlace = { AppDeviceBridge(app).frontApp()?.takeUnless { it.isBrowser }?.packageName },
         // AURA's own browser window shrinks before the typing, and any app can be under it.
-        browserInFront = { AppDeviceBridge(app).foregroundPackage()?.let { it == app.packageName || it in browserPackages() } != false },
+        browserInFront = { AppDeviceBridge(app).frontApp()?.isBrowser != false },
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },
@@ -211,10 +211,7 @@ class AgentCore private constructor(private val app: Context) {
         return app.packageManager.queryIntentActivities(view, 0).any { it.activityInfo.packageName in browsers }
     }
 
-    /** Every installed app that opens a plain https page: the browsers. */
-    private fun browserPackages(): Set<String> =
-        app.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")), 0)
-            .map { it.activityInfo.packageName }.toSet()
+    private fun browserPackages(): Set<String> = AppDeviceBridge(app).browserPackages()
 
     /** Apps AURA must never open or act in, as the user typed them. Enforced by [Approvals.blocked]. */
     var deniedApps: Set<String>

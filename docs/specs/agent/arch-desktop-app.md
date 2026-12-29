@@ -224,6 +224,8 @@ moves files:
     - `BridgePhoneSource` connects to `http://127.0.0.1:4816/mcp`, lists the tools through
       `PhoneTools`, keeps the last controls, and answers `controls`, `findTarget` and `elementLabel`
       for `ToolHub`. With an older phone app that sends no controls, each press shows a card in Ask and Auto.
+    - The app in front (its package, its name, whether it is a browser) comes in the same place, because the
+      cards name the app and typing into a website asks first. `DeviceBridge.frontApp()` (new) gives it.
     - Not connected: the phone's tools are not listed, and AURA says the phone is not connected.
     - The phone's own rules (paused by the user, sensitive apps, trusted devices) still apply, because
       they run on the phone.
@@ -232,6 +234,11 @@ moves files:
     `BridgePhoneSourceTest` (new) against a local MCP server: `a labelled press is judged by its
     label`, `without controls a press asks`, `no bridge means no phone tools`. **With the phone
     connected:** `aura run "open the calculator and work out 24 x 7"` ends with 168 on the phone.
+  - **Result (2026-12-29), all but the phone check:** `ScreenControlsMetaTest` 4 and `BridgePhoneSourceTest` 4 tests, 0
+    failures; 2,668 over all modules. `daemon.test.mjs` now also checks that `_meta` crosses the bridge both ways.
+    Tried live with the real bridge and a pretend phone: the agent read the screen, each tap was
+    judged by its label, and a tap whose card got no answer never reached the phone.
+    **Open: the check on the real phone**, which needs an app build with this change on it.
 
 - [ ] **8. The window**
   - **What changes:** `desktop/src/main/kotlin/com/aura/desktop/ui/` (new), and the Compose
@@ -260,6 +267,7 @@ moves files:
   resources. Moving it is a project of its own and would not help test the agent.
 - **A copy of the agent in the desktop app:** every fix would have to be made twice.
 - **OCR on the PC:** a large extra download for a rare case. Models that can see read the picture.
+- **The phone's bundled skills on the PC:** the agent works without them; the user can save the same skills there.
 - **The idle review (`Learning`) on the PC:** it learns from runs with many phone actions, and its drafts need a
   page to approve them. Add both together if the PC starts to do such runs.
 - **Running schedules while the app is closed:** needs a Windows service.

@@ -72,6 +72,8 @@ internal data class ServerSinks(
     val trail: ToolTrailSink = ToolTrailSink.NOOP,
     /** Wasted-turn guard; null on bare test servers. [McpServerBuilder.build] always installs one. */
     val guard: ActionGuard? = null,
+    /** What is on the screen, for a client that judges its presses; null on bare test servers. */
+    val controls: ScreenControls? = null,
 )
 
 /**
@@ -295,6 +297,7 @@ internal fun Server.scopedTool(
             agentLabel = principal?.label,
         )
 
+        val lookBefore = sinks.controls?.lookBefore()
         val dispatched = System.currentTimeMillis()
         val result = runCatching { kotlinx.coroutines.withContext(trail) { handler(request) } }
             .also { r ->
@@ -427,7 +430,8 @@ internal fun Server.scopedTool(
             sinks.learnings, name, request.arguments, finalResult,
             failed = isError, clientLabel = principal?.label,
         )
-        finalResult
+        // Last, so neither the logs nor the shared memory hold it.
+        if (sinks.controls != null && lookBefore != null) sinks.controls.addTo(finalResult, request, lookBefore) else finalResult
     }
 }
 

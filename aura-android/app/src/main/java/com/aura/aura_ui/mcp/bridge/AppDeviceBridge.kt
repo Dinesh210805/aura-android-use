@@ -3,7 +3,9 @@ package com.aura.aura_ui.mcp.bridge
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.util.DisplayMetrics
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,7 @@ import com.aura.mcp.bridge.DeviceStatus
 import com.aura.mcp.bridge.ScrollDirection
 import com.aura.mcp.bridge.TapVia
 import com.aura.mcp.bridge.VolumeDirection
+import com.aura.mcp.cache.FrontApp
 import com.aura.aura_ui.services.startActivityAsAura
 
 /**
@@ -117,6 +120,16 @@ class AppDeviceBridge(
         val pm = appContext.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
     }.getOrNull()
+
+    /** Every installed app that opens a plain https page: the browsers. */
+    internal fun browserPackages(): Set<String> =
+        appContext.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")), 0)
+            .map { it.activityInfo.packageName }.toSet()
+
+    /** AURA itself counts as a browser: its own browser window can be what is in front. */
+    override fun frontApp(): FrontApp? = foregroundPackage()?.let { pkg ->
+        FrontApp(pkg, appLabelFor(pkg), isBrowser = pkg == appContext.packageName || pkg in browserPackages())
+    }
 
     // ── Phase 3 ─────────────────────────────────────────────────────────────
 

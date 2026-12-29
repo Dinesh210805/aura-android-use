@@ -447,8 +447,11 @@ class ToolHub(
     private val broker: UserBroker,
     /** Says what a press does. Null in tests that press nothing. */
     private val effects: EffectCheck? = null,
-    /** Everything on the phone's latest look, for [effects]. */
-    private val controls: () -> List<ScreenControl> = { emptyList() },
+    /**
+     * Everything on the phone's latest look, for [effects]. Null when the phone cannot tell (an older
+     * app behind the bridge): a press is then never confirmed, so it asks in the Ask and Auto modes.
+     */
+    private val controls: () -> List<ScreenControl>? = { emptyList() },
     /**
      * What the checker's answers about the app in front are remembered under: its package, or null
      * for a browser (one app that holds every site) and when the app is unknown.
@@ -1021,7 +1024,7 @@ class ToolHub(
             spec.name.startsWith(BROWSER_PREFIX) -> turn.pages[sessionOf(args)]?.let { page ->
                 listOf("url", "title", "text").mapNotNull { (page[it] as? JsonPrimitive)?.contentOrNull }.joinToString("\n")
             }
-            else -> controls().sortedWith(compareBy({ it.bounds.y1 }, { it.bounds.x1 })).joinToString("\n") { it.line }
+            else -> controls().orEmpty().sortedWith(compareBy({ it.bounds.y1 }, { it.bounds.x1 })).joinToString("\n") { it.line }
         }?.takeIf(String::isNotBlank)
 
         /**
@@ -1113,7 +1116,7 @@ class ToolHub(
             val judged = Judged(
                 effect = (checked.filterNotNull() + (said ?: Effect.NONE)).max(),
                 confirmed = checked.isNotEmpty() && null !in checked,
-                line = presses.joinToString(" + ") { it.pressed },
+                line = presses.joinToString(" + ") { it.pressed }.ifEmpty { spec.name },
                 app = presses.firstOrNull()?.app?.takeIf { it != UNKNOWN_APP }
                     ?.let { if ("://" in it) it.substringAfter("://").substringBefore('/') else it },
             )
@@ -1135,11 +1138,13 @@ class ToolHub(
             spec.name !in Presses.CHECKED -> Presses.Built.Harmless
             spec.name == NOTIFICATION_ACTION -> Presses.onNotification(args)
             spec.name.startsWith(BROWSER_PREFIX) -> Presses.onPage(spec.name, args, turn.pages[sessionOf(args)])
-            else -> Presses.onScreen(
-                spec.name, args, controls(),
-                app = runCatching { appLabel() }.getOrNull() ?: UNKNOWN_APP,
-                place = runCatching { screenPlace() }.getOrNull(),
-            )
+            else -> controls()?.let { seen ->
+                Presses.onScreen(
+                    spec.name, args, seen,
+                    app = runCatching { appLabel() }.getOrNull() ?: UNKNOWN_APP,
+                    place = runCatching { screenPlace() }.getOrNull(),
+                )
+            } ?: Presses.Built.Check(emptyList())
         }
 
         /**

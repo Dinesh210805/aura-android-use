@@ -15,7 +15,8 @@ How a turn runs and the safety rules are in
   `AgentDao` (`AgentCoreDatabase` in `:app`, `DesktopDatabase` in `:desktop`). A schema change needs a version bump and a migration in both apps.
 - **Files:** an `AttachmentReader`.
 - **Tools:** `ToolSource`s, given to `ToolHub`. `AgentCore.kt` in `:app` and `DesktopCore.kt` in
-  `:desktop` show the whole wiring.
+  `:desktop` show the whole wiring. A phone reached from a computer comes through
+  `BridgePhoneSource.kt` in `:desktop`, which gets the screen's controls in each result's `_meta` (`ScreenControlsJson`).
 - **Where it runs:** a `Host`, which picks the system prompt's opening line and routes.
 - **Logs:** `AuraLog.sink`; silent until it is set.
 

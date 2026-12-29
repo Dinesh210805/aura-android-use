@@ -38,6 +38,7 @@ import com.aura.aura_ui.agentcore.webTools
 import com.aura.aura_ui.mcp.bridge.AppWebSearchBridge
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.mcp.server.SensitivePolicy
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +56,8 @@ class DesktopCore(
     val root: File,
     env: Map<String, String> = System.getenv(),
     private val modeForThisRun: ApprovalMode? = null,
+    /** Where `aura-mcp-connect` listens. */
+    bridgeUrl: String = "http://127.0.0.1:${env["AURA_MCP_PORT"] ?: "4816"}",
 ) : AutoCloseable {
     private val db = root.mkdirs().let { DesktopDatabase.open(root) }
     internal val dao = db.dao()
@@ -85,6 +88,9 @@ class DesktopCore(
     val connectors: ConnectorStore = ConnectorStore(settings, keys) { id -> oauth.accessToken(id) }
     private val webSearch = AppWebSearchBridge({ keys.getKey(TAVILY) })
 
+    /** The phone, when `aura-mcp-connect` runs on this PC and is connected to it. */
+    val phone = BridgePhoneSource(bridgeUrl)
+
     private val native = NativeToolSource(
         "native",
         memoryTools(memory, threads, broker::confirm) + skillTools(skills, broker::confirm) + scheduleTools(jobs) +
@@ -93,10 +99,18 @@ class DesktopCore(
 
     private val hub = ToolHub(
         // Connectors come last: the first source to claim a tool name keeps it.
-        sources = { listOfNotNull(native, webSearchSource(webSearch)) + connectors.sources() },
+        sources = { listOfNotNull(native, phone, webSearchSource(webSearch)) + connectors.sources() },
         broker = broker,
         effects = EffectCheck(::askFast),
         journal = telemetry.journal,
+        controls = phone::controls,
+        screenPlace = { phone.frontApp?.takeUnless { it.isBrowser }?.packageName },
+        browserInFront = { phone.frontApp?.isBrowser != false },
+        appLabel = { phone.frontApp?.label },
+        findTarget = phone::idsFor,
+        elementLabel = phone::labelAt,
+        hiddenApp = { phone.frontApp?.let { SensitivePolicy.screenPackage(it.packageName) is SensitivePolicy.Decision.Block } == true },
+        opensWeb = { url, _ -> url.substringBefore(':').lowercase() !in APP_SCHEMES },
         settings = { SafetySettings(approvalMode) },
         toolsetNote = connectors::toolsetNote,
     )
@@ -112,7 +126,7 @@ class DesktopCore(
         skillIndex = skills::index,
         refusal = { request -> DestructiveGoal.REFUSAL.takeIf { DestructiveGoal.isBulkDestruction(request) } },
         digest = { dao.insertDigest(it) },
-        host = { Host.COMPUTER },
+        host = { if (phone.isConnected) Host.COMPUTER_WITH_PHONE else Host.COMPUTER },
         maxRequests = { keys.getRunMaxRequests(keys.getSelectedEndpointId()) },
         tidy = ToolCallDebris::clean,
     )
@@ -169,6 +183,11 @@ class DesktopCore(
 
         /** The name the web-search key is kept under, beside the providers' keys. */
         const val TAVILY = "tavily"
+        /**
+         * Links that open an app and never a page. The PC cannot see which app takes any other link, so it
+         * counts as a web link, which must be one somebody gave AURA.
+         */
+        private val APP_SCHEMES = setOf("geo", "google.navigation", "tel", "sms", "smsto", "mailto", "spotify", "whatsapp")
         private const val KEY_MODE = "approval_mode"
 
         /** `%APPDATA%/AURA` on Windows, `~/.aura-desktop` elsewhere. */
