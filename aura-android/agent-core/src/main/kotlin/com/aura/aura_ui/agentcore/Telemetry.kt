@@ -4,10 +4,17 @@ import ai.koog.agents.features.opentelemetry.feature.OpenTelemetryConfig
 import ai.koog.agents.features.opentelemetry.integration.otlp.OtlpJsonSpanExporter
 import io.opentelemetry.kotlin.export.OperationResultCode
 import io.opentelemetry.kotlin.tracing.data.SpanData
+import io.opentelemetry.kotlin.context.Context
 import io.opentelemetry.kotlin.tracing.export.SpanExporter
+import io.opentelemetry.kotlin.tracing.export.SpanProcessor
+import io.opentelemetry.kotlin.tracing.model.ReadWriteSpan
+import io.opentelemetry.kotlin.tracing.model.ReadableSpan
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -137,7 +144,7 @@ class AgentTelemetry(
     /** Call inside `install(OpenTelemetry) { ... }` when building the agent for a turn; its spans are stored as [runId]'s. */
     fun configure(config: OpenTelemetryConfig, runId: String) {
         config.setServiceInfo(SERVICE_NAME, appVersion)
-        config.addSpanExporter(device.forRun(runId))
+        config.addSpanProcessor { SpanAtOnce(device.forRun(runId)) }
         val collector = remote()?.takeIf { it.endpoint.startsWith("https://") }
         collector?.let { config.addSpanExporter(OtlpJsonSpanExporter(it.endpoint, it.headers)) }
         // Full prompts, replies, tool arguments and results: a log without the prompt cannot
@@ -150,6 +157,30 @@ class AgentTelemetry(
         const val SERVICE_NAME = "aura-agentcore"
         const val NS_PER_MS = 1_000_000L
         val MODEL_OPERATIONS = setOf("chat", "generate_content", "text_completion")
+    }
+}
+
+/**
+ * Hands each span to [exporter] as soon as it ends, off the turn's thread.
+ * - Why not Koog's default: it exports in timed batches, so the end of a run is lost when the app closes.
+ * - Why not the library's `simpleSpanProcessor`: it keeps a thread's lock across a suspension and
+ *   throws on another thread, which ends an Android app.
+ */
+private class SpanAtOnce(private val exporter: SpanExporter) : SpanProcessor {
+    override fun onStart(span: ReadWriteSpan, parentContext: Context) = Unit
+    override fun onEnding(span: ReadWriteSpan) = Unit
+    override fun onEnd(span: ReadableSpan) {
+        val ended = span.toSpanData()
+        background.launch { exporter.export(listOf(ended)) }
+    }
+
+    override fun isStartRequired() = false
+    override fun isEndRequired() = true
+    override suspend fun forceFlush(): OperationResultCode = OperationResultCode.Success
+    override suspend fun shutdown(): OperationResultCode = OperationResultCode.Success
+
+    private companion object {
+        val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
 

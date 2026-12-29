@@ -134,11 +134,15 @@ moves files:
   - **Result (2026-12-29):** `:agent-core` 550, `:app` 1,497, `:mcp-server` 588: 2,635 tests, 0
     failures. The grep finds nothing. The APK builds.
 
-- [ ] **4. `aura chat`: the agent in a terminal**
+- [x] **4. `aura chat`: the agent in a terminal**
   - **What changes:** `desktop/build.gradle.kts` (new) and, under
     `desktop/src/main/kotlin/com/aura/desktop/` (new): `Main.kt`, `Terminal.kt`, `DesktopCore.kt`,
-    `DesktopStores.kt`, `DesktopDatabase.kt`.
+    `DesktopStores.kt`, `DesktopDatabase.kt`. In `:agent-core`: `Host` (new) in `ContextAssembler.kt`,
+    and `DestructiveGoal.kt` moves there from `:app`.
   - **Logic:**
+    - **The prompt fits where AURA runs.** The system prompt says AURA lives on a phone and lists the
+      phone's routes. `Host` is `PHONE`, `COMPUTER` or `COMPUTER_WITH_PHONE` and picks the opening
+      line and the routes; everything else is shared. `PHONE` is the default and gives exactly today's text.
     - `DesktopCore` does for the desktop what `AgentCore.kt` does for Android: it builds the stores,
       `ToolHub` and `AgentEngine`. Phone-only parameters keep their defaults.
     - Data lives in `%APPDATA%/AURA` (`~/.aura-desktop` on other systems), or in `--data <folder>` for tests.
@@ -156,7 +160,13 @@ moves files:
     against a small local HTTP server that answers like an OpenAI-compatible provider:
     `a request gets its reply`, `a saved memory is in the next session's prompt`, `a chat is still
     there after a restart`, `a card that is refused changes nothing`, `a key is not readable in the
-    file`. `:desktop:installDist` succeeds, and `aura run "hi"` with no key says how to add one.
+    file`; `:agent-core:test` passes `HostPromptTest` (new). `:desktop:installDist` succeeds, and `aura run "hi"` with no key says how to add one.
+  - **Result (2026-12-29):** `:desktop:test` 9 tests, 0 failures. With no key, `aura run "hi"` exits 2
+    and names `aura key gemini`. The phone's prompt is byte-identical (SHA-256 compared). Tried live on
+    `gemini-3.5-flash-lite`: a reply, a memory used in the next session, a card, the log. The live run
+    found two faults in shared code. (1) The last model calls of a run were lost when the program
+    closed; each span is now stored as it ends, on the phone too. (2) After a card got no answer, the
+    model still said "I've scheduled…"; not fixed here.
 
 - [ ] **5. The approvals check runs on the PC**
   - **What changes:** `EffectBench.kt` (new) in `:agent-core`, in the `agentcore` package, holding the body of `runEffects` from

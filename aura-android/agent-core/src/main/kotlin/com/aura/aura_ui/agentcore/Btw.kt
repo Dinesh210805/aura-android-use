@@ -21,6 +21,20 @@ object Btw {
         append("Question: ").append(question)
     }
 
+    /**
+     * Ask [fast] the [question] and put both in the chat.
+     * - Fails: no FAST model or an error puts [NO_ANSWER] in the chat.
+     */
+    suspend fun answer(threads: ThreadStore, fast: ResolvedModel?, threadId: String, question: String): String {
+        val transcript = threads.recentTranscript(threadId, CONTEXT_ITEMS)
+        threads.append(threadId, ItemKind.USER, PREFIX + question)
+        val answer = fast?.ask(SYSTEM, input(transcript, question))?.trim()?.takeIf { it.isNotEmpty() } ?: NO_ANSWER
+        threads.append(threadId, ItemKind.ASSISTANT, answer)
+        return answer
+    }
+
+    private const val CONTEXT_ITEMS = 20
+
     const val NO_ANSWER = "I couldn't answer that on the side right now. Ask again when the task finishes."
 
     const val SYSTEM = """You are AURA, an assistant on the user's Android phone. Right now you are busy with a task for them, and they have asked a quick side question. Answer it without touching the task.

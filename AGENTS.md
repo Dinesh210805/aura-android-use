@@ -12,6 +12,7 @@ The code is in `aura-android/`:
 - `:app`: the app (UI, the on-device agent, accessibility and gesture execution)
 - `:mcp-server`: the tool server the app hosts in-process, i.e. the agent's action space
 - `:agent-core`: the agent, shared by the Android app and the desktop app (no Android)
+- `:desktop`: AURA on the PC, a terminal program (`aura chat`) running the same agent
 - `:mcp-contract`: the plain types and safety policy the tool server and the agent share (no Android)
 
 `aura-mcp-connect/` is the desktop bridge (Node, MIT-licensed) that lets MCP clients on a
@@ -29,6 +30,8 @@ Run from `aura-android/` (`gradlew.bat` on Windows):
 ./gradlew :mcp-server:test
 ./gradlew :mcp-contract:test
 ./gradlew :agent-core:test
+./gradlew :desktop:test
+./gradlew :desktop:installDist   # then desktop/build/install/aura/bin/aura chat
 ```
 `:mcp-server` tests include the tool bench (`bench/ToolBenchTest`): adversarial scenarios run
 against a mock phone (`bench/MockPhone`, no emulator) and write `mcp-server/build/toolbench/report.html`.
@@ -38,7 +41,8 @@ The build needs two git-ignored files:
 - `aura-android/local.properties`: copy `local.properties.example` (SDK path, optional release
   signing).
 
-There is no `.env`. Provider API keys are entered in the app at runtime. The bridge reads a few
+There is no `.env`. Provider API keys are entered in the app at runtime; the desktop app also reads
+`AURA_KEY_<PROVIDER>` (`AURA_KEY_GEMINI`). The bridge reads a few
 optional env vars (`AURA_MCP_PORT`, `AURA_MCP_ENABLE_ADB`, `AURA_ADB_SERIAL`, `AURA_DEBUG`);
 see `aura-mcp-connect/README.md`.
 

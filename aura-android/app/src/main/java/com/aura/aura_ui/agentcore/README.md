@@ -217,7 +217,7 @@ consulted there. A connector's tools are pinned to the definitions the user appr
 These imports cross into `agent/` and `mcp/bridge/`, and must move here before that code is
 deleted: `McpToolSchemaParser` (in `ToolSources.kt`); `ProviderRegistry` plus the key and endpoint
 stores (in `ModelGateway.kt`); and in `AgentCore.kt`, `TaskResearch` and `WebResearch`,
-`AskUserBroker`, `RunKeepAwake`, `DestructiveGoal`, `readDeviceFacts`, `AgentStreamEvent`,
+`AskUserBroker`, `RunKeepAwake`, `readDeviceFacts`, `AgentStreamEvent`,
 `profileBlockOrEmpty`, `AppLinksPreamble`, `ResearchText` and `ToolCallDebris`.
 
 ## Not built yet

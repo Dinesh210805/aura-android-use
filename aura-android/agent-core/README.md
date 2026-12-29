@@ -10,17 +10,20 @@ How a turn runs and the safety rules are in
 [`agentcore/README.md`](../app/src/main/java/com/aura/aura_ui/agentcore/README.md).
 
 ## What each app must give it
-- **Settings:** a `KeyValueStore` (`AndroidStores.kt` in `:app`).
+- **Settings:** a `KeyValueStore` (`AndroidStores.kt` in `:app`, `DesktopStores.kt` in `:desktop`).
 - **Tables:** a Room database over the tables in `ThreadStore.kt` and `Scheduler.kt`, which hands out
-  `AgentDao`. A schema change needs a version bump and a migration in both apps.
+  `AgentDao` (`AgentCoreDatabase` in `:app`, `DesktopDatabase` in `:desktop`). A schema change needs a version bump and a migration in both apps.
 - **Files:** an `AttachmentReader`.
-- **Tools:** `ToolSource`s, given to `ToolHub`. `AgentCore.kt` in `:app` shows the whole wiring.
+- **Tools:** `ToolSource`s, given to `ToolHub`. `AgentCore.kt` in `:app` and `DesktopCore.kt` in
+  `:desktop` show the whole wiring.
+- **Where it runs:** a `Host`, which picks the system prompt's opening line and routes.
 - **Logs:** `AuraLog.sink`; silent until it is set.
 
 ## Packages
 | Package | What |
 |---|---|
 | `agentcore` | The agent; files below. |
+| `agent` | `DestructiveGoal`: requests to wipe the user's data, refused before a run starts. |
 | `agent.llm` | Providers: the catalog, clients, and per-provider wire fixes behind `ProviderRegistry`. |
 | `agent.mcpbridge` | Tool schemas and connector sign-in helpers. |
 | `mcp.bridge` | `ProviderKeyStore` (keys and model choice) and `CustomEndpointStore`. |
@@ -40,7 +43,7 @@ How a turn runs and the safety rules are in
 | `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
 | `PhoneTools.kt` | What the agent knows about the phone's tools: risk, toolset, where their results come from, and the `seen`, `effect` and `about` notes every action carries. Pure. |
 | `Connectors.kt` | Remote MCP connectors as tool sources (`ConnectorStore`). A connector that lost its connection opens a new one (`Reconnecting`), and repeats a call only when the server says it forgot the session, because then nothing ran. One that does not list its tools within 10 s is left alone for 5 minutes. |
-| `ContextAssembler.kt` | System prompt (with the `TalkStyle` block the agent page picks; Balanced adds none), device context, stale-screen eviction, tool-output pruning, compaction (summarise the middle, keep the request and the tail verbatim), token budget. |
+| `ContextAssembler.kt` | System prompt (with the opening and routes of the `Host` it runs on, and the `TalkStyle` block the agent page picks; Balanced adds none), device context, stale-screen eviction, tool-output pruning, compaction (summarise the middle, keep the request and the tail verbatim), token budget. |
 | `RunLedger.kt` | The plot of a long run (request, plan, last actions, step and minutes), shown as one message from step 8; only the newest is kept. `HubTool` writes the actions, so steps inside `do_steps`, browser and connector actions count too. |
 | `ScreenHistory.kt` | Every screen a task went through, as a plain timeline `S1, S2, …`. Model reads (`record`) and silent reads (`passed`) share it; a model read of the screen AURA just recorded marks that entry read; a screen equal to an earlier one is linked (`S5 = S2`). Nothing is guessed when saving. Every phone action carries an optional `seen` argument (`PhoneToolSource.withSeen`): the model's one line about the screen it acts on. `HubTool.gated` strips it before the gate and the server and puts it on the newest entry (`annotate`); the run page shows it under the action as "Seen: …". It lasts for the whole chat: saved after every step to `files/agentcore/screens/<threadId>.json` (`ThreadStore.saveScreens`; at most 300 entries, 8,000 characters each, a sensitive app's screen without text or note), so a hand-over, a `/goal` turn or "continue" go on at `S4`; stuck detection still counts only the current task. Read back by `screens` (no query: this task's screens as `S3 · caption · note: …`; a query: matching lines across the chat as `S9: 3 Taxi  23.00`, earlier tasks marked, hidden screens never), `screen`, `screen_diff`; counts the model's distinct screens for stuck detection. |
 | `ScreenWatcher.kt` | Records the screens nobody read: from the turn's first phone call, after any accessibility event it waits for 350 ms of quiet (or 2 s of motion) and takes a `ScreenSnapshot` (`:mcp-server`), a full read that never moves the som_ids `tap` uses. At most 300 per turn. |
@@ -64,7 +67,7 @@ How a turn runs and the safety rules are in
 | `WebExtract.kt` | `web_extract`: one web page as text, 12,000 characters a page, cached 20 minutes. Public addresses only (`PublicDns` checks every host and redirect hop), http(s) only, 2 MB bodies. Opens only a link the chat was given (`SeenLinks.kt`). Pages a turn read become a `ChatCard.Sources` row of chips under its answer. |
 | `Scheduler.kt` | Scheduled prompts (`schedule_task`), run read-only in the background; heartbeats (`watch_for`): a job bound to the chat that asked, checked every 15 minutes or at once when a notification shares a word with the condition (always-on only), reporting once into that chat and then ending, or giving up after its hours; the morning briefing (`Briefing`), a daily 08:00 job whose existence is its on/off switch on the agent page. |
 | `Ambient.kt` | Notification triage and digests. |
-| `Telemetry.kt` | OpenTelemetry spans (model calls: timing, tokens) in `files/agentcore/traces/`; `recent()` joins them with the journal into `RunLog`s. |
+| `Telemetry.kt` | OpenTelemetry spans (model calls: timing, tokens) in `files/agentcore/traces/`, each written as it ends; `recent()` joins them with the journal into `RunLog`s. |
 | `RunJournal.kt` | The readable run log: request, each step in plain words (`StepPhrase`), every screen the model got by its history id (`seen`), the screen before each press with the pressed element's box, the answer. Redacted, kept 7 days. The AndroidWorld suite copies it per task (`benchmark/suite/device.py`, `efficiency.py`). |
 | `SlashCommands.kt` | The `/` menu's commands and their one-line hints: `/new`, `/find`, `/model`, `/files`, `/stop` run at once (each listed only when it applies); `/goal` and `/btw` are filled in for the user to finish, named from `Goals.PREFIX` and `Btw.PREFIX`. A typed `/new` sent as a message stays a message. |
 | `AttachmentReader.kt` | What the agent needs from an attachment reader, and the `read_attachment` tool. Each app has its own reader. |

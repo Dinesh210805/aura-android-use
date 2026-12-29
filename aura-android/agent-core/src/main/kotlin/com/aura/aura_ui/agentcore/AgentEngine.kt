@@ -99,6 +99,8 @@ class AgentEngine(
     private val deviceLine: () -> String = { "" },
     /** How AURA talks, from the agent page. Part of the system prompt, so a change resets its cache once. */
     private val style: () -> TalkStyle = { TalkStyle.BALANCED },
+    /** Where AURA runs and whether it reaches a phone. Part of the system prompt. */
+    private val host: () -> Host = { Host.PHONE },
     /**
      * Notes the app wrote for this request, placed before it: direct links for the app it names,
      * pages already open in the browser. Trusted text only; it is not fenced.
@@ -597,7 +599,7 @@ class AgentEngine(
             promptExecutor = executorFor(main, turn),
             agentConfig = AIAgentConfig(
                 prompt = prompt("aura-chat", main.params) {
-                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style()))
+                    system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style(), host()))
                     messages(history)
                 },
                 model = main.model,
