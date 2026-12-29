@@ -28,6 +28,8 @@ dependencies {
     implementation("androidx.sqlite:sqlite-bundled:2.5.0")
     // Windows' own encryption for the saved keys (DPAPI).
     implementation("net.java.dev.jna:jna-platform:5.17.0")
+    // The text of attached PDFs.
+    implementation("org.apache.pdfbox:pdfbox:3.0.8")
     // The libraries log through slf4j; the run log is AURA's own.
     runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
 

@@ -178,7 +178,7 @@ class PhoneToolSource(context: Context) : ToolSource {
                 screenshotBridge = screenshots,
                 uiTreeBridge = uiTree,
                 perceptionBridge = AppPerceptionBridge(app),
-                webSearchBridge = AppWebSearchBridge(TavilyKeyStore(app)),
+                webSearchBridge = AppWebSearchBridge(TavilyKeyStore(app)::getApiKey),
                 deepLinkBridge = AppDeepLinkBridge(app, DeepLinkManager(app)),
                 notificationBridge = AppNotificationBridge(app),
                 mediaBridge = AppMediaBridge(app),

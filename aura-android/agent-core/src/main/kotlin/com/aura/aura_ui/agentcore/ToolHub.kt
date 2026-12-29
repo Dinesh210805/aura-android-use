@@ -565,14 +565,16 @@ class ToolHub(
      * Re-read every source's tool list.
      * - Contract: call once before a turn. The first source to claim a name keeps it, so a
      *   connector can never shadow a phone or native tool. Sources are asked side by side, so the
-     *   turn waits for the slowest one and not for their sum.
+     *   turn waits for the slowest one and not for their sum. With no phone tool, the hub's own
+     *   screen tools are left out too: there is no screen to go back to.
      */
     suspend fun refresh() {
         val merged = LinkedHashMap<String, Pair<ToolSpec, ToolSource>>()
         coroutineScope {
             (listOf(control) + sources()).map { source -> async { source to specsOf(source) } }.awaitAll()
         }.forEach { (source, specs) -> specs.forEach { spec -> merged.putIfAbsent(spec.name, spec to source) } }
-        catalog = merged
+        val phone = merged.values.any { (spec) -> spec.origin == ToolOrigin.PHONE }
+        catalog = if (phone) merged else merged.filterValues { (spec, source) -> source !== control || spec.toolset != SCREEN }
     }
 
     private suspend fun specsOf(source: ToolSource): List<ToolSpec> = try {

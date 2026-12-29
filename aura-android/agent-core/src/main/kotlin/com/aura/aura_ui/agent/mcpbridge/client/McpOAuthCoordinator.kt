@@ -3,7 +3,8 @@ package com.aura.aura_ui.agent.mcpbridge.client
 /**
  * Stateful seam that bridges the (pure, stateless) [McpOAuthFlow] to the Android redirect leg:
  * it holds the single in-flight [McpOAuthFlow.PendingAuth] between launching the authorization
- * page and the `aura://mcp/oauth` redirect coming back through MainActivity.
+ * page and the redirect coming back: `aura://mcp/oauth` through MainActivity on Android, a local
+ * address through `DesktopConnectors.kt` on the PC.
  *
  * Security posture: the PKCE verifier + `state` live in memory only (never persisted), the
  * pending handshake is **consumed on completion** (no replay), and a redirect that arrives with
@@ -24,8 +25,8 @@ object McpOAuthCoordinator {
 
     /** Begin an Authorization-Code + PKCE handshake for [serverId]; returns the authorization URL. */
     @Synchronized
-    fun begin(serverId: String, config: McpAuthConfig.OAuth, serverUrl: String): Result<String> =
-        McpOAuthFlow.begin(config, serverUrl).map { p ->
+    fun begin(serverId: String, config: McpAuthConfig.OAuth, serverUrl: String, redirectUri: String = McpOAuthFlow.REDIRECT_URI): Result<String> =
+        McpOAuthFlow.begin(config, serverUrl, redirectUri).map { p ->
             pending = Entry(serverId, p)
             p.authorizationUrl
         }

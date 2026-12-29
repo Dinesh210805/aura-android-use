@@ -26,7 +26,7 @@ How a turn runs and the safety rules are in
 | `agent` | `DestructiveGoal`: requests to wipe the user's data, refused before a run starts. |
 | `agent.llm` | Providers: the catalog, clients, and per-provider wire fixes behind `ProviderRegistry`. |
 | `agent.mcpbridge` | Tool schemas and connector sign-in helpers. |
-| `mcp.bridge` | `ProviderKeyStore` (keys and model choice) and `CustomEndpointStore`. |
+| `mcp.bridge` | `ProviderKeyStore` (keys and model choice), `CustomEndpointStore`, and `AppWebSearchBridge` (Tavily). |
 | `agent.memory` | `EncryptedJsonStore`, and the scrubbers that keep personal details out of stored text. |
 
 ## Files in `agentcore`

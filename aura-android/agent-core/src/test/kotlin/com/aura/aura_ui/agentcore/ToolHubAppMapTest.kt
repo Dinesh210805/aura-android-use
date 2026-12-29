@@ -17,7 +17,7 @@ class ToolHubAppMapTest {
     private val map = AppMaps.HINT + "\nScreen \"Settings\": All settings.\n  button \"Add account\" · bottom-centre"
 
     private suspend fun call(app: String, turn: TurnState): ToolOutcome {
-        val hub = ToolHub(sources = { emptyList() }, broker = UserBroker(), appMap = { if (it == "Instagram") map else null })
+        val hub = ToolHub(sources = { listOf(FakeTools("phone", listOf(toolSpec("read_screen", ToolRisk.READ)))) }, broker = UserBroker(), appMap = { if (it == "Instagram") map else null })
         hub.refresh()
         @Suppress("UNCHECKED_CAST")
         val tool = hub.registry(turn).getTool(ToolHub.APP_MAP) as Tool<JSONObject, ToolOutcome>

@@ -110,7 +110,7 @@ class AssistantForegroundService : LifecycleService() {
             screenshotBridge = sharedScreenshotBridge,
             uiTreeBridge = AppUiTreeBridge(),
             perceptionBridge = perceptionBridge,
-            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(applicationContext)),
+            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(applicationContext)::getApiKey),
             // Deep links — discovery via DomainVerificationManager + the app's
             // own static shortcuts + curated catalog + manifest intent-filters,
             // firing via guarded VIEW intents. DeepLinkManager is normally

@@ -2,6 +2,7 @@ package com.aura.desktop
 
 import com.aura.aura_ui.agentcore.AgentEvent
 import com.aura.aura_ui.agentcore.ApprovalMode
+import com.aura.aura_ui.agentcore.Attachment
 import com.aura.aura_ui.agentcore.Btw
 import com.aura.aura_ui.agentcore.ChatCard
 import com.aura.aura_ui.agentcore.Goals
@@ -27,6 +28,9 @@ class Terminal(private val core: DesktopCore, private val say: (String) -> Unit)
     private var threadId: String? = null
     private var turn: Job? = null
 
+    /** Files given with `/attach`, sent with the next request. */
+    private var files: List<Attachment> = emptyList()
+
     /** False once nobody can type any more: a card is then refused at once instead of waiting for its time-out. */
     @Volatile
     private var canAnswer = true
@@ -44,10 +48,13 @@ class Terminal(private val core: DesktopCore, private val say: (String) -> Unit)
     suspend fun chat(lines: Flow<String>, thread: String? = null) = coroutineScope {
         threadId = thread
         say("AURA, on ${core.modelLabel}. Type a request, or /help.")
+        core.onScheduled = { title, text, id -> say("Scheduled: $title\n$text\n(chat $id)") }
+        val schedules = launch { core.keepSchedules() }
         lines.firstOrNull { line -> !accept(line.trim()) }
         canAnswer = false
         core.broker.pending.value.forEach { core.broker.answer(it.id, null) }
         turn?.join()
+        schedules.cancel()
     }
 
     /** Handles one typed line. False when the user leaves. */
@@ -66,15 +73,18 @@ class Terminal(private val core: DesktopCore, private val say: (String) -> Unit)
             word == "/chats" -> chats()
             word == "/open" -> core.threads.thread(rest)?.let { open(it.id) } ?: say("No chat with that id. /chats lists them.")
             word == "/mode" -> mode(rest)
+            word == "/attach" -> attach(rest)
+            word == "/schedules" -> say(schedules())
             word == "/memory" -> say(core.memory.all().joinToString("\n") { "[${it.rowid}] ${it.text}" }.ifBlank { "Nothing saved yet." })
             word == "/forget" -> say(if (rest.toLongOrNull()?.let { core.memory.forget(it) } == true) "Forgotten." else "No memory with that number. /memory lists them.")
             Btw.questionIn(line) != null -> { val id = chatId(); launch { say(core.btw(id, Btw.questionIn(line)!!)) } }
             word.startsWith("/") && Goals.goalIn(line) == null -> say("Unknown command. /help lists them.")
-            core.engine.steer(chatId(), line) -> say("Okay, I'll take that into account.")
+            core.engine.steer(chatId(), line, files) -> { files = emptyList();  say("Okay, I'll take that into account.") }
             else -> {
                 val id = chatId()
                 val before = turn
-                turn = launch { before?.join(); show(core.send(id, line)) }
+                val sent = files.also { files = emptyList() }
+                turn = launch { before?.join(); show(core.send(id, line, sent)) }
             }
         }
         return true
@@ -89,6 +99,17 @@ class Terminal(private val core: DesktopCore, private val say: (String) -> Unit)
 
     private suspend fun chats() =
         say(core.threads.threads().first().take(MAX_CHATS).joinToString("\n") { "${it.id}  ${it.title}" }.ifBlank { "No chats yet." })
+
+    private fun attach(path: String) {
+        val file = attachmentAt(path) ?: return say("No file there, or it is over 20 MB: $path")
+        files = files + file
+        say("Attached ${files.joinToString { it.displayName }}. It goes with your next request.")
+    }
+
+    private suspend fun schedules(): String = core.jobs.list().joinToString("\n") { job ->
+        val time = job.dailyAtMinute?.let { "daily at %02d:%02d".format(it / 60, it % 60) } ?: "every ${job.everyMinutes} minutes"
+        "$time: ${job.prompt}"
+    }.ifBlank { "Nothing is scheduled." } + "\nSchedules run while AURA is open."
 
     private fun mode(name: String) {
         ApprovalMode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { core.approvalMode = it }
@@ -137,6 +158,8 @@ class Terminal(private val core: DesktopCore, private val say: (String) -> Unit)
             /stop            stop the running task
             /goal <goal>     keep working until a goal is done
             /btw <question>  quick side question; doesn't interrupt the task
+            /attach <path>   send a file with your next request: a picture, PDF, Word, Excel or text
+            /schedules       what runs on its own; ask AURA to add or cancel one
             /mode <mode>     when AURA asks first: ask, auto or bypass
             /memory          what AURA remembers; /forget <number> removes one
             /exit            leave

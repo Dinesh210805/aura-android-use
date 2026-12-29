@@ -49,7 +49,7 @@ data class OAuthTokens(
  * discovery, dynamic client registration, Authorization Code with PKCE (S256), refresh tokens.
  *
  * - Contract: [start] returns the sign-in page to open. The browser comes back to
- *   [McpOAuthFlow.REDIRECT_URI]; `MainActivity` hands the checked code to [onRedirect], which
+ *   the redirect given to [start]; `MainActivity` hands the checked code to [onRedirect], which
  *   swaps it for tokens and calls `onSignedIn(id, url)`. [accessToken] refreshes a token that
  *   has under a minute left. [status] says how the last sign-in went, for the Connectors page.
  * - Fails: closed. A refused registration, exchange or refresh leaves the server signed out;
@@ -69,23 +69,23 @@ class McpOAuth(
     private val refreshLock = Mutex()
 
     /** What [onRedirect] needs that the coordinator does not keep. */
-    private data class Pending(val id: String, val url: String, val tokenEndpoint: String, val clientId: String)
+    private data class Pending(val id: String, val url: String, val tokenEndpoint: String, val clientId: String, val redirectUri: String)
 
     @Volatile
     private var pending: Pending? = null
 
     /** The sign-in page for MCP server [url], to be saved as connector [id]. */
-    suspend fun start(id: String, url: String): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun start(id: String, url: String, redirectUri: String = McpOAuthFlow.REDIRECT_URI): Result<String> = withContext(Dispatchers.IO) {
         try {
             status.value = "Opening sign-in"
             val meta = discover(url)
             val authorize = meta.string("authorization_endpoint")
             val token = meta.string("token_endpoint")
-            val clientId = register(meta)
+            val clientId = register(meta, redirectUri)
             val scopes = meta["scopes_supported"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
                 ?.filter { it in WANTED_SCOPES }.orEmpty()
-            val page = McpOAuthCoordinator.begin(id, McpAuthConfig.OAuth(authorize, token, clientId, scopes), url).getOrThrow()
-            pending = Pending(id, url, token, clientId)
+            val page = McpOAuthCoordinator.begin(id, McpAuthConfig.OAuth(authorize, token, clientId, scopes), url, redirectUri).getOrThrow()
+            pending = Pending(id, url, token, clientId, redirectUri)
             Result.success("$page&resource=${enc(url)}")
         } catch (e: Exception) {
             rethrowIfCancelled(e)
@@ -96,6 +96,11 @@ class McpOAuth(
 
     /** Takes the redirect `MainActivity` checked; swaps the code for tokens off the main thread. */
     fun onRedirect(result: Result<McpOAuthCoordinator.AuthCode>) {
+        scope.launch { finish(result) }
+    }
+
+    /** As [onRedirect], and waits until the connector is added. The outcome is in [status]: null when it worked. */
+    suspend fun finish(result: Result<McpOAuthCoordinator.AuthCode>) {
         val code = result.getOrElse {
             status.value = "Sign-in was not completed: ${it.message}"
             return
@@ -105,13 +110,13 @@ class McpOAuth(
             return
         }
         pending = null
-        scope.launch {
+        withContext(Dispatchers.IO) {
             status.value = "Finishing sign-in"
             try {
                 val form = FormBody.Builder()
                     .add("grant_type", "authorization_code")
                     .add("code", code.code)
-                    .add("redirect_uri", McpOAuthFlow.REDIRECT_URI)
+                    .add("redirect_uri", waiting.redirectUri)
                     .add("client_id", waiting.clientId)
                     .add("code_verifier", code.codeVerifier)
                     .add("resource", waiting.url)
@@ -159,7 +164,7 @@ class McpOAuth(
         keys.getKey("oauth_$id")?.let { runCatching { Json.decodeFromString(OAuthTokens.serializer(), it) }.getOrNull() }
 
     private fun save(id: String, tokens: OAuthTokens) {
-        check(keys.setKey("oauth_$id", Json.encodeToString(OAuthTokens.serializer(), tokens))) { "This phone cannot store secrets safely." }
+        check(keys.setKey("oauth_$id", Json.encodeToString(OAuthTokens.serializer(), tokens))) { "This device cannot store secrets safely." }
     }
 
     /** RFC 9728 then RFC 8414: the server's protected-resource document names its authorization server. */
@@ -171,20 +176,24 @@ class McpOAuth(
         return get(wellKnown(server, "oauth-authorization-server"))
     }
 
-    /** RFC 7591, once per authorization server; the id is kept and reused. */
-    private fun register(meta: JsonObject): String {
+    /**
+     * RFC 7591, once per authorization server; the id is kept and reused.
+     * - Why not for a redirect of its own: its port differs every time, and the id covers only the one registered.
+     */
+    private fun register(meta: JsonObject, redirectUri: String): String {
         val issuer = URI(meta.string("issuer")).host
-        keys.getKey("oauth_client_$issuer")?.let { return it }
+        val reusable = redirectUri == McpOAuthFlow.REDIRECT_URI
+        if (reusable) keys.getKey("oauth_client_$issuer")?.let { return it }
         val endpoint = meta.string("registration_endpoint")
         val body = buildJsonObject {
             put("client_name", "AURA")
-            put("redirect_uris", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(McpOAuthFlow.REDIRECT_URI)) })
+            put("redirect_uris", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(redirectUri)) })
             put("grant_types", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("authorization_code")); add(kotlinx.serialization.json.JsonPrimitive("refresh_token")) })
             put("response_types", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("code")) })
             put("token_endpoint_auth_method", "none")
         }.toString().toRequestBody(JSON)
         val id = post(endpoint, body)["client_id"]?.jsonPrimitive?.contentOrNull ?: error("The sign-in server did not register AURA.")
-        keys.setKey("oauth_client_$issuer", id)
+        if (reusable) keys.setKey("oauth_client_$issuer", id)
         return id
     }
 

@@ -6,12 +6,14 @@ import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.runMarkdown
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
+import java.awt.Desktop
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.PrintStream
+import java.net.URI
 import java.nio.charset.Charset
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -24,12 +26,14 @@ private const val USAGE = """AURA on the desktop
 
   aura chat                        talk to AURA here
   aura run "<request>"             one request; exits 0 only when it finished
-  aura key <provider>              save a provider's API key
+  aura key <provider>              save a provider's API key, or `aura key tavily` for web search
   aura model [provider] [model]    show or pick the model
+  aura connect [name] [url]        connect a service that speaks MCP, or list the connected ones
+  aura disconnect <name>           remove one
   aura log                         the last run, step by step
   aura effects <file>              run the press checker over a file of cases (for agenttest.py)
 
-Options: --data <folder>, --thread <id>, --mode ask|auto|bypass"""
+Options: --data <folder>, --thread <id>, --mode ask|auto|bypass, --header <name> (connect: the key's header)"""
 
 /** A console window has its own character set; a pipe or a file is UTF-8. */
 private val charset: Charset = System.console()?.charset() ?: Charsets.UTF_8
@@ -56,7 +60,7 @@ internal class Args(val words: List<String>, private val options: Map<String, St
     operator fun get(name: String): String? = options[name]
 
     companion object {
-        private val NAMES = setOf("--data", "--thread", "--mode")
+        private val NAMES = setOf("--data", "--thread", "--mode", "--header")
 
         fun parse(args: List<String>): Args {
             val words = mutableListOf<String>()
@@ -74,7 +78,7 @@ internal class Args(val words: List<String>, private val options: Map<String, St
 private suspend fun command(args: Args): Boolean {
     val mode = args["--mode"]?.let { name -> ApprovalMode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw Stop("--mode is ask, auto or bypass.") }
     val name = args.words.firstOrNull()
-    if (name !in setOf("chat", "run", "key", "model", "log", "effects")) {
+    if (name !in setOf("chat", "run", "key", "model", "log", "effects", "connect", "disconnect")) {
         out.println(USAGE)
         return name == "help" || name == "--help"
     }
@@ -86,6 +90,8 @@ private suspend fun command(args: Args): Boolean {
             "run" -> { ready(core); terminal.run(args.words.getOrNull(1)?.takeIf(String::isNotBlank) ?: throw Stop("Say what to do: aura run \"<request>\""), thread) }
             "key" -> saveKey(core, args.words.getOrNull(1))
             "model" -> pickModel(core, args.words.getOrNull(1), args.words.getOrNull(2))
+            "connect" -> connect(core, args.words.getOrNull(1), args.words.getOrNull(2), args["--header"])
+            "disconnect" -> disconnect(core, args.words.getOrNull(1))
             "effects" -> {
                 ready(core)
                 out.println(EffectBench.run(File(args.words.getOrNull(1) ?: throw Stop("Name the file of cases.")).readText(), core::askFast))
@@ -126,17 +132,53 @@ private fun endpointOf(core: DesktopCore, id: String?) =
  * - Fails: closed where the PC cannot encrypt it; the environment variable is the way there.
  */
 private suspend fun saveKey(core: DesktopCore, id: String?): Boolean {
+    if (id.equals(DesktopCore.TAVILY, ignoreCase = true)) {
+        core.keys.setKey(DesktopCore.TAVILY, askKey("Tavily", DesktopCore.TAVILY, "https://app.tavily.com"))
+        out.println("Saved. AURA can search the web now.")
+        return true
+    }
     val endpoint = endpointOf(core, id)
-    val variable = DesktopCore.KEY_ENV + endpoint.id.uppercase()
-    if (!WindowsCipher.isAvailable) throw Stop("AURA can't store keys safely on this system. Set $variable instead.")
-    val console = System.console() ?: throw Stop("Run this in a terminal, or set $variable instead.")
-    if (endpoint.keyUrl.isNotBlank()) out.println("Get a key at ${endpoint.keyUrl}")
-    val key = console.readPassword("%s key (hidden): ", endpoint.displayName)?.concatToString()?.trim().orEmpty()
-    if (key.isEmpty()) throw Stop("No key entered; nothing changed.")
+    val key = askKey(endpoint.displayName, endpoint.id, endpoint.keyUrl)
     ModelCatalog.fetch(endpoint, key).onFailure { if (it is ModelCatalog.ModelFetchError.BadKey) throw Stop(it.userMessage) }
     core.keys.setKey(endpoint.id, key)
     if (!core.isReady) core.keys.setSelectedEndpointId(endpoint.id)
     out.println("Saved. Using ${core.modelLabel}.")
+    return true
+}
+
+private fun askKey(name: String, id: String, keyUrl: String): String {
+    val variable = DesktopCore.KEY_ENV + id.uppercase()
+    if (!WindowsCipher.isAvailable) throw Stop("AURA can't store keys safely on this system. Set $variable instead.")
+    val console = System.console() ?: throw Stop("Run this in a terminal, or set $variable instead.")
+    if (keyUrl.isNotBlank()) out.println("Get a key at $keyUrl")
+    return console.readPassword("%s key (hidden): ", name)?.concatToString()?.trim()?.takeIf { it.isNotEmpty() } ?: throw Stop("No key entered; nothing changed.")
+}
+
+/** Adds a connector with a key, or by signing in in the browser when no key is typed. */
+private suspend fun connect(core: DesktopCore, name: String?, url: String?, header: String?): Boolean {
+    if (name == null || url == null) {
+        out.println(core.connectors.configs().joinToString("\n") { "${it.id}  ${it.url}  ${it.approvedTools.size} tools" }.ifBlank { "Nothing is connected. Add one: aura connect <name> <url>" })
+        return true
+    }
+    if (!WindowsCipher.isAvailable) throw Stop("AURA can't store a service's key or sign-in safely on this system.")
+    val key = System.console()?.readPassword("%s key (hidden; leave empty to sign in in the browser): ", name)?.concatToString()?.trim().orEmpty()
+    if (key.isEmpty()) {
+        signIn(core.oauth, name.lowercase(), url) { page ->
+            out.println("Sign in here: $page")
+            runCatching { Desktop.getDesktop().browse(URI(page)) }
+        }?.let { throw Stop(it) }
+    } else {
+        core.connectors.add(name, url, key, header).onFailure { throw Stop("Could not connect: ${it.message}") }
+    }
+    out.println("Connected $name.")
+    return true
+}
+
+private suspend fun disconnect(core: DesktopCore, name: String?): Boolean {
+    val id = core.connectors.configs().firstOrNull { it.id.equals(name, ignoreCase = true) }?.id ?: throw Stop("Nothing is connected under that name. `aura connect` lists them.")
+    core.connectors.remove(id)
+    core.oauth.signOut(id)
+    out.println("Removed $id.")
     return true
 }
 

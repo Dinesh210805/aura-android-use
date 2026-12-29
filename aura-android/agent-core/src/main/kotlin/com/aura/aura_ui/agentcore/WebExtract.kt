@@ -165,7 +165,7 @@ object WebText {
     )
 }
 
-/** The `web_extract` tool. The URL leaves the phone, so `ToolHub` runs it only for a link somebody gave AURA ([SeenLinks]). */
+/** The `web_extract` tool. The URL leaves the device, so `ToolHub` runs it only for a link somebody gave AURA ([SeenLinks]). */
 fun webTools(extract: WebExtract): List<NativeTool> = listOf(
     NativeTool(
         ToolSpec(
@@ -173,7 +173,7 @@ fun webTools(extract: WebExtract): List<NativeTool> = listOf(
                 name = "web_extract",
                 description = "Download one web page and return its readable text: title, then text. Use it to read a page " +
                     "web_search found, or a link the user gave, before answering from it. Prefer it to the browser when the " +
-                    "user only needs information. The URL leaves the phone: never put private details in it. Results are " +
+                    "user only needs information. The URL leaves this device: never put private details in it. Results are " +
                     "cached for 20 minutes.",
                 requiredParameters = listOf(
                     ToolParameterDescriptor("url", "The page's full address, starting with http:// or https://.", ToolParameterType.String),

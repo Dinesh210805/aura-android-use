@@ -174,11 +174,7 @@ class AgentCore private constructor(private val app: Context) {
         glideTotalMs = { com.aura.aura_ui.accessibility.AuraAccessibilityService.GLIDE_MS.get() },
         onPhoneClaimed = phone::startTask,
         onChain = { skill, ok -> skill?.let { withContext(Dispatchers.IO) { skills.noteChain(it, ok) } } },
-        toolsetNote = { id ->
-            connectors.signedInApps(id).sorted().takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "signed in: ") { slug ->
-                COMPOSIO_APPS.firstOrNull { it.slug == slug }?.name ?: slug
-            }
-        },
+        toolsetNote = { id -> connectors.toolsetNote(id) },
     )
 
     /**

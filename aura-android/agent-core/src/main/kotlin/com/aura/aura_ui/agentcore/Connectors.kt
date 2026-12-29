@@ -371,6 +371,10 @@ class ConnectorStore(
         prefs.edit().putStringSet(offKey(id), apps.toSet()).apply()
     }
 
+    /** "signed in: Gmail, Notion" for connector [id]'s menu line, or null; `ToolHub`'s `toolsetNote`. */
+    fun toolsetNote(id: String): String? = signedInApps(id).sorted().takeIf { it.isNotEmpty() }
+        ?.joinToString(", ", prefix = "signed in: ") { slug -> COMPOSIO_APPS.firstOrNull { it.slug == slug }?.name ?: slug }
+
     private fun appsKey(id: String) = "connector_apps_$id"
 
     private fun offKey(id: String) = "connector_apps_off_$id"

@@ -10,15 +10,19 @@ import com.aura.aura_ui.agentcore.AgentTelemetry
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.Attachment
 import com.aura.aura_ui.agentcore.Btw
+import com.aura.aura_ui.agentcore.ConnectorStore
 import com.aura.aura_ui.agentcore.DeviceSnapshot
 import com.aura.aura_ui.agentcore.EffectCheck
 import com.aura.aura_ui.agentcore.Goals
 import com.aura.aura_ui.agentcore.Host
 import com.aura.aura_ui.agentcore.ItemKind
+import com.aura.aura_ui.agentcore.JobRunner
 import com.aura.aura_ui.agentcore.JobStore
+import com.aura.aura_ui.agentcore.McpOAuth
 import com.aura.aura_ui.agentcore.MemoryStore
 import com.aura.aura_ui.agentcore.ModelRole
 import com.aura.aura_ui.agentcore.NativeToolSource
+import com.aura.aura_ui.agentcore.RunMode
 import com.aura.aura_ui.agentcore.SafetySettings
 import com.aura.aura_ui.agentcore.SavedSettingsModelProvider
 import com.aura.aura_ui.agentcore.SkillStore
@@ -26,10 +30,12 @@ import com.aura.aura_ui.agentcore.ThreadStore
 import com.aura.aura_ui.agentcore.ToolHub
 import com.aura.aura_ui.agentcore.UserBroker
 import com.aura.aura_ui.agentcore.WebExtract
+import com.aura.aura_ui.agentcore.attachmentTools
 import com.aura.aura_ui.agentcore.memoryTools
 import com.aura.aura_ui.agentcore.scheduleTools
 import com.aura.aura_ui.agentcore.skillTools
 import com.aura.aura_ui.agentcore.webTools
+import com.aura.aura_ui.mcp.bridge.AppWebSearchBridge
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import java.io.File
@@ -51,6 +57,7 @@ class DesktopCore(
     private val modeForThisRun: ApprovalMode? = null,
 ) : AutoCloseable {
     private val db = root.mkdirs().let { DesktopDatabase.open(root) }
+    internal val dao = db.dao()
     private val settings = FileStore(File(root, "settings.json"))
     private val secrets = FileStore(
         File(root, "keys.dat"),
@@ -64,24 +71,34 @@ class DesktopCore(
     val endpoints = CustomEndpointStore(EncryptedJsonStore(settings, isEncrypted = false, failClosedWhenUnencrypted = false))
     private val models = SavedSettingsModelProvider({ keys }, endpoints::allEndpoints)
 
-    val threads = ThreadStore(db.dao(), File(root, "screens"))
-    val memory = MemoryStore(db.dao())
+    val threads = ThreadStore(dao, File(root, "screens"))
+    val memory = MemoryStore(dao)
     val skills = SkillStore(File(root, "skills"))
-    val jobs = JobStore(db.dao())
+    val jobs = JobStore(dao)
     val telemetry = AgentTelemetry(File(root, "traces"), VERSION)
     val broker = UserBroker()
 
+    private val files = DesktopAttachmentReader()
+
+    /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
+    val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
+    val connectors: ConnectorStore = ConnectorStore(settings, keys) { id -> oauth.accessToken(id) }
+    private val webSearch = AppWebSearchBridge({ keys.getKey(TAVILY) })
+
     private val native = NativeToolSource(
         "native",
-        memoryTools(memory, threads, broker::confirm) + skillTools(skills, broker::confirm) + scheduleTools(jobs) + webTools(WebExtract()),
+        memoryTools(memory, threads, broker::confirm) + skillTools(skills, broker::confirm) + scheduleTools(jobs) +
+            attachmentTools(files, threads) + webTools(WebExtract()),
     )
 
     private val hub = ToolHub(
-        sources = { listOf(native) },
+        // Connectors come last: the first source to claim a tool name keeps it.
+        sources = { listOfNotNull(native, webSearchSource(webSearch)) + connectors.sources() },
         broker = broker,
         effects = EffectCheck(::askFast),
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode) },
+        toolsetNote = connectors::toolsetNote,
     )
 
     val engine = AgentEngine(
@@ -91,13 +108,23 @@ class DesktopCore(
         memory = memory,
         device = { DeviceSnapshot(System.currentTimeMillis(), TimeZone.getDefault().id) },
         telemetry = telemetry,
+        files = files,
         skillIndex = skills::index,
         refusal = { request -> DestructiveGoal.REFUSAL.takeIf { DestructiveGoal.isBulkDestruction(request) } },
-        digest = { db.dao().insertDigest(it) },
+        digest = { dao.insertDigest(it) },
         host = { Host.COMPUTER },
         maxRequests = { keys.getRunMaxRequests(keys.getSelectedEndpointId()) },
         tidy = ToolCallDebris::clean,
     )
+
+    /** Hears each finished schedule: its title, what it found, and the chat that holds it. */
+    @Volatile
+    var onScheduled: (title: String, text: String, threadId: String) -> Unit = { _, _, _ -> }
+
+    private val jobRunner = JobRunner({ id, text -> engine.runTurn(id, text, mode = RunMode.BACKGROUND) }, threads, jobs) { title, text, id -> onScheduled(title, text, id) }
+
+    /** Runs due schedules until the caller is cancelled; see [runSchedules]. */
+    suspend fun keepSchedules() = runSchedules(root, jobRunner)
 
     init {
         // The one provider with a key is the obvious choice until the user picks another.
@@ -139,6 +166,9 @@ class DesktopCore(
     companion object {
         const val VERSION = "desktop"
         const val KEY_ENV = "AURA_KEY_"
+
+        /** The name the web-search key is kept under, beside the providers' keys. */
+        const val TAVILY = "tavily"
         private const val KEY_MODE = "approval_mode"
 
         /** `%APPDATA%/AURA` on Windows, `~/.aura-desktop` elsewhere. */

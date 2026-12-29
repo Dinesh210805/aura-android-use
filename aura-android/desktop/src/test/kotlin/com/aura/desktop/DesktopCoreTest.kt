@@ -48,7 +48,8 @@ class DesktopCoreTest {
         assertTrue(session { _, terminal -> terminal.run("What is the capital of France?") })
         assertTrue(printed.toString(), "Paris." in printed)
         assertTrue("on the user's computer" in provider.requests.single())
-        assertFalse("system_intent" in provider.requests.single())
+        // With nothing connected there is no group of tools to load, so the prompt lists none.
+        assertFalse("\\n\\n<toolsets>\\n" in provider.requests.single())
     }
 
     @Test

@@ -12,11 +12,15 @@ import java.security.SecureRandom
  * returned `state` must match, and the redirect must be our exact registered URI.
  */
 object McpOAuthFlow {
+    /** The Android app's redirect. The desktop app passes its own, on this computer. */
     const val REDIRECT_URI = "aura://mcp/oauth"
 
-    data class PendingAuth(val state: String, val codeVerifier: String, val authorizationUrl: String)
+    /** A redirect that does not belong to the sign-in in progress: a stale page or a forgery. */
+    class StateMismatch : IllegalArgumentException("OAuth state mismatch")
 
-    fun begin(config: McpAuthConfig.OAuth, serverUrl: String): Result<PendingAuth> {
+    data class PendingAuth(val state: String, val codeVerifier: String, val authorizationUrl: String, val redirectUri: String)
+
+    fun begin(config: McpAuthConfig.OAuth, serverUrl: String, redirectUri: String = REDIRECT_URI): Result<PendingAuth> {
         if (!McpUrlValidator.sameRegistrableDomain(config.authorizationEndpoint, serverUrl)) {
             return Result.failure(IllegalArgumentException("Authorization endpoint domain does not match server"))
         }
@@ -28,18 +32,18 @@ object McpOAuthFlow {
             append(if (config.authorizationEndpoint.contains('?')) '&' else '?')
             append("response_type=code")
             append("&client_id=").append(enc(config.clientId))
-            append("&redirect_uri=").append(enc(REDIRECT_URI))
+            append("&redirect_uri=").append(enc(redirectUri))
             append("&scope=").append(enc(config.scopes.joinToString(" ")))
             append("&state=").append(state)
             append("&code_challenge=").append(challenge)
             append("&code_challenge_method=S256")
         }
-        return Result.success(PendingAuth(state, verifier, url))
+        return Result.success(PendingAuth(state, verifier, url, redirectUri))
     }
 
     fun validateRedirect(pending: PendingAuth, redirectUri: String, returnedState: String): Result<String> {
-        if (!redirectUri.startsWith(REDIRECT_URI)) return Result.failure(IllegalArgumentException("Unexpected redirect URI"))
-        if (returnedState != pending.state) return Result.failure(IllegalArgumentException("OAuth state mismatch"))
+        if (!redirectUri.startsWith(pending.redirectUri)) return Result.failure(IllegalArgumentException("Unexpected redirect URI"))
+        if (returnedState != pending.state) return Result.failure(StateMismatch())
         val query = runCatching { URI(redirectUri).query ?: redirectUri.substringAfter('?', "") }.getOrDefault("")
         val params = query.split('&').mapNotNull { val p = it.split('='); if (p.size == 2) p[0] to p[1] else null }.toMap()
         val code = params["code"] ?: return Result.failure(IllegalArgumentException("No authorization code in redirect"))

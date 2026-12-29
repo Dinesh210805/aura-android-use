@@ -1,6 +1,6 @@
 package com.aura.aura_ui.mcp.bridge
 
-import android.util.Log
+import com.aura.aura_ui.AuraLog
 import com.aura.mcp.bridge.SearchResultItem
 import com.aura.mcp.bridge.WebSearchBridge
 import com.aura.mcp.bridge.WebSearchResult
@@ -28,18 +28,19 @@ import java.util.concurrent.TimeUnit
  * the MCP tool dispatcher is running on.
  */
 class AppWebSearchBridge(
-    private val keyStore: TavilyKeyStore,
+    /** The user's Tavily key, or null; read at every use. */
+    private val apiKey: () -> String?,
     private val httpClient: OkHttpClient = defaultClient(),
 ) : WebSearchBridge {
 
-    override fun isConfigured(): Boolean = keyStore.isConfigured()
+    override fun isConfigured(): Boolean = !apiKey().isNullOrBlank()
 
     override suspend fun search(
         query: String,
         maxResults: Int,
         topic: String,
     ): WebSearchResult = withContext(Dispatchers.IO) {
-        val apiKey = keyStore.getApiKey()
+        val apiKey = apiKey()
             ?: return@withContext WebSearchResult.MissingApiKey
 
         val payload = JSONObject().apply {
@@ -71,7 +72,7 @@ class AppWebSearchBridge(
                 parseResponse(query, body)
             }
         }.getOrElse { t ->
-            Log.w(TAG, "Tavily request failed for query=${query.take(60)}", t)
+            AuraLog.w(TAG, "Tavily request failed for query=${query.take(60)}", t)
             WebSearchResult.Error(t.message ?: "unknown network error")
         }
     }
