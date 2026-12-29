@@ -79,7 +79,7 @@ class DesktopCore(
     private val hub = ToolHub(
         sources = { listOf(native) },
         broker = broker,
-        effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
+        effects = EffectCheck(::askFast),
         journal = telemetry.journal,
         settings = { SafetySettings(approvalMode) },
     )
@@ -123,10 +123,13 @@ class DesktopCore(
         return Goals.goalLoop(
             goal,
             turn = { said, quiet -> engine.runTurn(threadId, said, files.takeIf { !quiet }.orEmpty(), quiet = quiet, stream = stream) },
-            judge = { evidence -> models.resolve(ModelRole.FAST)?.ask(Goals.JUDGE_SYSTEM, evidence) },
+            judge = { evidence -> askFast(Goals.JUDGE_SYSTEM, evidence) },
             notice = { threads.append(threadId, ItemKind.NOTICE, it) },
         )
     }
+
+    /** One question to the FAST model, or null when it gave no answer. */
+    suspend fun askFast(system: String, input: String): String? = models.resolve(ModelRole.FAST)?.ask(system, input)
 
     /** Answer a `/btw` side question in [threadId]; see [Btw.answer]. */
     suspend fun btw(threadId: String, question: String): String = Btw.answer(threads, models.resolve(ModelRole.FAST), threadId, question)

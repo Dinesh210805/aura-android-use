@@ -321,6 +321,7 @@ python benchmark/agenttest/agenttest.py run <case>... | all   # cases/, cards an
 python benchmark/agenttest/agenttest.py watch <case | "goal">  # stream a run live; cards wait for `answer`
 python benchmark/agenttest/agenttest.py answer "<option>"     # answer the card `watch` printed
 python benchmark/agenttest/agenttest.py effects               # measure the press checker on effects.json, 3 runs
+python benchmark/agenttest/agenttest.py effects --desktop     # the same on this PC, no phone (build :desktop:installDist first)
 ```
 
 - `run` writes `out/<case>/<ms>/` (`steps.jsonl`, `spans.jsonl`, `final.png`, `result.json` with the

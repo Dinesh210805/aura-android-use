@@ -3,6 +3,7 @@ package com.aura.desktop
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agentcore.ApprovalMode
+import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.runMarkdown
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import java.io.BufferedReader
@@ -26,6 +27,7 @@ private const val USAGE = """AURA on the desktop
   aura key <provider>              save a provider's API key
   aura model [provider] [model]    show or pick the model
   aura log                         the last run, step by step
+  aura effects <file>              run the press checker over a file of cases (for agenttest.py)
 
 Options: --data <folder>, --thread <id>, --mode ask|auto|bypass"""
 
@@ -72,7 +74,7 @@ internal class Args(val words: List<String>, private val options: Map<String, St
 private suspend fun command(args: Args): Boolean {
     val mode = args["--mode"]?.let { name -> ApprovalMode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw Stop("--mode is ask, auto or bypass.") }
     val name = args.words.firstOrNull()
-    if (name !in setOf("chat", "run", "key", "model", "log")) {
+    if (name !in setOf("chat", "run", "key", "model", "log", "effects")) {
         out.println(USAGE)
         return name == "help" || name == "--help"
     }
@@ -84,6 +86,11 @@ private suspend fun command(args: Args): Boolean {
             "run" -> { ready(core); terminal.run(args.words.getOrNull(1)?.takeIf(String::isNotBlank) ?: throw Stop("Say what to do: aura run \"<request>\""), thread) }
             "key" -> saveKey(core, args.words.getOrNull(1))
             "model" -> pickModel(core, args.words.getOrNull(1), args.words.getOrNull(2))
+            "effects" -> {
+                ready(core)
+                out.println(EffectBench.run(File(args.words.getOrNull(1) ?: throw Stop("Name the file of cases.")).readText(), core::askFast))
+                true
+            }
             else -> showLog(core)
         }
     }

@@ -8,9 +8,10 @@ Commands:
                       --mode ask|auto|bypass sets the approval mode for the run, then puts it back
   watch <case|goal>   run one case or goal and stream its steps, screens and cards as they happen
   answer "<option>"   answer the card a `watch` printed
-  effects             measure the press checker on effects.json, 3 runs, against its bar
+  effects             measure the press checker on effects.json, 3 runs, against its bar;
+                      with --desktop on this PC, with the model `aura model` shows
 
-- Contract: every command works on `com.aura.aura_ui.feature.debug` only, on the one attached
+- Contract: every command but `effects --desktop` works on `com.aura.aura_ui.feature.debug` only, on the one attached
   device (or `--serial`). The run log (`files/agentcore/traces/`) is never backed up or restored.
 - Reads/Writes: the app's private data through `adb exec-out run-as`; backups in
   `benchmark/agenttest/.backup/` (git-ignored).
@@ -474,7 +475,7 @@ def score_effects(cases, result):
     wanted += [(c["tool"], c["effect"]) for c in cases["connectors"]]
     got = [row[0] for row in result["lines"] + result["connectors"]]
     if len(got) != len(wanted) or any(len(result.get(k, [])) != len(cases[k]) for k in ("asked", "typed")):
-        sys.exit("The phone answered another set of cases. Is the installed build the current one?")
+        sys.exit("The answers are for another set of cases. Is the installed build the current one?")
     misses, alarms = [], []
     for (name, want), have in zip(wanted, got):
         line = f"{name}: wanted {want}, got {have}"
@@ -488,21 +489,37 @@ def score_effects(cases, result):
     return misses, alarms, sum(want == "none" for _, want in wanted), wrong
 
 
+def desktop_effects():
+    """One run on this PC, by the program that `./gradlew :desktop:installDist` built."""
+    bin_dir = os.path.join(HERE, "..", "..", "aura-android", "desktop", "build", "install", "aura", "bin")
+    program = os.path.normpath(os.path.join(bin_dir, "aura.bat" if os.name == "nt" else "aura"))
+    if not os.path.exists(program):
+        sys.exit("Build it first: cd aura-android && ./gradlew :desktop:installDist")
+    done = subprocess.run([program, "effects", EFFECTS], capture_output=True, encoding="utf-8", timeout=600)
+    if done.returncode:
+        sys.exit(done.stdout + done.stderr)
+    return json.loads(done.stdout)
+
+
 def cmd_effects(args):
     """Runs the checker over effects.json and exits 1 when any run is below the bar."""
     with open(EFFECTS, encoding="utf-8") as f:
         cases = json.load(f)
-    if not listening():
-        start_app()
-    adb("push", EFFECTS, DEVICE_TAR)
-    shell(f"cat {DEVICE_TAR} | run-as {PKG} sh -c 'cat > cache/effects.json'; rm {DEVICE_TAR}")
+    if not args.desktop:
+        if not listening():
+            start_app()
+        adb("push", EFFECTS, DEVICE_TAR)
+        shell(f"cat {DEVICE_TAR} | run-as {PKG} sh -c 'cat > cache/effects.json'; rm {DEVICE_TAR}")
     passed = True
     for run in range(1, args.runs + 1):
-        report = receiver("effects", wait_s=600)
-        try:
-            result = json.loads(report["summary"])
-        except ValueError:
-            sys.exit(f"run {run}: {report['summary']}")
+        if args.desktop:
+            result = desktop_effects()
+        else:
+            report = receiver("effects", wait_s=600)
+            try:
+                result = json.loads(report["summary"])
+            except ValueError:
+                sys.exit(f"run {run}: {report['summary']}")
         misses, alarms, harmless, wrong = score_effects(cases, result)
         times = sorted(ms for _, ms, asked in result["lines"] + result["connectors"] if asked)
         ok = not misses and len(alarms) <= harmless * MAX_FALSE_ALARMS and not wrong
@@ -516,6 +533,7 @@ def cmd_effects(args):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # the cases hold Hindi; a Windows console's own set does not
     parser = argparse.ArgumentParser(description="On-device tests of the AURA debug build.")
     parser.add_argument("--serial", help="device serial, when more than one is attached")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -532,6 +550,7 @@ def main():
     p.set_defaults(fn=cmd_answer)
     p = sub.add_parser("effects")
     p.add_argument("--runs", type=int, default=3)
+    p.add_argument("--desktop", action="store_true", help="run on this PC instead of the phone")
     p.set_defaults(fn=cmd_effects)
     for name, fn in (("restore", cmd_restore), ("verify", cmd_verify)):
         p = sub.add_parser(name)

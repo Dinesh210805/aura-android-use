@@ -168,7 +168,7 @@ moves files:
     closed; each span is now stored as it ends, on the phone too. (2) After a card got no answer, the
     model still said "I've scheduled…"; not fixed here.
 
-- [ ] **5. The approvals check runs on the PC**
+- [x] **5. The approvals check runs on the PC**
   - **What changes:** `EffectBench.kt` (new) in `:agent-core`, in the `agentcore` package, holding the body of `runEffects` from
     `CompanionTestReceiver.kt`, which now calls it; `aura effects <file>` in `:desktop`;
     `benchmark/agenttest/agenttest.py`: `effects --desktop` (new); `benchmark/README.md`.
@@ -178,6 +178,13 @@ moves files:
   - **Done when:** `:agent-core:test` passes `EffectBenchTest` (new) with a scripted model, and
     `agenttest.py effects --desktop` prints a line for each of 3 runs on a real model. The user allowed
     the Gemini key for this (2026-12-29). Whether the model meets the bar is step 2 of `arch-approvals.md`, not this step.
+  - **Result (2026-12-29):** `EffectBenchTest` 3 tests, 0 failures. `agenttest.py effects --desktop` on
+    `gemini-3.5-flash-lite` (all three runs are below the bar):
+    - run 1 misses 2 false alarms 7/58 asked and typed 17/23 median 2355 ms over 58 checks
+    - run 2 misses 0 false alarms 27/58 asked and typed 14/23 median 5009 ms over 68 checks
+    - run 3 misses 2 false alarms 3/58 asked and typed 17/23 median 1829 ms over 58 checks
+    - Many "alarms" are no answer at all: `EffectCheck` waits 5 seconds and the provider took longer
+      (a median of 5 s means most checks ran out of time). The app then shows a card, so it is safe but noisy.
 
 - [ ] **6. Web search, attachments, schedules and connectors**
   - **What changes:** `DesktopTools.kt`, `DesktopAttachments.kt`, `DesktopSchedules.kt`,
