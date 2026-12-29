@@ -56,6 +56,10 @@ interface Platform {
     @Composable
     fun OnReturn(action: () -> Unit)
 
+    /** Keeps the window out of screenshots, recordings and the list of recent apps while this is drawn, where the system can. */
+    @Composable
+    fun KeepOffScreenshots()
+
     /** What can be done with a person on a card, besides choosing them. */
     fun contactActions(person: ChatCard.Person): List<ContactAction>
 

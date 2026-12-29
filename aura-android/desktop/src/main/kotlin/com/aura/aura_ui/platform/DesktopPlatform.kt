@@ -1,5 +1,7 @@
 package com.aura.aura_ui.platform
 
+import com.aura.desktop.WindowsCipher
+import com.aura.desktop.WindowsVoice
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -119,6 +121,10 @@ object DesktopPlatform : Platform {
 
     private fun local(uri: String): File? = runCatching { File(URI(uri)) }.getOrNull()
 
+    /** Nothing: a key is shown only when its "Show" is clicked. */
+    @Composable
+    override fun KeepOffScreenshots() = Unit
+
     override fun fileSize(bytes: Long): String {
         var size = bytes.toDouble()
         val unit = listOf("B", "kB", "MB", "GB").first { (size < 1_000 || it == "GB").also { fits -> if (!fits) size /= 1_000 } }
@@ -148,7 +154,8 @@ object DesktopPlatform : Platform {
 
     override fun contactActions(person: ChatCard.Person): List<ContactAction> = emptyList()
     override fun contactPhoto(person: ChatCard.Person): ImageBitmap? = null
-    override val readAloud: ReplyVoice? = null
+    /** Null, so no button, off Windows. */
+    override val readAloud: ReplyVoice? = if (WindowsCipher.isAvailable) WindowsVoice() else null
 
     @Composable
     override fun rememberFilePicker(onPicked: (List<Attachment>) -> Unit): () -> Unit {

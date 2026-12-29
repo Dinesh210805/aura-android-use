@@ -41,7 +41,12 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   On-device agent → App maps.
 - **Task logs show every request to the model.** Requests whose reply types out as it arrives were missing.
 - **AURA on the desktop (from source).** The same agent in a window or a terminal on your PC, with the
-  phone too when it is connected through the bridge. See [its README](aura-android/desktop/README.md).
+  phone too when it is connected through the bridge. It has the phone app's own chat, memory, skills,
+  schedules, run logs, connectors and settings pages, and reads replies aloud in Windows' voice. See
+  [its README](aura-android/desktop/README.md).
+- **While a card waits for you, the status line says "Waiting for you"**, not that the step was done.
+- **Adding an MCP server without a key** opens its sign-in page when it needs one.
+- Attachments open in your default app without asking which one each time.
 
 ## 1.0.712 (2026-11-25)
 

@@ -42,7 +42,10 @@ class PagesTest : DeskTest() {
         waitFor("Open the power company's page")
         picture("skills")
         rule.onNodeWithText("Keep").performClick()
-        rule.waitUntil(20_000) { core.skills.list().any { it.name == "pay-the-bill" } && core.learning.drafts.list().isEmpty() }
+        // Not by reading the folder over and over: Windows does not delete a file somebody is reading.
+        rule.waitUntil(20_000) { desk.agentPages.drafts.value.isEmpty() }
+        assertEquals(listOf("pay-the-bill"), core.skills.list().map { it.name })
+        assertTrue(core.learning.drafts.list().isEmpty())
     }
 
     @Test

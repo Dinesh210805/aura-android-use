@@ -51,8 +51,8 @@ presentation/
 |---|---|
 | `home` | `agentcore/PhoneChat.kt` (outside this folder): the chat with the agent. The bottom bar is hidden here; the chat's drawer links to the other screens |
 | `home/dashboard` | `screens/home/AuraHomeScreen.kt` (+ `AppPromptMarquee.kt`, the scrolling example prompts): the status dashboard, opened from the chat's drawer |
-| `agent` | `screens/agent/AgentHubScreen.kt`, the hub linking to everything below |
-| `agent/brain` | `ProviderSettingsScreen.kt`: LLM provider, model and keys |
+| `agent` | `screens/agent/PhoneAgentHub.kt`: the shared `AgentHubScreen.kt` (`shared-ui/`), the hub linking to everything below, with the notification digest row |
+| `agent/brain` | `ProviderSettingsScreen.kt` (`shared-ui/`): LLM provider, model and keys |
 | `agent/tools` | `screens/agent/ToolsScreen.kt`: MCP tool list, read/write/agent tags |
 | `agent/hooks` | `screens/agent/HooksScreen.kt`: the tool-call hook chain |
 | `agent/skills` | `SkillsPage` in `AgentPages.kt` (`shared-ui/`) |
@@ -72,9 +72,9 @@ presentation/
 | `settings/mcp_center` | `McpCenterScreen.kt`: the phone-as-MCP-server controls |
 | `settings/trusted_devices` | `TrustedDevicesScreen.kt`: computers allowed to drive the phone, and the optional tool groups (`Toolset`) each one gets |
 | `settings/restricted_apps` | `RestrictedAppsScreen.kt`: apps AURA must stay out of |
-| `settings/api_keys` | `screens/settings/ApiKeysScreen.kt`: every provider key, and the one for the `web_search` tool |
-| `settings/appearance` | `AppearanceScreen`: the app's look |
-| `settings/privacy`, `/terms`, `/licenses` | `screens/legal/LegalScreens.kt`; text in `LegalCopy.kt` |
+| `settings/api_keys` | `ApiKeysScreen.kt` (`shared-ui/`): every provider key, and the one for the `web_search` tool |
+| `settings/appearance` | `AppearanceScreen.kt` (`shared-ui/`): the app's look |
+| `settings/privacy`, `/terms`, `/licenses` | `LegalScreens.kt`; text in `LegalCopy.kt` (both `shared-ui/`) |
 | `eval` (debug builds) | `screens/eval/EvalSuiteScreen.kt` + `EvalRunPicker.kt` + `EvalTaskSheet.kt` |
 
 `screens/trace/` holds the shared trace rendering: `TraceAtoms` (UI pieces), `TraceFormatting`

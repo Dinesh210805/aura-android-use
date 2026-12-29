@@ -30,6 +30,9 @@ interface AppCore {
     val models: ModelProvider
     val choices: AgentChoices
 
+    /** Why a key cannot be stored safely here, for the user to read, or null when it can. */
+    val keyStoreProblem: String?
+
     /** Days to keep run logs, 0 for never delete; see [LogKeep]. */
     var keepLogDays: Long
 

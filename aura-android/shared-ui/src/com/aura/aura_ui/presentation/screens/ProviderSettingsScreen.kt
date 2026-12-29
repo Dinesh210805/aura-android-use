@@ -1,32 +1,25 @@
 package com.aura.aura_ui.presentation.screens
 
-import android.util.Log
-import androidx.compose.foundation.BorderStroke
+import com.aura.aura_ui.AuraLog
+import com.aura.aura_ui.agentcore.AppCore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -46,9 +39,7 @@ import com.aura.aura_ui.agent.llm.ThinkingSupport
 import com.aura.aura_ui.agent.llm.ReasoningRequestStyle
 import com.aura.aura_ui.agent.llm.VisionInference
 import com.aura.aura_ui.agent.mcpbridge.client.McpUrlValidator
-import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
-import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.presentation.components.AuraScreenScaffold
 import com.aura.aura_ui.presentation.components.AuraButton
 import com.aura.aura_ui.presentation.components.AuraDivider
@@ -83,15 +74,12 @@ private const val TAG = "ProviderSettings"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProviderSettingsScreen(onOpenApiKeys: (endpointId: String) -> Unit) {
-    val context = LocalContext.current
+fun ProviderSettingsScreen(core: AppCore, onOpenApiKeys: (endpointId: String) -> Unit) {
     val scope = rememberCoroutineScope()
     val cs = Capsule.scheme()
     val aura = com.aura.aura_ui.ui.theme.LocalAura.current
-    val keyStore = remember { ProviderKeyStore(context.applicationContext) }
-    val customStore = remember {
-        CustomEndpointStore(EncryptedJsonStore(context.applicationContext, CustomEndpointStore.STORE_NAME))
-    }
+    val keyStore = remember { core.keys }
+    val customStore = remember { core.endpoints }
 
     var allEndpoints by remember { mutableStateOf(customStore.allEndpoints()) }
     var endpoint by remember {
@@ -159,7 +147,7 @@ fun ProviderSettingsScreen(onOpenApiKeys: (endpointId: String) -> Unit) {
                 .onFailure { t ->
                     models = emptyList()
                     fetchError = (t as? ModelCatalog.ModelFetchError)?.userMessage ?: "Couldn't list the models. Try again."
-                    Log.w(TAG, "Model fetch failed for ${endpoint.id}", t)
+                    AuraLog.w(TAG, "Model fetch failed for ${endpoint.id}", t)
                 }
             fetching = false
         }
@@ -393,103 +381,6 @@ private fun EyebrowLabel(text: String, cs: CapsuleScheme) {
         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold),
         color = cs.sub,
     )
-}
-
-/** The ink pill — Capsule's primary action button (charcoal capsule + light content). */
-@Composable
-private fun PrimaryPill(
-    text: String,
-    cs: CapsuleScheme,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    loading: Boolean = false,
-    loadingText: String? = null,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled && !loading,
-        shape = Capsule.ShapePill,
-        color = if (enabled) cs.capsule else cs.line,
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = cs.onCapsule,
-                )
-            }
-            Text(
-                text = if (loading) (loadingText ?: text) else text,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = if (enabled) cs.onCapsule else cs.sub,
-            )
-        }
-    }
-}
-
-/** Outlined pill — Capsule's secondary/neutral action (hairline on canvas). */
-@Composable
-private fun SecondaryPill(
-    text: String,
-    cs: CapsuleScheme,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = Capsule.ShapePill,
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        border = BorderStroke(1.dp, if (enabled) cs.line else cs.line.copy(alpha = 0.5f)),
-        modifier = modifier,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (enabled) cs.ink else cs.sub,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 15.dp),
-        )
-    }
-}
-
-/** Destructive pill — soft accent field with accent content (remove/delete rows). */
-@Composable
-private fun DestructivePill(
-    text: String,
-    cs: CapsuleScheme,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = Capsule.ShapePill,
-        color = cs.accentSoft,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Delete, contentDescription = null, tint = cs.accent, modifier = Modifier.size(18.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = cs.accent,
-            )
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -732,117 +623,6 @@ private fun ModelDropdown(
                 )
             }
         }
-    }
-}
-
-/** Quiet status card at the top of the screen (white sheet, accent only in the icon). */
-@Composable
-private fun StatusBanner(cs: CapsuleScheme, providerName: String, isConfigured: Boolean) {
-    Surface(
-        shape = Capsule.ShapeCard,
-        color = cs.card,
-        border = BorderStroke(1.dp, cs.line),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(Capsule.ShapeChipWell)
-                    .background(cs.accentSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (isConfigured) Icons.Default.CheckCircle else Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = if (isConfigured) cs.ok else cs.accent,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(
-                text = if (isConfigured) "$providerName is configured and ready." else "Paste a key, fetch models, and pick one to enable the agent.",
-                color = cs.ink,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-/**
- * Why Gemini is the default, and that it is not a requirement.
- * Change together: the same note in `OnboardingScreen.GeminiKeyStep`.
- */
-private const val GEMINI_PRESET_NOTE =
-    "Gemini is just the starting preset. How well AURA completes tasks depends on the model you " +
-        "pick here, and any provider works. We default to Gemini because the same free key also " +
-        "unlocks Gemini Live, a natural voice assistant at no cost."
-
-/** Neutral explanatory note: card sheet, info icon, no accent (it is not a problem). */
-@Composable
-private fun InfoNote(message: String, cs: CapsuleScheme) {
-    Surface(
-        shape = Capsule.ShapeChipWell,
-        color = cs.card,
-        border = BorderStroke(1.dp, cs.line),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Icons.Default.Info, contentDescription = null, tint = cs.sub, modifier = Modifier.size(18.dp))
-            Text(message, color = cs.ink, fontSize = 13.sp, lineHeight = 18.sp)
-        }
-    }
-}
-
-/** Soft-accent inline banner for real problems (fetch failed, non-vision model). */
-@Composable
-private fun AttentionBanner(message: String, cs: CapsuleScheme) {
-    Surface(
-        shape = Capsule.ShapeChipWell,
-        color = cs.accentSoft,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Icons.Default.Warning, contentDescription = null, tint = cs.accent, modifier = Modifier.size(20.dp))
-            Text(message, color = cs.ink, fontSize = 13.sp)
-        }
-    }
-}
-
-/** Capsule-styled navigation row for the "MORE" section (mirrors MCP Center's NavRow). */
-@Composable
-private fun CapsuleNavRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    cs: CapsuleScheme,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = cs.accent, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = cs.ink)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = cs.sub)
-        }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = cs.sub)
     }
 }
 

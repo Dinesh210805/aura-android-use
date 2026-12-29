@@ -1,13 +1,13 @@
 // Builds aura-android-use-website/privacy.html from the app's own legal text, so the website and the
 // in-app Privacy / Terms screens can never say different things.
-// - Reads: aura-android/app/src/main/java/com/aura/aura_ui/presentation/screens/legal/LegalCopy.kt
+// - Reads: aura-android/shared-ui/src/com/aura/aura_ui/presentation/screens/legal/LegalCopy.kt
 // - Writes: aura-android-use-website/privacy.html (served at /privacy; the terms are at /privacy#terms)
 // - Change together: run `node scripts/gen_legal_page.mjs` after every edit to LegalCopy.kt and commit both.
 // - Fails: throws if LegalCopy.kt no longer has the PRIVACY / TERMS strings or the LICENSES list.
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const ROOT = new URL('..', import.meta.url);
-const kt = readFileSync(new URL('aura-android/app/src/main/java/com/aura/aura_ui/presentation/screens/legal/LegalCopy.kt', ROOT), 'utf8').replace(/\r\n/g, '\n');
+const kt = readFileSync(new URL('aura-android/shared-ui/src/com/aura/aura_ui/presentation/screens/legal/LegalCopy.kt', ROOT), 'utf8').replace(/\r\n/g, '\n');
 
 const email = kt.match(/CONTACT_EMAIL = "([^"]+)"/)[1];
 const text = (name) => {

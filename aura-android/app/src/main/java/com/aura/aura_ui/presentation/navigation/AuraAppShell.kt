@@ -181,7 +181,7 @@ fun AuraAppShell(
                 route = AuraRoutes.SETTINGS_API_KEYS,
                 arguments = listOf(navArgument("provider") { type = NavType.StringType; nullable = true; defaultValue = null }),
             ) { entry ->
-                ApiKeysScreen(preselect = entry.arguments?.getString("provider"))
+                ApiKeysScreen(AgentCore.get(LocalContext.current), preselect = entry.arguments?.getString("provider"))
             }
             // The eval cockpit spends real provider quota driving the agent through the whole task
             // suite, so it is not part of a release graph at all — not merely hidden in one.
@@ -195,7 +195,7 @@ fun AuraAppShell(
 
             // ── Agent sub-screens ─────────────────────────────────────
             composable(AuraRoutes.AGENT_BRAIN) {
-                ProviderSettingsScreen(onOpenApiKeys = { id -> navController.navigate(AuraRoutes.apiKeys(id)) })
+                ProviderSettingsScreen(AgentCore.get(LocalContext.current), onOpenApiKeys = { id -> navController.navigate(AuraRoutes.apiKeys(id)) })
             }
             composable(AuraRoutes.AGENT_TOOLS) {
                 ToolsScreen(onNavigateBack = { navController.navigateUp() })

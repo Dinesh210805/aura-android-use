@@ -1,13 +1,11 @@
 package com.aura.aura_ui.presentation.screens.settings
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
-import android.net.Uri
-import android.view.WindowManager
+import com.aura.aura_ui.agentcore.AppCore
+import com.aura.aura_ui.platform.platform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,17 +42,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
-import com.aura.aura_ui.agent.memory.EncryptedJsonStore
-import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
-import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
 import com.aura.aura_ui.presentation.components.AuraButton
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraHint
@@ -66,7 +59,7 @@ import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
 
-/** The id the page uses for the Tavily web-search key, which lives in [TavilyKeyStore]. */
+/** The id the page uses for the Tavily web-search key, see `AppCore.webSearchKey`. */
 const val TAVILY_KEY_ID = "tavily"
 
 /** One service AURA can hold a key for. */
@@ -79,31 +72,31 @@ private data class KeyProvider(val id: String, val name: String, val hint: Strin
  * - Contract: lists every provider that needs a key (built-in and custom model providers, and
  *   Tavily web search). Keys are masked to their last four characters until "Show" is tapped.
  *   Screens that need a key link here with [preselect] set instead of asking for it themselves.
- * - Fails: closed. When the phone cannot encrypt, saving is refused and the page says so.
- * - Reads/Writes: `ProviderKeyStore` and `TavilyKeyStore` (encrypted `aura_secure_keys`). The
- *   window is `FLAG_SECURE` while the page is open, so keys never land in screenshots or Recents.
+ * - Fails: closed. Where keys cannot be stored safely (`AppCore.keyStoreProblem`), saving is refused and the page says so.
+ * - Reads/Writes: `AppCore.keys` and `AppCore.webSearchKey`. `Platform.KeepOffScreenshots` holds while the page is open.
+ *
+ * @param onSaved runs after a key was stored.
  */
 @Composable
-fun ApiKeysScreen(preselect: String? = null) {
-    val context = LocalContext.current
+fun ApiKeysScreen(core: AppCore, preselect: String? = null, onSaved: () -> Unit = {}) {
+    val platform = platform()
     val aura = LocalAura.current
-    val keys = remember { ProviderKeyStore(context.applicationContext) }
-    val tavily = remember { TavilyKeyStore(context.applicationContext) }
-    val providers = remember { providers(context) }
+    val keys = remember { core.keys }
+    val providers = remember { providers(core) }
     var tick by remember { mutableIntStateOf(0) }
-    val saved = remember(tick) { providers.mapNotNull { p -> keyOf(p.id, keys, tavily)?.let { p to it } } }
+    val saved = remember(tick) { providers.mapNotNull { p -> keyOf(p.id, keys, core)?.let { p to it } } }
     var shown by remember { mutableStateOf(setOf<String>()) }
     var editing by remember { mutableStateOf(preselect?.let { id -> providers.firstOrNull { it.id == id } }) }
     var picking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<KeyProvider?>(null) }
 
-    SecureWindow()
+    platform.KeepOffScreenshots()
 
     AuraPage("API keys") {
-        if (!keys.isEncrypted) {
+        core.keyStoreProblem?.let { problem ->
             AuraSection {
                 Text(
-                    "This phone can't encrypt keys, so AURA won't store any. Restart the phone and try again.",
+                    problem,
                     Modifier.padding(16.dp),
                     style = AuraType.callout,
                     color = aura.danger,
@@ -125,9 +118,9 @@ fun ApiKeysScreen(preselect: String? = null) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        AuraButton("Add API key", { picking = true }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, enabled = keys.isEncrypted)
+        AuraButton("Add API key", { picking = true }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Add, enabled = core.keyStoreProblem == null)
         Text(
-            "Keys are encrypted on this phone and sent only to their own service.",
+            "Keys are encrypted on ${platform.deviceName} and sent only to their own service.",
             Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
             style = AuraType.footnote,
             color = aura.onSkyMuted,
@@ -142,10 +135,11 @@ fun ApiKeysScreen(preselect: String? = null) {
     }
     editing?.let { provider ->
         KeyEditor(provider, onDismiss = { editing = null }) { value ->
-            val ok = if (provider.id == TAVILY_KEY_ID) tavily.setApiKey(value) else keys.setKey(provider.id, value)
+            val ok = if (provider.id == TAVILY_KEY_ID) core.setWebSearchKey(value) else keys.setKey(provider.id, value)
             if (ok) {
                 editing = null
                 tick++
+                onSaved()
             }
             ok
         }
@@ -157,7 +151,7 @@ fun ApiKeysScreen(preselect: String? = null) {
             text = { Text("Anything that uses ${provider.name} stops working until you add a key again.") },
             confirmButton = {
                 TextButton(onClick = {
-                    if (provider.id == TAVILY_KEY_ID) tavily.clear() else keys.clearKey(provider.id)
+                    if (provider.id == TAVILY_KEY_ID) core.setWebSearchKey(null) else keys.clearKey(provider.id)
                     deleting = null
                     tick++
                 }) { Text("Delete", color = aura.danger) }
@@ -167,17 +161,15 @@ fun ApiKeysScreen(preselect: String? = null) {
     }
 }
 
-private fun providers(context: Context): List<KeyProvider> {
-    val custom = runCatching {
-        CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME)).allEndpoints()
-    }.getOrDefault(emptyList())
+private fun providers(core: AppCore): List<KeyProvider> {
+    val custom = runCatching { core.endpoints.allEndpoints() }.getOrDefault(emptyList())
     val models = (LlmEndpointCatalog.BUILTINS + custom).distinctBy { it.id }.filter { it.requiresKey }
         .map { KeyProvider(it.id, it.displayName, it.keyHint, it.keyUrl) }
     return models + KeyProvider(TAVILY_KEY_ID, "Tavily web search", "tvly-…", "https://app.tavily.com/home")
 }
 
-private fun keyOf(id: String, keys: ProviderKeyStore, tavily: TavilyKeyStore): String? =
-    if (id == TAVILY_KEY_ID) tavily.getApiKey() else keys.getKey(id)
+private fun keyOf(id: String, keys: ProviderKeyStore, core: AppCore): String? =
+    if (id == TAVILY_KEY_ID) core.webSearchKey() else keys.getKey(id)
 
 /** "••••••••abcd": enough to tell two keys apart, not enough to use one. */
 private fun mask(key: String): String = "•".repeat(8) + key.takeLast(4)
@@ -208,7 +200,7 @@ private fun IconAction(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 private fun ProviderPicker(providers: List<KeyProvider>, saved: Set<String>, onDismiss: () -> Unit, onPick: (KeyProvider) -> Unit) {
     val aura = LocalAura.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = aura.surfaceStrong) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Add API key", Modifier.padding(start = 4.dp, bottom = 12.dp), style = AuraType.title, color = aura.label)
             AuraSection {
                 providers.forEachIndexed { i, provider ->
@@ -225,7 +217,7 @@ private fun ProviderPicker(providers: List<KeyProvider>, saved: Set<String>, onD
 @Composable
 private fun KeyEditor(provider: KeyProvider, onDismiss: () -> Unit, onSave: (String) -> Boolean) {
     val aura = LocalAura.current
-    val context = LocalContext.current
+    val platform = platform()
     var value by remember { mutableStateOf("") }
     var reveal by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -260,9 +252,7 @@ private fun KeyEditor(provider: KeyProvider, onDismiss: () -> Unit, onSave: (Str
             if (provider.url.isNotBlank()) {
                 Text(
                     "Get a key from ${provider.name}",
-                    Modifier.clip(AuraShape.Pill).clickable {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }.padding(vertical = 6.dp),
+                    Modifier.clip(AuraShape.Pill).clickable { platform.openLink(provider.url) }.padding(vertical = 6.dp),
                     style = AuraType.callout,
                     color = aura.label,
                 )
@@ -270,26 +260,9 @@ private fun KeyEditor(provider: KeyProvider, onDismiss: () -> Unit, onSave: (Str
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AuraButton("Cancel", onDismiss, Modifier.weight(1f), primary = false)
                 AuraButton("Save", {
-                    if (!onSave(value.trim())) error = "This phone can't store keys safely, so the key was not saved."
+                    if (!onSave(value.trim())) error = "${platform.deviceName.replaceFirstChar(Char::uppercase)} can't store keys safely, so the key was not saved."
                 }, Modifier.weight(1f), enabled = valid)
             }
         }
     }
-}
-
-/** Keeps this page out of screenshots, screen recordings and the Recents preview while open. */
-@Composable
-private fun SecureWindow() {
-    val context = LocalContext.current
-    DisposableEffect(context) {
-        val window = context.findActivity()?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

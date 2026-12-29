@@ -58,6 +58,14 @@ import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.presentation.navigation.LocalHasRoute
 import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.AuraType
+import com.aura.aura_ui.ui.theme.AppearanceStore
+import com.aura.aura_ui.presentation.screens.ProviderSettingsScreen
+import com.aura.aura_ui.presentation.screens.agent.AgentHubScreen
+import com.aura.aura_ui.presentation.screens.legal.LicensesScreen
+import com.aura.aura_ui.presentation.screens.legal.PrivacyPolicyScreen
+import com.aura.aura_ui.presentation.screens.legal.TermsScreen
+import com.aura.aura_ui.presentation.screens.settings.ApiKeysScreen
+import com.aura.aura_ui.presentation.screens.settings.AppearanceScreen
 import com.aura.aura_ui.ui.theme.AuraUITheme
 import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.desktop.DesktopCore
@@ -75,7 +83,7 @@ fun openWindow(core: DesktopCore) = application {
         core.onScheduled = { title, text, _ -> tray.sendNotification(Notification(title, text)) }
         core.keepSchedules()
     }
-    fun close() = scope.launch { desk.chat.close(); exitApplication() }
+    fun close() = scope.launch { DesktopPlatform.readAloud?.stop(); desk.chat.close(); exitApplication() }
     Tray(Mark, tray, "AURA", menu = { Item("Quit AURA", onClick = { close() }) })
     Window(onCloseRequest = { close() }, rememberWindowState(size = DpSize(1120.dp, 780.dp)), title = "AURA", icon = Mark) {
         LaunchedEffect(Unit) { window.minimumSize = Dimension(760, 520) }
@@ -93,12 +101,13 @@ class Desk(val core: DesktopCore, scope: CoroutineScope) {
     val route: String? get() = pages.lastOrNull()
 
     init {
+        AppearanceStore.hydrate(core.settings)
         if (!core.isReady) open(AuraRoutes.SETTINGS)
     }
 
-    /** Opens [route] over what is in view. One the PC has no page for yet leads to Settings, which holds it. */
+    /** Opens [route] over what is in view. One the PC has no page for is ignored; its row is not drawn ([LocalHasRoute]). */
     fun open(route: String) {
-        pages += if (has(route)) route else AuraRoutes.SETTINGS
+        if (has(route)) pages += route
     }
 
     fun back() {
@@ -120,14 +129,17 @@ class Desk(val core: DesktopCore, scope: CoroutineScope) {
         private val ROUTES = setOf(
             AuraRoutes.SETTINGS, AuraRoutes.CHATS, AuraRoutes.RUN_LOGS, AuraRoutes.RUN_LOGS_KEEP, AuraRoutes.SCHEDULES,
             AuraRoutes.AGENT_MEMORY, AuraRoutes.AGENT_SKILLS, AuraRoutes.AGENT_CONNECTORS,
+            AuraRoutes.AGENT, AuraRoutes.AGENT_BRAIN, AuraRoutes.SETTINGS_APPEARANCE,
+            AuraRoutes.SETTINGS_PRIVACY, AuraRoutes.SETTINGS_TERMS, AuraRoutes.SETTINGS_LICENSES,
         )
 
         /** Change together: `Page`, which draws each. */
-        fun has(route: String) = route in ROUTES || route.startsWith(RUN_LOG)
+        fun has(route: String) = route in ROUTES || route.startsWith(RUN_LOG) || route.startsWith(API_KEYS)
     }
 }
 
 private val RUN_LOG = AuraRoutes.runLog("")
+private val API_KEYS = AuraRoutes.apiKeys()
 
 /** How wide a line of the chat gets on a wide window. */
 private val COLUMN = 760.dp
@@ -150,7 +162,7 @@ private fun Page(desk: Desk) {
     val pages = desk.agentPages
     when (val route = desk.route) {
         null -> ChatPage(desk.chat, desk::open, enterSends = true) { onPrompt -> Ideas(onPrompt) }
-        AuraRoutes.SETTINGS -> SettingsPage(desk.core)
+        AuraRoutes.SETTINGS -> SettingsPage(desk.core, desk::open)
         AuraRoutes.CHATS -> AllChatsPage(desk.chat.chats, desk::openChat)
         AuraRoutes.RUN_LOGS -> RunLogsPage(pages, onOpen = { desk.open(AuraRoutes.runLog(it)) }, onKeep = { desk.open(AuraRoutes.RUN_LOGS_KEEP) })
         AuraRoutes.RUN_LOGS_KEEP -> LogKeepPage(pages)
@@ -158,7 +170,15 @@ private fun Page(desk: Desk) {
         AuraRoutes.AGENT_MEMORY -> MemoryPage(pages)
         AuraRoutes.AGENT_SKILLS -> SkillsPage(pages)
         AuraRoutes.AGENT_CONNECTORS -> ConnectorsPage(pages)
-        else -> RunDetailPage(pages, route.removePrefix(RUN_LOG), onDeleted = desk::back)
+        AuraRoutes.AGENT -> AgentHubScreen(desk.core, desk::open)
+        AuraRoutes.AGENT_BRAIN -> ProviderSettingsScreen(desk.core, onOpenApiKeys = { desk.open(AuraRoutes.apiKeys(it)) })
+        AuraRoutes.SETTINGS_APPEARANCE -> AppearanceScreen()
+        AuraRoutes.SETTINGS_PRIVACY -> PrivacyPolicyScreen(desk::back)
+        AuraRoutes.SETTINGS_TERMS -> TermsScreen(desk::back)
+        AuraRoutes.SETTINGS_LICENSES -> LicensesScreen(desk::back)
+        else -> if (route.startsWith(API_KEYS)) {
+            ApiKeysScreen(desk.core, preselect = route.substringAfter("provider=", "").ifEmpty { null }, onSaved = desk.core::useProviderWithKey)
+        } else RunDetailPage(pages, route.removePrefix(RUN_LOG), onDeleted = desk::back)
     }
 }
 

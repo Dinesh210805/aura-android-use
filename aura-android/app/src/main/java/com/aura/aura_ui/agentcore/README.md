@@ -72,7 +72,7 @@ files per day in `files/agentcore/traces/`, plus pictures:
 `files/agentcore/traces/` and `files/agentcore/screens/` are left out of cloud backup and device
 transfer (`backup_rules.xml`, `data_extraction_rules.xml`): they hold screen text and screenshots.
 
-The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt` in [`shared-ui/`](../../../../../../../../../shared-ui/README.md)). Its share button exports every log
+The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt` in [`shared-ui/`](../../../../../../../../shared-ui/README.md)). Its share button exports every log
 file as a zip, and a run's page exports just that run (`RunExport` in `Telemetry.kt`). On a debug
 build, `adb exec-out run-as com.aura.aura_ui.feature.debug tar c files/agentcore/traces > traces.tar`
 also pulls the folder.
@@ -93,7 +93,7 @@ folder are there.
 | `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |
 | `PhoneToolSource.kt` | The phone's own tools, from `:mcp-server` in process, and the lookups on the last screen read that approvals need. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |
-| `PhoneChat.kt` | The chat on the phone: `AgentChatScreen` puts the shared `ChatPage` ([`shared-ui/`](../../../../../../../../../shared-ui/README.md)) behind a drawer, with the app marquee and the "Accessibility is off" notice. `ChatViewModel` keeps its state through a rotation and gives it the overlay and the account. |
+| `PhoneChat.kt` | The chat on the phone: `AgentChatScreen` puts the shared `ChatPage` ([`shared-ui/`](../../../../../../../../shared-ui/README.md)) behind a drawer, with the app marquee and the "Accessibility is off" notice. `ChatViewModel` keeps its state through a rotation and gives it the overlay and the account. |
 | `PhonePages.kt` | The shared agent pages (memory, skills, schedules, run logs, connectors) with the state this phone keeps for them: `AgentPagesViewModel` holds a `PagesState` through a rotation, plus the app maps and the "Screen review" row. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
 | `AppMapPages.kt` | The App maps page (apps with a map, newest first) and one app's map: its screens, their controls, where a tap leads, and Delete. |
@@ -207,7 +207,7 @@ consulted there. A connector's tools are pinned to the definitions the user appr
 ## Borrowed from the current agent
 
 These imports cross into `agent/` and `mcp/bridge/`, and must move here before that code is
-deleted: `McpToolSchemaParser` (in `ToolSources.kt`); `ProviderRegistry` plus the key and endpoint
+deleted: `McpToolSchemaParser` (in `McpToolSchemaParser.kt`); `ProviderRegistry` plus the key and endpoint
 stores (in `ModelGateway.kt`); and in `AgentCore.kt`, `TaskResearch` and `WebResearch`,
 `AskUserBroker`, `RunKeepAwake`, `readDeviceFacts`, `AgentStreamEvent`,
 `profileBlockOrEmpty`, `AppLinksPreamble`, `ResearchText` and `ToolCallDebris`.

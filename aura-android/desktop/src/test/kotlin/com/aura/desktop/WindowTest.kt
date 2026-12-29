@@ -153,21 +153,4 @@ class WindowTest : DeskTest() {
         waitFor("Hello.")
         assertTrue("\"model\":\"fake-large\"" in provider.requests.single())
     }
-
-    @Test
-    fun `settings show what AURA has`() {
-        runBlocking {
-            core.memory.save(MemoryKind.USER, "Prefers tea over coffee")
-            core.memory.save(MemoryKind.USER, "Works in Goa in January", staged = true)
-            core.jobs.add("Tell me the top news", null, 8 * 60)
-        }
-        rule.runOnIdle { desk.goTo(AuraRoutes.SETTINGS) }
-        waitFor("Prefers tea over coffee")
-        waitFor("Not connected")
-        waitFor("Daily at 08:00")
-        picture("settings")
-        rule.onNodeWithText("Keep").performScrollTo().performClick()
-        rule.waitUntil(20_000) { runBlocking { core.memory.staged() }.isEmpty() }
-        picture("settings-end")
-    }
 }

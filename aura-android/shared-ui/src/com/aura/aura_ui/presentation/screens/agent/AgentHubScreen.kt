@@ -1,5 +1,8 @@
 package com.aura.aura_ui.presentation.screens.agent
 
+import com.aura.aura_ui.agentcore.AppCore
+import com.aura.aura_ui.presentation.navigation.LocalHasRoute
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -18,7 +21,6 @@ import androidx.compose.material.icons.outlined.Construction
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Security
@@ -33,11 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
-import com.aura.aura_ui.agentcore.AgentCore
-import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.presentation.components.AuraRow
@@ -65,17 +64,16 @@ private val APPROVAL_ICONS = mapOf(
  *
  * - Contract: settings that change how the agent behaves live here; how the app behaves lives in
  *   Settings. With no key for the selected provider, the first row sends the user to API keys.
- * - Reads/Writes: `AgentCore.alwaysOn`, `AgentCore.talkStyle`, the briefing job (`AgentCore.setBriefing`), the selected provider and model in `ProviderKeyStore`.
+ * - Reads/Writes: `AppCore.choices`, the briefing job (`AppCore.setBriefing`), the selected provider and model in `ProviderKeyStore`.
+ *
+ * @param background rows only one app has, drawn first under "In the background"; each ends with a divider.
  */
 @Composable
-fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val core = remember { AgentCore.get(context) }
-    val keys = remember { ProviderKeyStore(context) }
+fun AgentHubScreen(core: AppCore, onOpen: (route: String) -> Unit, modifier: Modifier = Modifier, background: @Composable () -> Unit = {}) {
+    val keys = remember { core.keys }
     val endpoint = remember { keys.getSelectedEndpointId() }
     val needsKey = remember { LlmEndpointCatalog.BUILTINS.firstOrNull { it.id == endpoint }?.requiresKey != false && !keys.isConfigured(endpoint) }
     val model = remember { keys.getSelectedModel(endpoint)?.substringAfterLast('/') }
-    var digests by remember { mutableStateOf(core.alwaysOn) }
     var approvals by remember { mutableStateOf(core.approvalMode) }
     var style by remember { mutableStateOf(core.choices.talkStyle) }
     var deniedApps by remember { mutableStateOf(core.choices.deniedApps) }
@@ -105,15 +103,16 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
             }
             AuraRow("Model", icon = Icons.Outlined.Psychology, value = model ?: "Choose", onClick = { onOpen(AuraRoutes.AGENT_BRAIN) })
         }
-        AuraSection(title = "Knowledge") {
-            AuraRow("Memory", icon = Icons.Outlined.Memory, onClick = { onOpen(AuraRoutes.AGENT_MEMORY) })
-            AuraDivider(ICON_INSET)
-            AuraRow("Skills", icon = Icons.Outlined.AutoAwesome, onClick = { onOpen(AuraRoutes.AGENT_SKILLS) })
-            AuraDivider(ICON_INSET)
-            AuraRow("App maps", icon = Icons.Outlined.Map, onClick = { onOpen(AuraRoutes.AGENT_APP_MAPS) })
-            AuraDivider(ICON_INSET)
-            AuraRow("Connectors", icon = Icons.Outlined.Cable, onClick = { onOpen(AuraRoutes.AGENT_CONNECTORS) })
-        }
+        PageRows(
+            "Knowledge",
+            listOf(
+                Triple("Memory", Icons.Outlined.Memory, AuraRoutes.AGENT_MEMORY),
+                Triple("Skills", Icons.Outlined.AutoAwesome, AuraRoutes.AGENT_SKILLS),
+                Triple("App maps", Icons.Outlined.Map, AuraRoutes.AGENT_APP_MAPS),
+                Triple("Connectors", Icons.Outlined.Cable, AuraRoutes.AGENT_CONNECTORS),
+            ),
+            onOpen,
+        )
         AuraSection(
             title = "When AURA checks with you",
             footer = "AURA never enters card numbers or passwords and never opens banking apps, whatever you pick.",
@@ -194,23 +193,16 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
                 onDismiss = { editing = null },
             )
         }
-        AuraSection(title = "Capabilities") {
-            AuraRow("Tools", icon = Icons.Outlined.Construction, onClick = { onOpen(AuraRoutes.AGENT_TOOLS) })
-            AuraDivider(ICON_INSET)
-            AuraRow("Hooks", icon = Icons.Outlined.Security, onClick = { onOpen(AuraRoutes.AGENT_HOOKS) })
-        }
+        PageRows(
+            "Capabilities",
+            listOf(
+                Triple("Tools", Icons.Outlined.Construction, AuraRoutes.AGENT_TOOLS),
+                Triple("Hooks", Icons.Outlined.Security, AuraRoutes.AGENT_HOOKS),
+            ),
+            onOpen,
+        )
         AuraSection(title = "In the background") {
-            AuraToggleRow(
-                "Notification digests",
-                digests,
-                {
-                    core.alwaysOn = it
-                    digests = it
-                },
-                icon = Icons.Outlined.NotificationsActive,
-                subtitle = "A summary of what came in while you were away",
-            )
-            AuraDivider(ICON_INSET)
+            background()
             AuraToggleRow(
                 "Morning briefing",
                 briefing,
@@ -227,6 +219,20 @@ fun AgentHubScreen(onOpen: (route: String) -> Unit, modifier: Modifier = Modifie
             AuraRow("Scheduled tasks", icon = Icons.Outlined.Schedule, onClick = { onOpen(AuraRoutes.SCHEDULES) })
             AuraDivider(ICON_INSET)
             AuraRow("Run logs", icon = Icons.Outlined.Timeline, onClick = { onOpen(AuraRoutes.RUN_LOGS) })
+        }
+    }
+}
+
+/** Rows that open a page; one whose page this app does not have is left out, and so is an empty section. */
+@Composable
+private fun PageRows(title: String, rows: List<Triple<String, ImageVector, String>>, onOpen: (String) -> Unit) {
+    val has = LocalHasRoute.current
+    val shown = rows.filter { (_, _, route) -> has(route) }
+    if (shown.isEmpty()) return
+    AuraSection(title = title) {
+        shown.forEachIndexed { i, (label, icon, route) ->
+            if (i > 0) AuraDivider(ICON_INSET)
+            AuraRow(label, icon = icon, onClick = { onOpen(route) })
         }
     }
 }

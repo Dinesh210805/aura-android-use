@@ -61,7 +61,7 @@ class DesktopCore(
     bridgeUrl: String = "http://127.0.0.1:${env["AURA_MCP_PORT"] ?: "4816"}",
 ) : AppCore {
     internal val dao = root.mkdirs().let { DesktopDatabase.open(root) }.dao()
-    private val settings = FileStore(File(root, "settings.json"))
+    internal val settings = FileStore(File(root, "settings.json"))
     private val secrets = FileStore(
         File(root, "keys.dat"),
         cipher = WindowsCipher.takeIf { it.isAvailable },
@@ -151,7 +151,11 @@ class DesktopCore(
     }
 
     init {
-        // The one provider with a key is the obvious choice until the user picks another.
+        useProviderWithKey()
+    }
+
+    /** Until the chosen provider works, a provider with a key is the obvious choice. */
+    fun useProviderWithKey() {
         if (!isReady) endpoints.allEndpoints().firstOrNull { it.requiresKey && keys.isConfigured(it.id) }?.let { keys.setSelectedEndpointId(it.id) }
     }
 
@@ -166,6 +170,8 @@ class DesktopCore(
     override var approvalMode: ApprovalMode
         get() = modeForThisRun ?: choices.approvalMode
         set(value) { choices.approvalMode = value }
+
+    override val keyStoreProblem = "AURA can't store keys safely on this system. Set ${KEY_ENV}<PROVIDER> instead.".takeUnless { WindowsCipher.isAvailable }
 
     override var keepLogDays: Long
         get() = settings.getLong(KEY_KEEP_DAYS, LogKeep.DEFAULT)

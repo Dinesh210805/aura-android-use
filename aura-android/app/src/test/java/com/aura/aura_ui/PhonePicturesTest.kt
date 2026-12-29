@@ -180,7 +180,7 @@ class PhonePicturesTest {
 
     @Test fun chat_ready() { key(); chat(); picture("chat-ready", { openChat("rent") }) { AgentChatScreen(onVoice = {}) } }
 
-    @Test fun api_keys_saved() { key(); picture("api-keys-saved") { ApiKeysScreen() } }
+    @Test fun api_keys_saved() { key(); picture("api-keys-saved") { ApiKeysScreen(AgentCore.get(app)) } }
 
     /** Files in a message and in a card, and a card that waits for a yes. */
     @OptIn(DelicateCoroutinesApi::class)
@@ -240,9 +240,9 @@ class PhonePicturesTest {
 
     @Test fun agent() = picture("agent") { AgentHubScreen({}) }
 
-    @Test fun model() = picture("model") { ProviderSettingsScreen({}) }
+    @Test fun model() = picture("model") { ProviderSettingsScreen(AgentCore.get(app), {}) }
 
-    @Test fun api_keys() = picture("api-keys") { ApiKeysScreen() }
+    @Test fun api_keys() = picture("api-keys") { ApiKeysScreen(AgentCore.get(app)) }
 
     @Test fun appearance() = picture("appearance") { AppearanceScreen() }
 

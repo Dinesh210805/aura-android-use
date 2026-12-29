@@ -17,6 +17,7 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 | `platform/` | `Platform`: what a page asks of the device (open, share, pick a file, read aloud). Each app supplies `platform()`: `AndroidPlatform.kt`, `DesktopPlatform.kt`. An ability that is missing has no button. |
 | `presentation/navigation/` | `AuraRoutes`, and `LocalHasRoute`: a row to a page the app does not have is not drawn. That one rule hides the phone-only parts on the PC. |
 | `agentcore/` | The chat and the agent's pages; files below. |
+| `presentation/screens/` | `AgentHubScreen` (the agent's settings; an app adds its own background rows), `ProviderSettingsScreen` (provider and model), `ApiKeysScreen`, `AppearanceScreen`, and the legal pages. The list called Settings is each app's own. |
 | `presentation/screens/trace/` | `TraceFormatting`: a stored payload as readable text. |
 | `presentation/components/` | Page frame, sections, rows, switches, buttons. Used by every page. |
 
@@ -46,4 +47,6 @@ alter the look, copy that folder; after it, compare:
 ./gradlew :app:testDebugUnitTest --tests "*PhonePicturesTest*"
 python shared-ui/compare_pages.py <the copy> app/build/pages     # 0 of 44 pages differ
 ```
+`python shared-ui/check_docs.py` checks that this and the neighbouring READMEs still name files that exist.
+
 `SharedLookTest` in `:desktop` draws the building blocks on the PC to `desktop/build/window/`.

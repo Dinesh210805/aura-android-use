@@ -97,7 +97,7 @@ Order: dead code first, then the small folders, then medium, and `agent/` last.
 - [ ] Settings switch for web research (`agent/research/`): today every run searches Google with
       a scrubbed "how do I…" question, and there is no way to turn it off
 - [ ] `foss` build flavour that builds without `google-services.json`
-- [ ] Privacy and terms URLs from build config (`presentation/screens/legal/LegalCopy.kt:12-13`)
+- [ ] Privacy and terms URLs from build config (`aura-android/shared-ui/src/com/aura/aura_ui/presentation/screens/legal/LegalCopy.kt:12-13`)
 - [ ] Decouple `versionCode` from the git commit count before the fresh public history
 
 ## 4b. Firebase security, free tier, update/block, analytics (started 2026-09-26)

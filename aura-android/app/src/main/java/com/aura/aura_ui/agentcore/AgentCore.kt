@@ -109,6 +109,9 @@ class AgentCore private constructor(private val app: Context) : AppCore {
     private val files = AndroidAttachmentReader(app)
     override val telemetry = AgentTelemetry(File(root, "traces"), BuildConfig.VERSION_NAME, keepDays = { keepLogDays })
 
+    override val keyStoreProblem: String?
+        get() = "This phone can't encrypt keys, so AURA won't store any. Restart the phone and try again.".takeUnless { keys.isEncrypted }
+
     override var keepLogDays: Long
         get() = LogKeep.days(app)
         set(value) = LogKeep.set(app, value)

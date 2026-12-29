@@ -127,7 +127,7 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Changes on the phone:** adding a server without a key, when that server refuses, now opens its sign-in page instead of only
     saying that it failed. The phone's part of the pages is `PhonePages.kt` (new).
 
-- [ ] **5. Settings**
+- [x] **5. Settings**
   - **What changes:** moved: `AgentHubScreen.kt`, `ProviderSettingsScreen.kt`, `ApiKeysScreen.kt`,
     `AppearanceScreen.kt`, `LegalScreens.kt`, `LegalCopy.kt`. The desktop's `ui/Settings.kt` becomes its list of rows and loses its pages.
   - **Logic:** `LocalHasRoute` (step 3) says which routes the app has. A row to any other is not drawn; that
@@ -136,14 +136,19 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
     store them safely keep today's message.
   - **Done when:** `:desktop:test` passes `SettingsTest` (new): `no phone-only row is shown`, `every row opens a page`, `a saved key makes AURA
     ready`, `Bypass needs a second click`, `the theme is kept after a restart`. The phone's pictures of the moved pages are identical.
+  - **Result (2026-12-29):** `SettingsTest` passes its 5, `0 of 44 pages differ`, 2,716 tests with step 6, 0 failures. The desktop pictures were looked at.
+  - **Differs from the plan:** the notification digest row is the phone's own (`PhoneAgentHub.kt`, new). On the PC the privacy policy and
+    terms are the phone app's words, and Settings says so. A key saved on the PC selects its provider when none works yet.
+  - **Changes on the phone:** the list of providers to add a key for scrolls on a short screen, and the theme tiles stop growing at 360 dp (tablets).
 
-- [ ] **6. Read aloud on the PC**
+- [x] **6. Read aloud on the PC**
   - **What changes:** `desktop/.../WindowsVoice.kt` (new).
   - **Logic:** Windows' own voice, through its built-in speech service (`SAPI.SpVoice`), run by PowerShell. The text goes in on
     standard input, never on a command line, so a reply cannot run as a command. A file to write the sound to instead of
     the speakers (`SAPI.SpFileStream`) is a parameter, which is how it is tested. Not on Windows: null, so no button.
   - **Done when:** `:desktop:test` passes `WindowsVoiceTest` (new): `a reply with quotes and $() is spoken as text` (written to a sound file, which is
     not empty, with no other effect) and `stop ends it`.
+  - **Result (2026-12-29):** both pass. Closing the window stops the voice too. Not yet heard through the speakers by a person.
 
 - [ ] **7. The phone check and the docs**
   - **What changes:** `shared-ui/README.md`, `P/presentation/README.md`, `P/agentcore/README.md`, `desktop/README.md`,
