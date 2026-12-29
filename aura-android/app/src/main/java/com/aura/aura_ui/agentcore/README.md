@@ -94,7 +94,7 @@ folder are there.
 | `ScreenPictureView.kt` | Draws a recorded screen from its frame. |
 | `PhoneToolSource.kt` | The phone's own tools, from `:mcp-server` in process, and the lookups on the last screen read that approvals need. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |
-| `CodeBlocks.kt` | ``` fences in a reply (`blocks`) drawn monospace, scrolling sideways, each with its own copy button. |
+| `CodeBlocks.kt` | ``` fences in a reply (`blocks`, in `:agent-core`) drawn monospace, scrolling sideways, each with its own copy button. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
 | `AppMapPages.kt` | The App maps page (apps with a map, newest first) and one app's map: its screens, their controls, where a tap leads, and Delete. |
 | `ConnectorsUi.kt` | The Connectors page: "Sign in with Composio" (OAuth, no key), then every app one below the other with a switch and a search that takes any Composio app name; other MCP servers below. A re-check never turns an app off: one Composio wants signed in again says so on its row. A connector whose tools changed since approval shows "updated N tools" with Allow (`ConnectorStore.approveCurrent`). |

@@ -33,8 +33,9 @@ How a turn runs and the safety rules are in
 ## Files in `agentcore`
 | File | What |
 |---|---|
-| `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`) and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
+| `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`), beneath the normal request so tracing logs it, and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
 | `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
+| `Transcript.kt` | What a chat's rows mean before they are drawn, for both apps: the order around a task's end, folded steps, `TaskState`, code fences. Pure Kotlin. |
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
 | `Approvals.kt` | The gate: refuse, ask or allow for every tool call, by mode (Ask, Auto, Bypass) and by what the call does outside the phone. `ApprovalCard` is the card's text, buttons and what an answer means. Pure Kotlin. |
 | `Untrusted.kt` | `TurnTaint` (what a turn has read, which memory and skill saving need), `SecretPatterns`, and `Fence` for untrusted text. |

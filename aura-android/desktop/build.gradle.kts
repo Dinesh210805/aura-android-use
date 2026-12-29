@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.ksp)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose.desktop)
     application
 }
 
@@ -23,6 +25,9 @@ application {
 
 dependencies {
     implementation(project(":agent-core"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
     implementation(libs.ktor.client.okhttp)
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
@@ -37,8 +42,12 @@ dependencies {
     testImplementation(testFixtures(project(":agent-core")))
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
+    testImplementation(compose.desktop.uiTestJUnit4)
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.2.1")
 }
+
+// The phone's own fonts, so there is one copy of them.
+tasks.processResources { from("../app/src/main/res/font") { into("font") } }
 
 tasks.startScripts {
     doLast {

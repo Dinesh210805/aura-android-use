@@ -35,7 +35,7 @@ class DesktopCoreTest {
     /** One run of the program on the same data folder. */
     private fun <T> session(env: Map<String, String> = emptyMap(), body: suspend CoroutineScope.(DesktopCore, Terminal) -> T): T = runBlocking {
         withTimeout(60_000) {
-            DesktopCore(folder.root, env).use { core ->
+            DesktopCore(folder.root, env).let { core ->
                 provider.useIn(core)
                 body(core, Terminal(core) { printed += it })
             }
@@ -119,7 +119,7 @@ class DesktopCoreTest {
     fun `a key is not readable in the file`() {
         assumeTrue("Only Windows stores keys", WindowsCipher.isAvailable)
         session { core, _ -> assertEquals(FakeProvider.KEY, core.keys.getKey(FakeProvider.ID)) }
-        DesktopCore(folder.root, emptyMap()).use { assertEquals(FakeProvider.KEY, it.keys.getKey(FakeProvider.ID)) }
+        DesktopCore(folder.root, emptyMap()).let { assertEquals(FakeProvider.KEY, it.keys.getKey(FakeProvider.ID)) }
         folder.root.walk().filter(File::isFile).forEach { file ->
             assertFalse(file.name, FakeProvider.KEY in file.readBytes().toString(Charsets.ISO_8859_1))
         }
@@ -127,11 +127,11 @@ class DesktopCoreTest {
 
     @Test
     fun `a key from the environment works and is never written`() {
-        DesktopCore(folder.root, mapOf("AURA_KEY_GEMINI" to "from-env")).use { core ->
+        DesktopCore(folder.root, mapOf("AURA_KEY_GEMINI" to "from-env")).let { core ->
             assertEquals("from-env", core.keys.getKey("gemini"))
             assertEquals("gemini", core.keys.getSelectedEndpointId())
         }
-        DesktopCore(folder.root, emptyMap()).use { assertNull(it.keys.getKey("gemini")) }
+        DesktopCore(folder.root, emptyMap()).let { assertNull(it.keys.getKey("gemini")) }
     }
 
     @Test

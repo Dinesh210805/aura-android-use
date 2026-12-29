@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.Flow
  *
  * - Contract: the terminal and the window use this and hold no agent logic of their own.
  *   [approvalMode] set through the constructor is for this run only and is not saved.
+ * - Why it is never closed: a list or a title still being read when the database is freed crashes the
+ *   whole program in native code. A core lives until the program exits, which SQLite is safe with.
  * - Reads/Writes: everything under [root]: `aura.db`, `settings.json`, `keys.dat` (encrypted on
  *   Windows), `skills/`, `screens/`, `traces/`. Keys also come from `AURA_KEY_<PROVIDER>` in [env];
  *   those are never written.
@@ -58,9 +60,8 @@ class DesktopCore(
     private val modeForThisRun: ApprovalMode? = null,
     /** Where `aura-mcp-connect` listens. */
     bridgeUrl: String = "http://127.0.0.1:${env["AURA_MCP_PORT"] ?: "4816"}",
-) : AutoCloseable {
-    private val db = root.mkdirs().let { DesktopDatabase.open(root) }
-    internal val dao = db.dao()
+) {
+    internal val dao = root.mkdirs().let { DesktopDatabase.open(root) }.dao()
     private val settings = FileStore(File(root, "settings.json"))
     private val secrets = FileStore(
         File(root, "keys.dat"),
@@ -174,8 +175,6 @@ class DesktopCore(
 
     /** Answer a `/btw` side question in [threadId]; see [Btw.answer]. */
     suspend fun btw(threadId: String, question: String): String = Btw.answer(threads, models.resolve(ModelRole.FAST), threadId, question)
-
-    override fun close() = db.close()
 
     companion object {
         const val VERSION = "desktop"

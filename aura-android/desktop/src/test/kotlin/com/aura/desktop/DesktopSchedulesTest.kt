@@ -26,7 +26,7 @@ class DesktopSchedulesTest {
     @Test
     fun `a due job runs and leaves a chat`() = runBlocking {
         provider.says("The top story is about bees.")
-        DesktopCore(folder.root, emptyMap()).use { core ->
+        DesktopCore(folder.root, emptyMap()).let { core ->
             provider.useIn(core)
             core.jobs.add("Tell me the top story", everyMinutes = 60, dailyAtMinute = null)
             val told = mutableListOf<String>()
@@ -45,7 +45,7 @@ class DesktopSchedulesTest {
 
     @Test
     fun `a job survives a restart`() = runBlocking {
-        DesktopCore(folder.root, emptyMap()).use { it.jobs.add("Water the plants", everyMinutes = null, dailyAtMinute = 480) }
-        DesktopCore(folder.root, emptyMap()).use { assertEquals("Water the plants", it.jobs.list().single().prompt) }
+        DesktopCore(folder.root, emptyMap()).let { it.jobs.add("Water the plants", everyMinutes = null, dailyAtMinute = 480) }
+        DesktopCore(folder.root, emptyMap()).let { assertEquals("Water the plants", it.jobs.list().single().prompt) }
     }
 }

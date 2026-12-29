@@ -23,36 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.ui.theme.AuraShape
 import com.aura.aura_ui.ui.theme.LocalAura
 
-/** A run of a reply: prose, or the inside of a ``` fence. */
-internal data class Block(val code: Boolean, val text: String)
-
-/**
- * [text] cut at its ``` fences. A fence still open (a reply still streaming) runs to the end.
- * The fence's language tag is dropped; the code keeps its whitespace exactly. Pure.
- */
-internal fun blocks(text: String): List<Block> {
-    val out = mutableListOf<Block>()
-    val run = StringBuilder()
-    var code = false
-    fun flush() {
-        val body = run.toString().removeSuffix("\n")
-        if (body.isNotBlank()) out += Block(code, body)
-        run.clear()
-    }
-    text.lines().forEach { line ->
-        if (line.trimStart().startsWith(FENCE)) {
-            flush()
-            code = !code
-        } else {
-            run.append(line).append('\n')
-        }
-    }
-    flush()
-    return out
-}
-
-private const val FENCE = "```"
-
 /** One code block: monospace, scrolls sideways rather than wrapping, with a copy button that copies it exactly. */
 @Composable
 internal fun CodeBlock(code: String, style: TextStyle) {

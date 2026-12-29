@@ -12,7 +12,7 @@ The code is in `aura-android/`:
 - `:app`: the app (UI, the on-device agent, accessibility and gesture execution)
 - `:mcp-server`: the tool server the app hosts in-process, i.e. the agent's action space
 - `:agent-core`: the agent, shared by the Android app and the desktop app (no Android)
-- `:desktop`: AURA on the PC, a terminal program (`aura chat`) running the same agent
+- `:desktop`: AURA on the PC, a window (`aura`) and a terminal program (`aura chat`) running the same agent
 - `:mcp-contract`: the plain types and safety policy the tool server and the agent share (no Android)
 
 `aura-mcp-connect/` is the desktop bridge (Node, MIT-licensed) that lets MCP clients on a
@@ -31,7 +31,7 @@ Run from `aura-android/` (`gradlew.bat` on Windows):
 ./gradlew :mcp-contract:test
 ./gradlew :agent-core:test
 ./gradlew :desktop:test
-./gradlew :desktop:installDist   # then desktop/build/install/aura/bin/aura chat
+./gradlew :desktop:installDist   # then desktop/build/install/aura/bin/aura
 ```
 `:mcp-server` tests include the tool bench (`bench/ToolBenchTest`): adversarial scenarios run
 against a mock phone (`bench/MockPhone`, no emulator) and write `mcp-server/build/toolbench/report.html`.
@@ -50,7 +50,7 @@ see `aura-mcp-connect/README.md`.
 - **Folder READMEs are the map.** Before editing a folder, read its `README.md` if it has one.
   Current ones, under `aura-android/app/src/main/java/com/aura/aura_ui/`: `agentcore/` (the
   Android side of the agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`.
-  Also `aura-android/agent-core/` (the agent itself) and `benchmark/` (the AndroidWorld benchmark).
+  Also `aura-android/agent-core/` (the agent itself), `aura-android/desktop/` (AURA on the PC) and `benchmark/` (the AndroidWorld benchmark).
 - **Update the README in the same commit** when you add, remove, rename or repurpose anything it
   describes, then bump its **Last reviewed** date.
 - "Last reviewed" means *someone checked this doc against the code on that date*. Don't bump it

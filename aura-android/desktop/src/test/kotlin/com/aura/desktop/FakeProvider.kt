@@ -2,6 +2,7 @@ package com.aura.desktop
 
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.JsonPrimitive
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -16,6 +17,7 @@ import mockwebserver3.RecordedRequest
 class FakeProvider : AutoCloseable {
     private val replies = ConcurrentLinkedQueue<String>()
     private val server = MockWebServer()
+    private val released = CountDownLatch(1)
 
     /** Bodies of the turns' requests, oldest first. */
     val requests = ConcurrentLinkedQueue<String>()
@@ -33,6 +35,7 @@ class FakeProvider : AutoCloseable {
                 } else {
                     text(aside(body))
                 }
+                if ("\"stream\":true" in body) return streamed(message)
                 return MockResponse.Builder().addHeader("Content-Type", "application/json").body(
                     """{"id":"1","object":"chat.completion","created":1,"model":"fake","choices":[{"index":0,"message":$message,"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}""",
                 ).build()
@@ -47,6 +50,19 @@ class FakeProvider : AutoCloseable {
         replies += """{"role":"assistant","content":null,"tool_calls":[{"id":"c${replies.size}","type":"function","function":{"name":"$tool","arguments":${JsonPrimitive(args)}}}]}"""
     }
 
+    /** The next step gets no answer until [close]. */
+    fun hangs() = apply { replies += HANG }
+
+    private fun streamed(message: String): MockResponse {
+        if (message == HANG) runCatching { released.await() }
+        fun chunk(delta: String, finish: String) =
+            """data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"fake","choices":[{"index":0,"delta":$delta,"finish_reason":$finish}]}""" + "\n\n"
+        val delta = message.replace("\"tool_calls\":[{", "\"tool_calls\":[{\"index\":0,")
+        val finish = if ("tool_calls" in message) "tool_calls" else "stop"
+        return MockResponse.Builder().addHeader("Content-Type", "text/event-stream")
+            .body(chunk(if (message == HANG) "{}" else delta, "null") + chunk("{}", "\"$finish\"") + "data: [DONE]\n\n").build()
+    }
+
     private fun text(text: String) = """{"role":"assistant","content":${JsonPrimitive(text)}}"""
 
     /** Makes this server the model [core] uses. */
@@ -58,9 +74,13 @@ class FakeProvider : AutoCloseable {
         core.keys.setSelectedModel(ID, "fake")
     }
 
-    override fun close() = server.close()
+    override fun close() {
+        released.countDown()
+        server.close()
+    }
 
     companion object {
+        private const val HANG = "hang"
         const val ID = "custom:fake"
         const val KEY = "sk-this-is-a-test-key"
     }

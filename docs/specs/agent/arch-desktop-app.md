@@ -240,7 +240,7 @@ moves files:
     judged by its label, and a tap whose card got no answer never reached the phone.
     **Open: the check on the real phone**, which needs an app build with this change on it.
 
-- [ ] **8. The window**
+- [x] **8. The window**
   - **What changes:** `desktop/src/main/kotlin/com/aura/desktop/ui/` (new), and the Compose
     Multiplatform plugin in `desktop/build.gradle.kts`.
   - **Logic:** `aura` with no command opens it. Left: chats (search, rename, pin, delete). Middle: the
@@ -249,9 +249,18 @@ moves files:
     uses the same `DesktopCore` as the terminal, so the window holds no agent logic. It follows the
     app's look, light and dark: the colour and type values are copied from `ui/theme/`, which needs
     Android and cannot be shared.
+    - What a chat's rows mean (`Transcript.kt`, new, in `:agent-core`) is shared with the phone's chat.
+    - Found on the way: the run log missed every streamed model call, on the phone too, because
+      Koog's tracing writes no span for its own streaming request. `AgentEngine` now streams beneath the
+      normal request, so both kinds are logged alike.
   - **Done when:** `:desktop:test` passes `WindowTest` (new) with Compose's UI test:
     `sending a message shows the reply`, `a card's Cancel refuses it`, `stop ends the task`. Pictures
     of the chat, a card and the settings, in light and dark, are looked at and show no cut-off text.
+  - **Result (2026-12-29):** `WindowTest` 6 tests; 2,674 over all modules, 0 failures. The pictures were looked
+    at: no cut-off text. The built program opened its window on the PC. One full run crashed in native
+    code (`0xC0000374`), most likely because the database was freed while a list was still being read:
+    one of 24 repeat runs failed on exactly that. It is no longer freed before the program exits; 14
+    repeat runs since then passed.
 
 - [ ] **9. Docs**
   - **What changes:** `aura-android/desktop/README.md` and `aura-android/agent-core/README.md` (new; the second takes over the parts of
@@ -263,8 +272,9 @@ moves files:
 ## Left out on purpose
 - **Kotlin Multiplatform modules:** both apps run on the JVM, so a plain module does the same with
   less setup. Needed only for iOS or the web.
-- **Sharing the Android chat screen:** `ChatUi.kt` is built on Android's ViewModel, Firebase and
-  resources. Moving it is a project of its own and would not help test the agent.
+- **Sharing the screens, in this spec:** the phone's screens are built on Android's ViewModel, Firebase and
+  resources. The user wants both apps to have everything except phone control (2026-12-29), so
+  sharing them gets its own spec.
 - **A copy of the agent in the desktop app:** every fix would have to be made twice.
 - **OCR on the PC:** a large extra download for a rare case. Models that can see read the picture.
 - **The phone's bundled skills on the PC:** the agent works without them; the user can save the same skills there.

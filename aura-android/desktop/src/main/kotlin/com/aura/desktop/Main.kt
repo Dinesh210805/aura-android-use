@@ -5,6 +5,7 @@ import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.runMarkdown
+import com.aura.desktop.ui.openWindow
 import io.github.oshai.kotlinlogging.KotlinLoggingConfiguration
 import java.awt.Desktop
 import java.io.BufferedReader
@@ -24,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 
 private const val USAGE = """AURA on the desktop
 
+  aura                             open the window
   aura chat                        talk to AURA here
   aura run "<request>"             one request; exits 0 only when it finished
   aura key <provider>              save a provider's API key, or `aura key tavily` for web search
@@ -78,14 +80,15 @@ internal class Args(val words: List<String>, private val options: Map<String, St
 private suspend fun command(args: Args): Boolean {
     val mode = args["--mode"]?.let { name -> ApprovalMode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: throw Stop("--mode is ask, auto or bypass.") }
     val name = args.words.firstOrNull()
-    if (name !in setOf("chat", "run", "key", "model", "log", "effects", "connect", "disconnect")) {
+    if (name != null && name !in setOf("chat", "run", "key", "model", "log", "effects", "connect", "disconnect")) {
         out.println(USAGE)
         return name == "help" || name == "--help"
     }
-    return DesktopCore(args["--data"]?.let(::File) ?: DesktopCore.defaultRoot(), modeForThisRun = mode).use { core ->
+    return DesktopCore(args["--data"]?.let(::File) ?: DesktopCore.defaultRoot(), modeForThisRun = mode).let { core ->
         val terminal = Terminal(core) { line -> synchronized(out) { out.println(line) } }
         val thread = args["--thread"]?.also { core.threads.thread(it) ?: throw Stop("No chat with the id $it.") }
         when (name) {
+            null -> { openWindow(core); true }
             "chat" -> { ready(core); terminal.chat(typed(), thread); true }
             "run" -> { ready(core); terminal.run(args.words.getOrNull(1)?.takeIf(String::isNotBlank) ?: throw Stop("Say what to do: aura run \"<request>\""), thread) }
             "key" -> saveKey(core, args.words.getOrNull(1))

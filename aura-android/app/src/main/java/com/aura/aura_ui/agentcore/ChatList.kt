@@ -46,37 +46,6 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** How a task stands, in the words its chat, the chat list and its log use. */
-internal enum class TaskState(val label: String) {
-    RUNNING("Running"),
-    STOPPED("Stopped"),
-    FAILED("Failed"),
-    AT_LIMIT("Stopped at a limit"),
-
-    /** The overlay took it over and has not started on it. */
-    HANDED_OVER("Moved to the overlay"),
-
-    /** No end was written: the app died while it ran. */
-    INTERRUPTED("Interrupted"),
-    ;
-
-    companion object {
-        /** From an [ItemKind.RUN] row's [end]; null for a task that simply answered, which needs no word. */
-        fun of(end: String?, running: Boolean): TaskState? = when {
-            running -> RUNNING
-            end == null -> INTERRUPTED
-            end == TurnEnd.CANCELLED.name -> STOPPED
-            end == TurnEnd.FAILED.name -> FAILED
-            end == TurnEnd.LIMIT.name -> AT_LIMIT
-            end == TurnEnd.HANDED_OFF.name -> HANDED_OVER
-            else -> null
-        }
-    }
-}
-
-internal fun ThreadHead.state(running: Set<String>): TaskState? =
-    if (id in running) TaskState.RUNNING else if (!hasRun) null else TaskState.of(lastEnd, running = false)
-
 /** What a long press on a chat can do, for the drawer and the Chats page. */
 class ChatListActions(private val core: AgentCore, private val scope: CoroutineScope) {
     fun rename(id: String, name: String) = scope.launch { core.threads.rename(id, name) }

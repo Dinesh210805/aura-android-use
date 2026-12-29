@@ -142,8 +142,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 
 /** A provider the user has set up, with the model saved for it. */
 data class ModelChoice(val endpointId: String, val provider: String, val model: String, val selected: Boolean)
@@ -824,58 +822,6 @@ private fun Modifier.onPage(): Modifier {
     return if (aura.sky == null) this else this.auraCard(AuraShape.Bubble).padding(horizontal = 8.dp, vertical = 10.dp)
 }
 
-/** What the transcript draws: one row, or a run of tool rows folded into one line. */
-private sealed interface Entry {
-    val key: Long
-
-    data class One(val row: ItemRow) : Entry {
-        override val key get() = row.rowid
-    }
-
-    data class Steps(val rows: List<ItemRow>) : Entry {
-        override val key get() = -rows.first().rowid
-    }
-
-    /** The end of one task: how it went, and its log. */
-    data class Run(val row: ItemRow) : Entry {
-        override val key get() = row.rowid
-    }
-}
-
-/**
- * [items] in the order they are drawn. A finished task's [ItemKind.RUN] row is already where it ended
- * ([ThreadStore.endRun]). One without an end is still where it started, so it moves to where the next
- * message or task begins, or to the end of the chat. Pure.
- */
-internal fun inTaskOrder(items: List<ItemRow>): List<ItemRow> = buildList {
-    var open: ItemRow? = null
-    items.forEach { row ->
-        if (row.kind == ItemKind.USER.name || row.kind == ItemKind.RUN.name) {
-            open?.let(::add)
-            open = null
-        }
-        if (row.kind == ItemKind.RUN.name && row.tool == null) open = row else add(row)
-    }
-    open?.let(::add)
-}
-
-private fun entries(items: List<ItemRow>): List<Entry> = buildList {
-    val steps = mutableListOf<ItemRow>()
-    fun flush() {
-        if (steps.isNotEmpty()) add(Entry.Steps(steps.toList()))
-        steps.clear()
-    }
-    inTaskOrder(items).forEach { row ->
-        if (row.kind == ItemKind.TOOL.name) {
-            steps += row
-        } else {
-            flush()
-            add(if (row.kind == ItemKind.RUN.name) Entry.Run(row) else Entry.One(row))
-        }
-    }
-    flush()
-}
-
 @Composable
 private fun Transcript(
     items: List<ItemRow>,
@@ -1065,10 +1011,6 @@ internal fun plainText(markdown: String): String = markdown
     .replace(Regex("(?<![*\\w])[*_](?!\\s)(.+?)(?<!\\s)[*_](?![*\\w])"), "$1")
     .replace("`", "")
     .trim()
-
-internal fun attachments(json: String?): List<Attachment> = json?.let {
-    runCatching { Json.decodeFromString(ListSerializer(Attachment.serializer()), it) }.getOrNull()
-}.orEmpty()
 
 @Composable
 private fun StatusLine(status: String) {

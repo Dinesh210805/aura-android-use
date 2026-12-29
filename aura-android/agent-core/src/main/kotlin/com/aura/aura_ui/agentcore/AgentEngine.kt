@@ -4,10 +4,16 @@ import ai.koog.agents.core.agent.AIAgent
 import ai.koog.agents.core.agent.config.AIAgentConfig
 import ai.koog.agents.core.agent.functionalStrategy
 import ai.koog.agents.core.agent.session.AIAgentLLMWriteSession
+import ai.koog.agents.core.tools.ToolDescriptor
 import ai.koog.agents.features.opentelemetry.feature.OpenTelemetry
+import ai.koog.prompt.Prompt
+import ai.koog.prompt.dsl.ModerationResult
 import ai.koog.prompt.dsl.prompt
+import ai.koog.prompt.executor.clients.LLMClient
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.executor.model.PromptExecutor
+import ai.koog.prompt.llm.LLMProvider
+import ai.koog.prompt.llm.LLModel
 import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
@@ -418,7 +424,7 @@ class AgentEngine(
                 run.messages = prompt.messages
                 save(turn, run)
                 tools = hub.visible(turn)
-                ask(turn, stream, main)
+                ask(turn, main)
             }
             noteThinking(turn, reply)
             var steps = 0
@@ -531,7 +537,7 @@ class AgentEngine(
                         requestLLMWithoutTools()
                     } else {
                         tools = hub.visible(turn)
-                        ask(turn, stream, main)
+                        ask(turn, main)
                     }
                 }
                 noteThinking(turn, reply)
@@ -548,7 +554,7 @@ class AgentEngine(
                     reply = llm.writeSession {
                         appendPrompt { user { text(EMPTY_REPLY) } }
                         tools = hub.visible(turn)
-                        ask(turn, stream, main)
+                        ask(turn, main)
                     }
                     noteThinking(turn, reply)
                     continue
@@ -560,7 +566,7 @@ class AgentEngine(
                     reply = llm.writeSession {
                         appendPrompt { user { text(TEXT_CALL) } }
                         tools = hub.visible(turn)
-                        ask(turn, stream, main)
+                        ask(turn, main)
                     }
                     noteThinking(turn, reply)
                     continue
@@ -587,7 +593,7 @@ class AgentEngine(
                     run.messages = prompt.messages
                     save(turn, run)
                     tools = hub.visible(turn)
-                    ask(turn, stream, main)
+                    ask(turn, main)
                 }
                 noteThinking(turn, reply)
             }
@@ -596,7 +602,7 @@ class AgentEngine(
         }
 
         val agent = AIAgent(
-            promptExecutor = executorFor(main, turn),
+            promptExecutor = executorFor(main, turn, stream),
             agentConfig = AIAgentConfig(
                 prompt = prompt("aura-chat", main.params) {
                     system(SystemPrompt.build(profile(), hub.toolsetMenu(), skillIndex(), deviceLine(), style(), host()))
@@ -722,15 +728,9 @@ class AgentEngine(
         )
     }
 
-    /**
-     * One model request. Streamed, the words show as they arrive and the reply is put together from
-     * the frames; either way the prompt ends exactly as [requestLLM] leaves it, so everything after
-     * (tool calls, the completion check, the stored item) sees the same reply.
-     * - Fails: a stream that breaks is dropped and the request is made again without streaming; when
-     *   that works, that model is not streamed again ([noStream]).
-     */
-    private suspend fun AIAgentLLMWriteSession.ask(turn: TurnState, stream: Boolean, main: ResolvedModel): Message.Assistant =
-        streamOrNot(turn, stream, main.label).also { reply ->
+    /** One model request, and what it used of the context window. */
+    private suspend fun AIAgentLLMWriteSession.ask(turn: TurnState, main: ResolvedModel): Message.Assistant =
+        requestLLM().also { reply ->
             Usage.of(reply.metaInfo, main.contextWindow)?.let { usage -> _usage.update { it + (turn.threadId to usage) } }
         }
 
@@ -744,41 +744,58 @@ class AgentEngine(
      */
     private val noStream: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
-    private suspend fun AIAgentLLMWriteSession.streamOrNot(turn: TurnState, stream: Boolean, model: String): Message.Assistant {
-        if (!stream || model in noStream) return requestLLM()
-        val before = prompt
-        return try {
-            val written = StringBuilder()
-            val frames = requestLLMStreaming().onEach { frame ->
-                if (frame is StreamFrame.TextDelta) {
-                    written.append(frame.text)
-                    turn.emit(AgentEvent.Streaming(ContextAssembler.visibleSoFar(written.toString())))
+    /**
+     * [client], showing the words of each reply as they arrive and returning the reply put together
+     * from the frames, so everything after sees the same reply as without streaming.
+     * - Why under the request and not beside it: Koog's tracing writes no span for its own streaming
+     *   request, so the run log would miss the model calls.
+     * - Fails: a stream that breaks is dropped and the request is made again without streaming; when
+     *   that works, the model called [label] is not streamed again ([noStream]).
+     */
+    private fun streaming(client: LLMClient, turn: TurnState, label: String): LLMClient = object : LLMClient() {
+        override fun llmProvider(): LLMProvider = client.llmProvider()
+
+        override suspend fun execute(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): Message.Assistant {
+            if (label in noStream) return client.execute(prompt, model, tools)
+            return try {
+                val written = StringBuilder()
+                val frames = executeStreaming(prompt, model, tools).onEach { frame ->
+                    if (frame is StreamFrame.TextDelta) {
+                        written.append(frame.text)
+                        turn.emit(AgentEvent.Streaming(ContextAssembler.visibleSoFar(written.toString())))
+                    }
+                }.toList()
+                frames.toMessageResponse().also { reply ->
+                    if (reply.parts.any { it is MessagePart.Tool.Call }) turn.emit(AgentEvent.Streaming(""))
                 }
-            }.toList()
-            val reply = frames.toMessageResponse()
-            rewritePrompt { it.withMessages { messages -> messages + reply } }
-            if (reply.parts.any { it is MessagePart.Tool.Call }) turn.emit(AgentEvent.Streaming(""))
-            reply
-        } catch (e: Exception) {
-            rethrowIfCancelled(e)
-            journal?.note(turn.runId, "Streaming failed; asked again without it", e.toString(), ok = false)
-            rewritePrompt { before }
-            turn.emit(AgentEvent.Streaming(""))
-            // Only the stream is broken when the same request works without it. A provider that was down
-            // for a moment says nothing about its streaming.
-            requestLLM().also { if (ProviderOutage.reason(e) == null) noStream += model }
+            } catch (e: Exception) {
+                rethrowIfCancelled(e)
+                journal?.note(turn.runId, "Streaming failed; asked again without it", e.toString(), ok = false)
+                turn.emit(AgentEvent.Streaming(""))
+                // Only the stream is broken when the same request works without it. A provider that was down
+                // for a moment says nothing about its streaming.
+                client.execute(prompt, model, tools).also { if (ProviderOutage.reason(e) == null) noStream += label }
+            }
         }
+
+        override fun executeStreaming(prompt: Prompt, model: LLModel, tools: List<ToolDescriptor>): Flow<StreamFrame> =
+            client.executeStreaming(prompt, model, tools)
+
+        override suspend fun moderate(prompt: Prompt, model: LLModel): ModerationResult = client.moderate(prompt, model)
+
+        // The client belongs to its ResolvedModel, which outlives this turn.
+        override fun close() = Unit
     }
 
     /** [main]'s executor, switching to the fallback provider for the rest of the turn if [main]'s is down. */
-    private fun executorFor(main: ResolvedModel, turn: TurnState): PromptExecutor {
-        val fallback = models.resolve(ModelRole.FALLBACK)?.takeIf { it.label != main.label } ?: return main.executor()
-        val client = FallbackClient(main.client, fallback, onUse = models::noteOutage) { reason ->
+    private fun executorFor(main: ResolvedModel, turn: TurnState, stream: Boolean): PromptExecutor {
+        val fallback = models.resolve(ModelRole.FALLBACK)?.takeIf { it.label != main.label }
+        val client = if (fallback == null) main.client else FallbackClient(main.client, fallback, onUse = models::noteOutage) { reason ->
             val notice = "${main.label.substringBefore(" /")} is $reason, so I continued with ${fallback.label}."
             journal?.note(turn.runId, notice, ok = false)
             runCatching { threads.append(turn.threadId, ItemKind.NOTICE, notice) }
         }
-        return MultiLLMPromptExecutor(main.model.provider to client)
+        return MultiLLMPromptExecutor(main.model.provider to if (stream) streaming(client, turn, main.label) else client)
     }
 
     /** Puts the model's thinking for [reply] in the run log: reasoning parts and inline `<think>` blocks. */
