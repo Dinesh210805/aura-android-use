@@ -56,6 +56,7 @@ import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.presentation.screens.*
 import com.aura.aura_ui.presentation.screens.onboarding.OnboardingScreen
 import com.aura.aura_ui.services.AssistantForegroundService
+import com.aura.aura_ui.services.ComputerNoticeNotifier
 import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.*
 import dagger.hilt.android.AndroidEntryPoint
@@ -334,6 +335,12 @@ class MainActivity : FragmentActivity() {
                 showAppShell(startDestination = route)
                 return
             }
+        }
+
+        // The computer notice's Open button: the MCP Center screen.
+        if (intent?.getBooleanExtra(ComputerNoticeNotifier.EXTRA_OPEN_MCP_CENTER, false) == true) {
+            showAppShell(startDestination = AuraRoutes.SETTINGS_MCP_CENTER)
+            return
         }
 
         // Check if we should navigate to settings (from overlay settings button)
@@ -617,6 +624,11 @@ class MainActivity : FragmentActivity() {
             Log.d(TAG, "Screen capture request via onNewIntent. source=$requestSource finishAfter=$finishAfterPermission")
             pendingScreenCaptureRequest = finishAfterPermission
             requestScreenCapturePermission()
+            return
+        }
+        // The computer notice's Open button, when the activity is already running.
+        if (intent.getBooleanExtra(ComputerNoticeNotifier.EXTRA_OPEN_MCP_CENTER, false)) {
+            showAppShell(startDestination = AuraRoutes.SETTINGS_MCP_CENTER)
             return
         }
         // Handle navigate to settings
