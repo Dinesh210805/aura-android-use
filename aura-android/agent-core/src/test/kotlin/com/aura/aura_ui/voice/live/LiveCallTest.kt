@@ -25,9 +25,10 @@ class LiveCallTest {
     private class FakeHost : CallHost {
         @Volatile var running: CallTask? = null
         @Volatile var approval = false
+        @Volatile var asking = false
         val done = CopyOnWriteArrayList<String>()
         override fun task() = running
-        override suspend fun start(request: String): Boolean { if (running != null) return false; running = CallTask(request); done += "start $request"; return true }
+        override suspend fun start(request: String): Boolean { if (running != null || asking) return false; running = CallTask(request); done += "start $request"; return true }
         override suspend fun change(change: String): Boolean { done += "change $change"; return running != null }
         override suspend fun control(action: TaskAction): Boolean { done += action.name; running = running?.copy(paused = action == TaskAction.PAUSE); return true }
         override suspend fun answer(answer: String) = if (approval) AnswerResult.NEEDS_TAP else AnswerResult.TAKEN.also { done += "answer $answer" }
@@ -71,6 +72,22 @@ class LiveCallTest {
         line.socket.send("""{"serverContent":{"turnComplete":true}}""")
         call.tell("result", "Finished: alarm set for 7:00.")
         assertTrue("[AURA] Finished: alarm set for 7:00." in line.waitFor("clientContent"))
+    }
+
+    @Test fun `resume with nothing running points at a new task, and a waiting question is named`() {
+        val line = google.line()
+        call()
+        until("open") { audio.mic != null }
+        line.heard("Carry on")
+        line.calls("control_task", "action" to "resume")
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        assertTrue("call start_task" in line.waitFor("toolResponse"))
+        host.asking = true
+        line.heard("Play jazz")
+        line.calls("start_task", "request" to "Play jazz")
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        until("told why") { line.sent.any { "a question on the screen waits" in it } }
+        assertTrue(host.done.isEmpty())
     }
 
     @Test fun `what a tool did is told after the turn, so a request is acknowledged exactly once`() {

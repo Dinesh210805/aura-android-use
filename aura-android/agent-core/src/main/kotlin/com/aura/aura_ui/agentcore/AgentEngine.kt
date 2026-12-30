@@ -409,6 +409,24 @@ class AgentEngine(
         val side = CoroutineScope(currentCoroutineContext() + SupervisorJob(currentCoroutineContext()[Job]))
         var researching = false
 
+        // A paused phone refuses every tool; calling into it only burns requests. Only a turn on the
+        // screen waits: a pause is about the screen, not about chatting. Null when the turn must end.
+        suspend fun heldFor(): Long? {
+            val waited = waitWhilePaused()
+            if (waited == null) {
+                journal?.note(turn.runId, "Stopped: you held the phone for over ${PAUSE_MAX_WAIT_MS / 60_000} minutes", ok = false)
+                run.end = TurnEnd.LIMIT
+                return null
+            }
+            if (waited > 0) journal?.note(turn.runId, "Waited ${waited / 1_000} s while you held the phone")
+            if (waited > 0 && wasDropped()) {
+                run.end = TurnEnd.CANCELLED
+                return null
+            }
+            return waited
+        }
+        fun heldEnd() = if (run.end == TurnEnd.LIMIT) PAUSED_TOO_LONG else DROPPED
+
         val strategy = functionalStrategy<TurnInput, String>("aura-chat-loop") { input ->
             llm.writeSession {
                 appendPrompt {
@@ -433,21 +451,7 @@ class AgentEngine(
             var repaired = false
             while (true) {
             while (reply.parts.any { it is MessagePart.Tool.Call }) {
-                // A paused phone refuses every tool; calling into it only burns requests. Only a
-                // turn on the screen waits: a pause is about the screen, not about chatting.
-                if (driving) {
-                    val waited = waitWhilePaused() ?: run {
-                        journal?.note(turn.runId, "Stopped: you held the phone for over ${PAUSE_MAX_WAIT_MS / 60_000} minutes", ok = false)
-                        run.end = TurnEnd.LIMIT
-                        return@functionalStrategy PAUSED_TOO_LONG
-                    }
-                    if (waited > 0) journal?.note(turn.runId, "Waited ${waited / 1_000} s while you held the phone")
-                    if (waited > 0 && wasDropped()) {
-                        run.end = TurnEnd.CANCELLED
-                        return@functionalStrategy DROPPED
-                    }
-                    deadline += waited
-                }
+                if (driving) heldFor()?.let { deadline += it } ?: return@functionalStrategy heldEnd()
                 visibleText(reply).takeIf { it.isNotBlank() }?.let {
                     journal?.say(turn.runId, it)
                     turn.emit(AgentEvent.AssistantText(it, final = false))
@@ -472,27 +476,32 @@ class AgentEngine(
                     run.end = TurnEnd.HANDED_OFF
                     return@functionalStrategy ""
                 }
-                steps++
-                // One request has been made per step, plus the first.
-                val atLimit = steps >= maxSteps || now() >= deadline || (requestCap != null && steps + 1 >= requestCap)
                 val onScreen = ToolHub.SCREEN in turn.loaded()
                 if (hub.hasPhone(turn) && onScreen && !driving && turn.mode == RunMode.FOREGROUND) {
                     driving = true
                     onDriving(true, text)
                 }
+                // Taken during the step: asked now, the model would read the refusals and end the task.
+                val held = if (driving) heldFor() ?: return@functionalStrategy heldEnd() else 0L
+                deadline += held
+                steps++
+                // One request has been made per step, plus the first.
+                val atLimit = steps >= maxSteps || now() >= deadline || (requestCap != null && steps + 1 >= requestCap)
                 if (onScreen && !researching && research != null && turn.mode == RunMode.FOREGROUND) {
                     researching = true
                     side.launch { research(text)?.let(turn::note) }
                 }
                 // Look for the model after an action, so its next request already has the new screen.
                 // Skipped when the server proved the last action changed nothing: the last look stands.
-                val observe = onScreen && !atLimit && ContextAssembler.shouldObserve(results)
+                // The user may have left any screen behind, so a hand-back always looks.
+                val observe = onScreen && !atLimit && (held > 0 || ContextAssembler.shouldObserve(results))
                 val screenNow = if (observe) hub.observeScreen(turn) else null
                 val shown = if (screenNow == null) results else results.map {
                     MessagePart.Tool.Result(it.id, it.tool, ContextAssembler.withoutSummary(it.output), it.isError)
                 }
                 reply = llm.writeSession {
                     appendPrompt { shown.forEach { toolResult(it) } }
+                    if (held > 0) appendPrompt { user { text(HANDED_BACK) } }
                     screenNow?.let { screen -> appendPrompt { user { text(ContextAssembler.afterAction(screen)) } } }
                     turn.drainNotes().forEach { note ->
                         journal?.note(turn.runId, "Web research note arrived", note)
@@ -966,6 +975,8 @@ class AgentEngine(
         const val PAUSED_TOO_LONG =
             "You took the phone back and I waited, so I've stopped here. Say continue when you want me to pick it up."
         const val DROPPED = "Okay, I've dropped it."
+        const val HANDED_BACK =
+            "[The user held the phone for a while and has handed it back. A call refused meanwhile did nothing. Carry on with the request.]"
         const val PAUSE_POLL_MS = 250L
         const val PAUSE_MAX_WAIT_MS = 10 * 60_000L
         const val RESEARCH_NOTE =

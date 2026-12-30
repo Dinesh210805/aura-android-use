@@ -28,7 +28,7 @@ interface CallHost {
     /** The running task, or null. */
     fun task(): CallTask?
 
-    /** Hands [request] to the agent and returns at once. False when it is busy with another task. */
+    /** Hands [request] to the agent and returns at once. False when it is busy, or a question waits for the person. */
     suspend fun start(request: String): Boolean
 
     /** False when no running task took it. */
@@ -128,11 +128,11 @@ internal object CallTools {
     private suspend fun control(said: String, host: CallHost): Result {
         val action = TaskAction.entries.firstOrNull { it.name.equals(said, ignoreCase = true) } ?: return Result("Say pause, resume or cancel.")
         // "Wait" is mostly said to the voice, which has stopped by then: not worth a word about tasks.
-        host.task() ?: return Result("No task is running.", routine = action == TaskAction.PAUSE)
+        host.task() ?: return Result(if (action == TaskAction.RESUME) "No task is running. To carry on one that ended, call $START with what they want continued." else "No task is running.", routine = action == TaskAction.PAUSE)
         return if (host.control(action)) Result("Done: ${action.name.lowercase()}.", routine = true) else Result("That is not possible here. A running task can be cancelled.")
     }
 
-    private fun busy(task: CallTask?) = task?.let { "Not started, one task at a time. ${describe(it)} Use $CHANGE to change it, or cancel it first." } ?: "Not started. Ask the person to try again."
+    private fun busy(task: CallTask?) = task?.let { "Not started, one task at a time. ${describe(it)} Use $CHANGE to change it, or cancel it first." } ?: "Not started: a question on the screen waits for the person's answer first. Tell them."
 
     private fun describe(task: CallTask): String =
         "The task \"${task.request.take(MAX_REQUEST)}\" is ${if (task.paused) "paused" else "running"}." + task.doing?.takeIf { it.isNotBlank() && !task.paused }?.let { " Now: $it." }.orEmpty()

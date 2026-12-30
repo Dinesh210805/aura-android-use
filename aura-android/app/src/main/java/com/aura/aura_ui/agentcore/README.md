@@ -43,7 +43,7 @@ stays below it.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
 arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
-waits instead of calling tools (up to 10 minutes, then it ends and "continue" picks it up).
+waits before it calls a tool or asks the model again (up to 10 minutes, then it ends and "continue" picks it up).
 `runTask` with `remember = false` (benchmark and eval tasks) runs in a thread of its own that is
 deleted afterwards.
 

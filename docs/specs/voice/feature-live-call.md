@@ -160,7 +160,12 @@ speaks after; told "Started" at once it acknowledged twice, or, with `scheduling
 
 The whole call on the PC (step 5), recorded speech and the real agent: greeting 0.5 s after connecting, a daily
 task approved by click and confirmed aloud, a web lookup told aloud, push to talk, "please hang up". Talking over a
-story cut it off after 0.37 s (4 of 4).
+story cut it off after 0.37 s in 4 of 5 tries; in the fifth the story had already ended. **Unexplained:** in one
+earlier run the cut took about 12 s. The cause was not found, and it did not come back in the 5 tries after it.
+
+The PC's own microphone and speakers (laptop, no headphones), 12 s of recorded speech: AURA's voice reached the
+microphone at -36 dB, and what was sent after echo cancelling was at -70 to -75 dB, the level of the quiet room.
+`cut()` is silent in the room about 0.35 s later. A person talking over AURA through real speakers was not tried.
 
 ## Steps
 Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/aura/aura_ui/`, `P/` is
@@ -249,8 +254,13 @@ Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/a
     then unmuted, AURA remembers the talk.
   - **Checked on an emulator (Android 13, real Gemini key), 2026-12-30:** the greeting is heard to its end;
     a typed task's result is told in the call; tapping Mic during a task mutes it and the task goes on;
-    touching the app pauses the task and the call stays open; a player's 66 stops and starts closed the mic
+    touching the app pauses the task, Resume and Cancel stay on screen, the call stays open, and Resume
+    carries the task to its end; "continue" after a cancelled task takes it up again; a player's 66 stops and starts closed the mic
     once and opened it once; End gives the microphone back.
+  - **Fixed on the way (`AgentEngine`, `AuraOverlayService`):** a touch in the middle of a step used to end the
+    task, because the model read the refused call and gave up; now the model is not asked until the person
+    lets go. A step already on its way hid the Resume button. "Continue" with nothing paused was swallowed.
+    A new request in a call could answer a waiting approval, so it is refused until that is answered.
   - **Still open, needs a real phone:** talking to it over its own loudspeaker (echo), the spoken example
     from start to end, and remembering the talk after 3 minutes muted (shown on the PC and in step 1).
   - **Known:** Android hides every app's overlay over its own Settings pages, so Pause and Mic are not there.

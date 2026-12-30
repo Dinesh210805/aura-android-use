@@ -526,6 +526,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         override suspend fun start(request: String): Boolean = withContext(Dispatchers.Main) {
             if (agentRunJob?.isActive == true) return@withContext false
+            // The run's entry point takes any words as the answer to a waiting question, approvals included.
+            if (AskUserBroker.shared.pending.value != null) return@withContext false
             conversationViewModel.addRecentCommand(request)
             runOnDeviceAgent(request, source = "voice")
             true
@@ -920,6 +922,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private suspend fun handleControlUtterance(text: String): Boolean {
         val lock = com.aura.aura_ui.services.ControlLockStore.shared
         val command = com.aura.aura_ui.services.VoiceControl.parse(text) ?: return false
+        // Nothing is paused to carry on: "continue" is for the agent, whose chat has the unfinished task.
+        if (command == com.aura.aura_ui.services.VoiceControl.Command.RESUME && lock.activeTask == null) return false
 
         var then = com.aura.aura_ui.voice.VoiceLoop.After.CLOSE
         val spoken = when (command) {
@@ -1036,6 +1040,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // minimize/restore/pushLiveUpdate touch views + notifications → main thread.
                 serviceScope.launch {
                     _workingVerb = verb
+                    // A step that was already on its way when the person took the phone must not hide the
+                    // prompt box: Resume and Cancel are on it. [onLocalPause] puts it away on Resume.
+                    if (runPausedState.value && !isHitlTool) return@launch
                     // Mark the run live on the FIRST tool call, not the first device
                     // action. launch_app and perceive_screen already put the target app
                     // on screen, and the old code left the overlay touchable across

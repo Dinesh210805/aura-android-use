@@ -83,7 +83,7 @@ class AgentEngineTest {
 
     private var phone = FakeTools("phone", listOf(toolSpec("tap"), toolSpec("web_search", ToolRisk.READ)))
 
-    private fun engine(source: ToolSource = phone, fast: ResolvedModel? = null, telemetry: AgentTelemetry? = null, brain: suspend (String) -> Message.Assistant): AgentEngine {
+    private fun engine(source: ToolSource = phone, fast: ResolvedModel? = null, telemetry: AgentTelemetry? = null, isPaused: () -> Boolean = { false }, brain: suspend (String) -> Message.Assistant): AgentEngine {
         val main = model("main") { prompt -> prompts += prompt; brain(prompt) }
         return AgentEngine(
             models = object : ModelProvider {
@@ -98,6 +98,7 @@ class AgentEngineTest {
             memory = MemoryStore(db.dao()),
             device = { DeviceSnapshot(0, "UTC") },
             telemetry = telemetry,
+            isPaused = isPaused,
         )
     }
 
@@ -234,6 +235,32 @@ class AgentEngineTest {
         // The overlay's turn has begun and ended: there is nothing left to end.
         engine.handOffEnded(chat, TurnEnd.CANCELLED)
         assertEquals("ANSWERED", runs(chat).last().tool)
+    }
+
+    @Test
+    fun `a touch in the middle of a step holds the task, and letting go carries it on`() = runBlocking {
+        val held = java.util.concurrent.atomic.AtomicBoolean()
+        val refused = CompletableDeferred<Unit>()
+        var taps = 0
+        val screen = FakeTools("phone", listOf(toolSpec("tap", toolset = ToolHub.SCREEN))) { _, _ ->
+            if (taps++ == 0) SourceResult("tapped") else { held.set(true); refused.complete(Unit); SourceResult("Stop here", isError = true) }
+        }
+        var asked = 0
+        val engine = engine(screen, isPaused = held::get) {
+            when (asked++) {
+                0 -> call("load_toolset", """{"name":"screen"}""")
+                1, 2 -> call("tap")
+                else -> say("Done.")
+            }
+        }
+        val run = async(Dispatchers.Default) { engine.runTurn(threads.create("chat").id, "tap it").toList() }
+        withTimeout(20_000) { refused.await() }
+        delay(600)
+        assertEquals("the model was asked while the user held the phone", 3, prompts.size)
+        assertTrue(run.isActive)
+        held.set(false)
+        assertEquals(AgentEvent.TurnEnded(TurnEnd.ANSWERED, "Done."), withTimeout(20_000) { run.await() }.last())
+        assertTrue(prompts.last(), "handed it back" in prompts.last())
     }
 
     @Test
