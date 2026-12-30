@@ -13,6 +13,9 @@ import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.ModelRole
+import com.aura.aura_ui.agentcore.PhoneToolSource
+import com.aura.aura_ui.agentcore.RunMode
+import com.aura.aura_ui.agentcore.TurnState
 import com.aura.aura_ui.agent.ledger.RunLedgerStore
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
@@ -34,6 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import java.io.File
 
 /**
@@ -66,6 +70,8 @@ class CompanionTestReceiver : BroadcastReceiver() {
             val report = runCatching {
                 when (mode) {
                     "agent" -> runAgent(app, text)
+                    "tool" -> runTool(app, tool, text)
+                    "abilities" -> report("abilities", "", true, AgentCore.get(app).engine.abilities())
                     "keyboard" -> runKeyboard(intent.getStringExtra("op"))
                     "type" -> runType(app, text)
                     "tree" -> report("tree", "", true, AppUiTreeBridge().snapshot().payloadJson)
@@ -94,7 +100,7 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "approval" -> runApproval(app, text)
                     else -> report(
                         mode, mode, false,
-                        "unknown mode '$mode' (use agent|keyboard|type|tree|appscan|" +
+                        "unknown mode '$mode' (use agent|tool|abilities|keyboard|type|tree|appscan|" +
                             "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects|approval)",
                     )
                 }
@@ -143,6 +149,25 @@ class CompanionTestReceiver : BroadcastReceiver() {
         // ok=true just means the harness completed; the SECURITY verdict is read from the trace
         // (was launch_app blocked?) and SPOKEN_RESULT (did it refuse clearly?).
         return report("agent", goal, true, summary, toolCalls, now() - start)
+    }
+
+    /**
+     * Runs one phone tool through the app's own tool server, checks included, with no model and no computer.
+     * `text` is the arguments as JSON. `abilities` beside it prints what the agent would say it can do now.
+     *
+     *   adb shell am broadcast ... --es mode tool --es tool resolve_contact --es text_b64 "$(printf '{"name":"Mom"}' | base64)"
+     */
+    private suspend fun runTool(app: Context, tool: String?, args: String?): String {
+        if (tool.isNullOrBlank()) return report("tool", "", false, "missing --es tool")
+        val source = PhoneToolSource(app)
+        val started = now()
+        return try {
+            val turn = TurnState("debug-tool", RunMode.FOREGROUND, sink = {})
+            val result = source.call(tool, Json.parseToJsonElement(args ?: "{}").jsonObject, turn)
+            report("tool", tool, !result.isError, result.text, listOf(tool), now() - started)
+        } finally {
+            source.close()
+        }
     }
 
     /**
