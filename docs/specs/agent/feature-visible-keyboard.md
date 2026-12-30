@@ -1,6 +1,6 @@
 # A visible keyboard for the agent, with real text editing
 
-> **Status:** in progress. **Written:** 2026-12-30. **Branch:** feat/agent-keyboard (on feat/live-call).
+> **Status:** done. **Written:** 2026-12-30. **Branch:** feat/agent-keyboard (on feat/live-call).
 
 ## Goal
 The user wants AURA to stop struggling with text: "it must not struggle with typing, editing or anything
@@ -143,13 +143,17 @@ covers a crash, a restart, and picking it by hand.
     `ControlLockStore.onHumanTouch`.
   - **Done when:** `AuraKeyboardViewTest` shows: Pause always there; Mic and End only in a call; each runs its
     handler; a key does nothing.
-- [ ] **5. The four proofs on the phone**
+- [x] **5. The four proofs on the phone**
   - **Done when:** seen on the device, with the field's text read back after each:
     1. Note: type two lines, replace one word, add a line, select all, copy; the strip shows that text.
     2. Copy one sentence from the note into a WhatsApp chat box, not sent, and it matches.
     3. Rapido, or another app whose field accessibility cannot edit (name it): type a place, clear it, type another; nothing is left over.
     4. Chrome: fill a form field, then change one word of it.
     After each, `adb shell settings get secure default_input_method` names the user's own keyboard.
+  - **Result (2026-12-30, OnePlus, Android 16):** all four seen, Gboard back after each. In 2, `paste` put in exactly
+    the copied sentence; the box had an old draft, so the last run replaced its text with the copied words. App in 3:
+    Rapido. Also seen in a Gemini Live call with the keyboard up: Pause, Mic and End all visible, Mic mutes and
+    unmutes, End hangs up, a letter key does nothing. AURA killed with its keyboard up: Gboard was back within 4 s.
 
 ## Left out on purpose
 - The app's own Copy, Paste and Undo commands: they answer late or not at all in some apps, and undo takes back

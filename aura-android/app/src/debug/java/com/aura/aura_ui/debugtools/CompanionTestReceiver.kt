@@ -19,8 +19,11 @@ import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.accessibility.AccessibilityCapturePolicy
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
+import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
 import com.aura.aura_ui.mcp.bridge.AppScreenshotBridge
+import com.aura.aura_ui.mcp.bridge.AppUiTreeBridge
 import com.aura.mcp.bridge.CaptureResult
+import com.aura.mcp.bridge.WriteResult
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.utils.AppInventoryScanner
@@ -64,6 +67,8 @@ class CompanionTestReceiver : BroadcastReceiver() {
                 when (mode) {
                     "agent" -> runAgent(app, text)
                     "keyboard" -> runKeyboard(intent.getStringExtra("op"))
+                    "type" -> runType(app, text)
+                    "tree" -> report("tree", "", true, AppUiTreeBridge().snapshot().payloadJson)
                     "appscan" -> runAppScan(app)
                     "brainmodels" -> runBrainModels(app, intent.getStringExtra("endpoint"))
                     "ollama" -> runOllamaSetup(
@@ -89,7 +94,7 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "approval" -> runApproval(app, text)
                     else -> report(
                         mode, mode, false,
-                        "unknown mode '$mode' (use agent|keyboard|appscan|" +
+                        "unknown mode '$mode' (use agent|keyboard|type|tree|appscan|" +
                             "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects|approval)",
                     )
                 }
@@ -166,6 +171,20 @@ class CompanionTestReceiver : BroadcastReceiver() {
             }
             else -> report("keyboard", op ?: "", false, "missing/invalid --es op (use suppress|restore)")
         }
+    }
+
+    /**
+     * Types [text] into the focused field with AURA's keyboard, the way `type_text` does, and leaves the keyboard up.
+     * Needs no model, so the keyboard and its Pause, Mic and End can be checked during a call.
+     * - The result: how the typing ended and what the field holds.
+     *
+     *   adb shell am broadcast ... --es mode type --es text "Buy milk"
+     */
+    private suspend fun runType(app: Context, text: String?): String {
+        if (text.isNullOrEmpty()) return report("type", "", false, "missing --es text")
+        val field = AppDeviceBridge(app).openTextField() ?: return report("type", text, false, "no focused text field")
+        val ended = field.write(text)
+        return report("type", text, ended == WriteResult.DONE, "$ended; field holds: ${field.read()?.text}")
     }
 
     /**

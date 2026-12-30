@@ -158,7 +158,7 @@ private suspend fun setText(
     if (typed == null && !bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
     val now = typed?.holds ?: LiveScreen.fieldText(uiTreeBridge, box, value)
     return when {
-        now == value || (now != null && LiveScreen.masked(now)) ->
+        now == value || (typed != null && now != null && holds(now, value)) || (now != null && LiveScreen.masked(now)) ->
             jsonOk(true, mapOf("action" to "set_value", "som_id" to "$somId", "value" to value))
         // Typed, but the field could not be found again: say so rather than claim it was checked.
         now == null -> jsonOk(

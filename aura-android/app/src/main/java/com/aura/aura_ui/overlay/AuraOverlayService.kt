@@ -1233,13 +1233,6 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     com.aura.aura_ui.ime.KeyboardControls.mic.value = look
                 }
         }
-        com.aura.aura_ui.ime.KeyboardControls.apply {
-            onMicPress = { voiceLoop.call.value?.press() }
-            onMicRelease = { cancelled -> voiceLoop.releaseMic(cancelled) }
-            onMicTap = { voiceLoop.call.value?.tap() }
-            onEnd = { voiceLoop.end() }
-        }
-        serviceScope.launch { com.aura.aura_ui.ime.AuraKeyboardService.shown.collect(pausePill::setHiddenForKeyboard) }
         serviceScope.launch {
             com.aura.aura_ui.services.ControlLockStore.shared.pausedByHuman.collect { paused ->
                 if (paused && loop.active && !loop.inCall) {
@@ -1413,6 +1406,14 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // that cleared it by a frame; evasion covers it when the controls are gone.
                 override fun controlsBounds() = pausePill.boundsOnScreen() ?: reportCard.boundsOnScreen()
             }
+
+        com.aura.aura_ui.ime.KeyboardControls.apply {
+            onMicPress = { voiceLoop.call.value?.press() }
+            onMicRelease = { cancelled -> voiceLoop.releaseMic(cancelled) }
+            onMicTap = { voiceLoop.call.value?.tap() }
+            onEnd = { voiceLoop.end() }
+        }
+        serviceScope.launch { com.aura.aura_ui.ime.AuraKeyboardService.shown.collect(pausePill::setHiddenForKeyboard) }
 
         com.aura.aura_ui.services.ControlLockStore.shared.isOnControls = { x, y ->
             pausePill.boundsOnScreen()?.contains(x, y) == true ||

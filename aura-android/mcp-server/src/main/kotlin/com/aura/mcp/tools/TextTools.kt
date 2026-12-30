@@ -121,23 +121,33 @@ internal fun Server.registerTextTools(bridge: DeviceBridge, perceptionCache: Per
 /**
  * Replaces everything in the field with [text], as `type_text` and `set_value` do.
  *
+ * - [continueLine]: on a fresh line, one that Enter just started, the text goes in there and the lines above stay. That
+ *   is how anyone writes several lines; replacing would wipe each line with the next.
  * - Contract: null when no field took the focus or it refused the text; the caller then tries [DeviceBridge.typeTextAt].
  */
-internal suspend fun typeWhole(bridge: DeviceBridge, text: String, x: Int?, y: Int?): Typed? {
+internal suspend fun typeWhole(bridge: DeviceBridge, text: String, x: Int?, y: Int?, continueLine: Boolean = false): Typed? {
     val field = bridge.openTextField(x, y) ?: return null
     field.show(TextAction.REPLACE)
     // A game or terminal does not tell what it holds: there the text goes in at the cursor.
-    field.read()?.let { if (!field.select(0, it.text.length)) return null }
+    val before = field.read()
+    val goesOn = continueLine && before != null && before.start == before.end && before.text.take(before.start).endsWith('\n')
+    if (before != null && !goesOn && !field.select(0, before.text.length)) return null
     val wrote = field.write(text)
     if (wrote == WriteResult.FAILED) return null
-    return Typed(wrote, if (field.password) null else settled(field, TextState(text))?.text)
+    if (field.password) return Typed(wrote, null, text)
+    val expected = if (goesOn) before!!.text.replaceRange(before.start, before.start, text) else text
+    return Typed(wrote, settled(field, TextState(expected))?.text, expected, before?.text?.takeIf { !goesOn && it.isNotBlank() && it != text })
 }
 
 /**
  * What [typeWhole] did. [holds] is what the field itself says it holds now, or null when it does not tell.
+ * [replaced] is the text that was there before and is gone.
  * - Why not a look at the screen: the keyboard moved the app about, so the field is no longer where the last look saw it.
  */
-internal class Typed(val result: WriteResult, val holds: String?)
+internal class Typed(val result: WriteResult, val holds: String?, val expected: String, val replaced: String? = null)
+
+/** Whether a field holds [expected]. Web editors keep an empty last line of their own, which is no mismatch. */
+internal fun holds(now: String, expected: String): Boolean = now.startsWith(expected) && now.drop(expected.length).all { it == '\n' }
 
 /** What the model is told when the user pauses AURA in the middle of typing. */
 internal fun notWritten(result: WriteResult, now: TextState?): CallToolResult = errorResult(
@@ -171,7 +181,7 @@ private fun clipOf(bridge: DeviceBridge): String {
 /** Reads until the field holds what was meant, because apps take text a moment after it is sent. */
 private suspend fun settled(field: TextField, expected: TextState): TextState? {
     repeat(READ_POLLS) {
-        field.read()?.let { if (it.text == expected.text && it.selected == expected.selected) return it }
+        field.read()?.let { if (holds(it.text, expected.text) && it.selected == expected.selected) return it }
         delay(READ_POLL_MS)
     }
     return field.read()
@@ -189,7 +199,7 @@ private fun report(action: TextAction, now: TextState?, expected: TextState? = n
             if (now.selected.isNotEmpty()) put("selected", now.selected.take(MAX_FIELD))
         }
         clip?.let { put("clipboard", it.take(MAX_FIELD)) }
-        if (now != null && expected != null && now.text != expected.text) {
+        if (now != null && expected != null && !holds(now.text, expected.text)) {
             put("mismatch", true)
             put("hint", "The field does not hold exactly what this edit should have left: it may cut or format text. Check field_text.")
         }

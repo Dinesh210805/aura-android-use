@@ -186,7 +186,8 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
     scopedTool(
         name = "type_text",
         // The keyboard being off is explained by the error itself, so it costs nothing until it happens.
-        description = "Make a field hold exactly this text, replacing what is there; edit_text changes part of it. " +
+        description = "Make a field hold exactly this text, replacing what is there; on a new line after press_enter it adds " +
+            "to it. edit_text changes part of it. " +
             "If the som_id is a search bar that opens a separate search screen, this " +
             "opens it and types there. After a search box or address bar, call press_enter. In fields " +
             "that show suggestions as you type (recipients, people, places), tap the matching " +
@@ -214,7 +215,7 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
                     is SomResolveOutcome.Coords -> res
                 }
             }
-            val typed = typeWhole(bridge, text, at?.x, at?.y)
+            val typed = typeWhole(bridge, text, at?.x, at?.y, continueLine = true)
             if (typed?.result == WriteResult.STOPPED) return@scopedTool notWritten(WriteResult.STOPPED, null)
             val ok = typed != null || (if (at != null) bridge.typeTextAt(text, at.x, at.y) else bridge.typeText(text))
             // Decision-time reinforcement (logged Gmail run: typed the recipient,
@@ -233,12 +234,13 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
             val readBack = buildMap {
                 if (now != null && now.isNotEmpty() && !LiveScreen.masked(now)) {
                     put("field_text", now.take(MAX_READ_BACK))
-                    if (now != text) {
+                    if (typed?.let { !holds(now, it.expected) } ?: (now != text)) {
                         put("mismatch", "true")
                         put("hint", "The field now holds \"${now.take(MAX_READ_BACK)}\", not exactly what you typed: " +
                             "it may cut, format or add to input. Check that this is acceptable before continuing.")
                     }
                 }
+                typed?.replaced?.let { put("replaced", it.take(MAX_READ_BACK)) }
             }
             jsonOk(
                 ok,

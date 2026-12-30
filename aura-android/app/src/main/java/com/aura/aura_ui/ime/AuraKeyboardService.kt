@@ -119,7 +119,7 @@ class AuraKeyboardService : InputMethodService() {
             clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
         }?.takeIf(String::isNotBlank) ?: return null
         if (SensitivePolicy.screenText(text) is SensitivePolicy.Decision.Block) return "Copied: hidden"
-        return "Copied: “${text.replace('\n', ' ').take(MAX_CLIP_LINE)}”"
+        return "Copied: “${text.trim().replace(Regex("\\s+"), " ").take(MAX_CLIP_LINE)}”"
     }
 
     /** Goes back to the person's keyboard, or asks which one when AURA does not know it. */

@@ -129,7 +129,20 @@ class EffectCheck(
     private suspend fun says(word: String, system: String, input: String): Boolean =
         reply(system, input)?.trim()?.trimEnd('.')?.equals(word, ignoreCase = true) == true
 
-    private suspend fun reply(system: String, input: String): String? = withTimeoutOrNull(timeoutMs) { ask(system, input) }
+    /**
+     * The model's reply, asked once more when the first took longer than [timeoutMs].
+     * - Why: a busy provider now and then takes far longer than its usual second, and silence puts a card in
+     *   front of the user. A reply that came is never asked again, so a strict answer cannot be shopped away;
+     *   nor is a call that failed, because the client under [ask] has done its own retries.
+     */
+    private suspend fun reply(system: String, input: String): String? {
+        repeat(TRIES) {
+            var ended = false
+            val reply = withTimeoutOrNull(timeoutMs) { ask(system, input).also { ended = true } }
+            if (ended) return reply
+        }
+        return null
+    }
 
     /** [fresh] numbered from 1; the pressed line is always the first. */
     private fun effectInput(app: String, words: String, fresh: List<String>): String =
@@ -164,6 +177,7 @@ class EffectCheck(
 
     companion object {
         private val SPACES = Regex("\\s+")
+        private const val TRIES = 2
         private const val MAX_LINE = 500
         private const val MAX_WORDS = 8_000
         private const val MAX_LINES = 120

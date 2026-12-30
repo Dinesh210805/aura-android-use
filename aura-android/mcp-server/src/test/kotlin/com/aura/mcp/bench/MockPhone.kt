@@ -455,6 +455,10 @@ internal class MockPhone(val width: Int = 1080, val height: Int = 2400) : Device
 
     override fun pressEnter(): Boolean {
         val f = focused ?: return false
+        if (f.multiLine) {
+            setText(f, f.text.replaceRange(selection.first, selection.second, "\n"))
+            selection = (selection.first + 1).let { it to it }
+        }
         f.onEnter?.invoke(this)
         return true
     }
