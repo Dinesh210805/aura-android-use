@@ -36,7 +36,7 @@ How a turn runs and the safety rules are in
 | File | What |
 |---|---|
 | `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`), beneath the normal request so tracing logs it, and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
-| `AppCore.kt` | `AppCore`: what a shared screen may ask of its app, implemented by `AgentCore` (phone) and `DesktopCore` (PC). `AgentChoices`: approval mode, talk style and the two "never" lists, for both apps. |
+| `AppCore.kt` | `AppCore`: what a shared screen may ask of its app, implemented by `AgentCore` (phone) and `DesktopCore` (PC). `AppCore.ask` is `AgentQuestion`: one read-only background turn in a temporary chat, deleted in any case, 90 s at most. `AgentChoices`: approval mode, talk style and the two "never" lists, for both apps. |
 | `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
 | `Transcript.kt` | What a chat's rows mean before they are drawn, for both apps: the order around a task's end, folded steps, `TaskState`, code fences. Pure Kotlin. |
 | `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
@@ -89,13 +89,13 @@ use too. Tests that need the phone's database run in `:app` with Robolectric.
 
 ### `voice.live`
 Gemini Live holds the conversation and never does the work: it hands a request to the agent with a tool and
-is told what came of it in a text turn that starts with `[AURA]`. It is given every card the agent shows, with its buttons, and a spoken answer presses one; a yes to buying or deleting needs a tap (`ApprovalCard.needsTap`). A card answered on the screen, a pause and a typed task are told without speaking (`CallWire.note`). Each app gives `LiveCall` a `CallAudio` (its microphone
+is told what came of it in a text turn that starts with `[AURA]`. It is given every card the agent shows, with its buttons, and a spoken answer presses one; a yes to buying or deleting needs a tap (`ApprovalCard.needsTap`). A card answered on the screen, a pause, a task the person stopped on the screen, and each change of what the agent can do are told without speaking (`CallWire.note`). The setup carries what the agent can do (`AgentEngine.abilities`, read at every connect and about every 5 s); a question the call cannot answer goes to the agent in the background (`ask_agent` → `CallHost.ask` → `AppCore.ask`, a temporary chat that is deleted, see `AgentQuestion`), and its answer is news under its own key. Each app gives `LiveCall` a `CallAudio` (its microphone
 and speakers) and a `CallHost` (what carries out the work).
 
 | File | What |
 |---|---|
-| `LiveCall.kt` | One call: the link and its reconnects, playing and cutting replies, when news may be told, "stop" without the model. |
-| `CallTools.kt` | What Live is told, its tools, and `CallHost`. A tool that acts is refused unless the person has spoken since the last news; a yes to buying or deleting is refused. |
+| `LiveCall.kt` | One call: the link and its reconnects, playing and cutting replies, when news may be told, "stop" without the model, the abilities' notes, questions in the background, and the end after end_call (the goodbye is heard out; a cap ends it when none comes). |
+| `CallTools.kt` | What Live is told (`instruction`, with the agent's list), its tools, and `CallHost`. A tool that acts or asks is refused unless the person has spoken since the last news; a yes to buying or deleting is refused. `abilitiesChange` and `answerNews` are pure: news of a change is the lines added and removed, and a phone number in an answer is kept out unless the question asks for one. |
 | `CallMic.kt` | When the microphone is open: the three modes, what mutes it by itself, holding and tapping. Pure. |
 | `CallWire.kt` | The WebSocket's messages. Pure. |
 | `CallSettings.kt`, `LiveVoices.kt` | The user's choices, and the voices to choose from. |

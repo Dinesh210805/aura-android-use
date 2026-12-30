@@ -3,6 +3,7 @@ package com.aura.aura_ui.voice.live
 import com.aura.aura_ui.AuraLog
 import com.aura.aura_ui.services.VoiceControl
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -107,7 +108,14 @@ class LiveCall(
         val transcript: Long = 2_000,
         val setup: Long = 10_000,
         val backoff: Long = 400,
-        val goodbye: Long = 4_000,
+        /** After end_call: how long to wait for the goodbye to start, when nothing is said at all. */
+        val goodbye: Long = 3_000,
+        /** After end_call and some goodbye: the silence that means it was said. */
+        val goodbyeQuiet: Long = 1_500,
+        /** After end_call: the call ends at the latest this long after it, however much is said. */
+        val goodbyeMax: Long = 10_000,
+        /** How often the agent's abilities are read again, to tell Live of a change. */
+        val abilities: Long = 5_000,
     )
 
     private val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]) + Dispatchers.Default.limitedParallelism(1))
@@ -155,7 +163,23 @@ class LiveCall(
     private var task: CallTask? = null
     private var startedHere = false
     private var stopWord: Job? = null
+    /** end_call was called: the call ends once the goodbye has been said, see [goodbyeSaid]. */
     private var endAfterReply = false
+
+    /** When end_call was answered, and when AURA last spoke: how the call knows the goodbye has been said. */
+    private var endAt = 0L
+    private var lastAudioAt = 0L
+
+    /** The agent's abilities as last read, and as Live was last told them (in setup or by a note). */
+    private var abilities: String? = null
+    private var told: String? = null
+    private var noted: String? = null
+    private var reading = false
+    private var readAt = 0L
+
+    /** Questions being answered in the background, by their number. */
+    private val asking = HashMap<Int, Job>()
+    private var questions = 0
 
     /** Drop the rest of a reply that was cut here, until the server ends it. */
     private var dropping = false
@@ -182,6 +206,8 @@ class LiveCall(
         while (!ended) {
             delay(times.tick)
             followTask()
+            readAbilities()
+            goodbyeSaid()
             if (now() - lastSignOfLife > times.forgotten && host.task() == null && !questionWaiting) end(null) else sayNews()
         }
     }
@@ -218,7 +244,7 @@ class LiveCall(
      */
     fun tell(about: String, text: String) = post {
         news.remove(about)
-        if (text.isNotBlank()) news[about] = text.take(MAX_NEWS)
+        if (text.isNotBlank()) news[about] = cut(text)
         lastSignOfLife = now()
     }
 
@@ -247,7 +273,11 @@ class LiveCall(
         val next = host.task()
         val before = task
         task = next
-        if (next == null) { notes.remove(TASK); return }
+        // A task the person stopped on the screen is not told by its result, so Live is told here that it is gone.
+        if (next == null) {
+            before?.let { notes[TASK] = "The agent's task \"${it.request.take(MAX_CARD)}\" is not running any more. Do not say that it still runs." }
+            return
+        }
         if (before == null && startedHere && !next.paused) { startedHere = false; return }
         if (before?.paused == next.paused) return
         notes[TASK] = "The agent's task \"${next.request.take(MAX_CARD)}\" is ${if (next.paused) "paused by the person. It goes on when they resume it" else "running"}."
@@ -323,6 +353,7 @@ class LiveCall(
                 replyClosed = false
                 losses = 0
                 lastSignOfLife = now()
+                lastAudioAt = now()
                 heardClosed = true
                 _state.update { it.copy(speaking = true) }
                 speaker.trySend(Sound(reply, event.pcm24k))
@@ -385,25 +416,98 @@ class LiveCall(
             try {
                 val deadline = now() + times.transcript
                 while (call.name in CallTools.NEEDS_THE_PERSON && !personSpoke && now() < deadline) delay(POLL)
-                val result = CallTools.run(call, host, personSpoke, card, cardTold = QUESTION !in news)
+                val result = CallTools.run(call, host, personSpoke, card, cardTold = QUESTION !in news, asking = asking.size)
                 if (call.name == CallTools.ANSWER && result.routine) answeredHere = card != null
                 if (call.name == CallTools.START && result.routine && personSpoke) startedHere = true
                 AuraLog.i(TAG, "${call.name}: ${result.text.substringBefore('.')}")
-                if (call.name == CallTools.END) endAfterReply = true
-                val turnOver = now() + times.answer
+                result.ask?.let(::askAgent)
+                if (call.name == CallTools.END) { endAfterReply = true; endAt = now() }
+                // The goodbye does not wait for the model's turn to end: that may never come, see [goodbyeSaid].
+                val turnOver = if (call.name == CallTools.END) now() else now() + times.answer
                 while (turnsEnded == turn && link === from && now() < turnOver) delay(POLL)
                 val silent = result.routine && saidSincePerson
                 if (link === from) from?.socket?.send(CallWire.toolResponse(call, result.text, silent))
                 if (!silent) waitForAnswerUntil = now() + times.answer
-                if (call.name == CallTools.END) {
-                    delay(times.goodbye)
-                    if (!_state.value.speaking) end(null)
-                }
             } finally {
                 toolsRunning--
             }
         }
     }
+
+    /** Reads the agent's abilities again every [Times.abilities] ms, and at each connect ([force]); otherwise a read still running is not started again. */
+    private fun readAbilities(force: Boolean = false) {
+        if (!force && (reading || now() - readAt < times.abilities)) return
+        reading = true
+        readAt = now()
+        scope.launch {
+            val text = try {
+                host.abilities()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AuraLog.w(TAG, "the agent's abilities could not be read", e)
+                null
+            }
+            post {
+                reading = false
+                text?.takeIf(String::isNotBlank)?.let { abilities = it; noteAbilities() }
+            }
+        }
+    }
+
+    /** Queues one silent note for what changed since Live was last told, replacing an older one that is not sent yet. */
+    private fun noteAbilities() {
+        val now = abilities ?: return
+        val change = abilitiesChange(told, now)
+        if (change == null) {
+            notes.remove(ABILITIES)
+            noted = null
+            return
+        }
+        notes[ABILITIES] = change
+        noted = now
+    }
+
+    /**
+     * After end_call the call ends once the goodbye has been said: [Times.goodbyeQuiet] of silence after some goodbye,
+     * or [Times.goodbye] with none at all. [Times.goodbyeMax] ends it however much is said.
+     * - Why: the model may never send a turn-complete, and a task may be paused; neither may keep the call open.
+     */
+    private fun goodbyeSaid() {
+        if (!endAfterReply) return
+        val since = now() - endAt
+        // Speech that began before end_call, or after it, is the goodbye: wait for its silence.
+        val begun = lastAudioAt > endAt || _state.value.speaking
+        val done = since >= times.goodbyeMax || (if (begun) now() - lastAudioAt >= times.goodbyeQuiet else since >= times.goodbye)
+        // The sentinel is played after what is queued, so the goodbye is heard out before the call ends.
+        if (done) speaker.trySend(Sound(reply, null))
+    }
+
+    /** Hands [question] to the agent in the background. Its answer comes as news under its own key; a call that ends cancels it. */
+    private fun askAgent(question: String) {
+        val id = ++questions
+        asking[id] = scope.launch {
+            try {
+                val answer = try {
+                    host.ask(question)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AuraLog.w(TAG, "the question could not be asked", e)
+                    null
+                }
+                if (!ended) {
+                    news["answer-$id"] = cut(answerNews(question, answer))
+                    lastSignOfLife = now()
+                }
+            } finally {
+                asking.remove(id)
+            }
+        }
+    }
+
+    /** A news text that does not fit is cut, and the person's Live says so rather than leave it out unnoticed. */
+    private fun cut(text: String): String = if (text.length <= MAX_NEWS) text else text.take(MAX_NEWS) + CUT
 
     // ── AURA's voice ──
 
@@ -457,6 +561,7 @@ class LiveCall(
         // Not worth a connection: they wait for one.
         link?.takeIf { it.ready && notes.isNotEmpty() }?.socket?.let { socket ->
             socket.send(CallWire.note(notes.values.joinToString("\n") { "${CallTools.NEWS} $it Say nothing about this." }))
+            if (notes.containsKey(ABILITIES)) told = noted
             notes.clear()
         }
         if (news.isEmpty()) return
@@ -474,9 +579,11 @@ class LiveCall(
 
     private fun connect() {
         if (link != null || ended) return
-        val next = Link(CallWire.setup(CallWire.Setup(config.model, config.voice, CallTools.instruction(config.device, config.owner), vocabulary, handle)))
+        val next = Link()
         link = next
         next.socket = client.newWebSocket(Request.Builder().url(endpoint).header("x-goog-api-key", config.apiKey).build(), next)
+        // Read again now: the setup is made when the socket opens, with the abilities read by then. Nothing waits for it.
+        readAbilities(force = true)
         post {
             delay(times.setup)
             if (link === next && !next.ready) {
@@ -486,12 +593,21 @@ class LiveCall(
         }
     }
 
-    private inner class Link(private val setup: String) : WebSocketListener() {
+    private inner class Link : WebSocketListener() {
         @Volatile var socket: WebSocket? = null
         var ready = false
         var heardAudio = false
 
-        override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(setup) }
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            post {
+                if (link !== this) return@post
+                // Live is told the abilities this setup carries, so a change after this is a note.
+                told = abilities
+                notes.remove(ABILITIES)
+                noted = null
+                webSocket.send(CallWire.setup(CallWire.Setup(config.model, config.voice, CallTools.instruction(config.device, config.owner, abilities), vocabulary, handle)))
+            }
+        }
         override fun onMessage(webSocket: WebSocket, text: String) { post { if (link === this) CallWire.parse(text).forEach(::on) } }
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
 
@@ -548,10 +664,12 @@ class LiveCall(
         private const val GREETING = "greeting"
         private const val QUESTION = "question"
         private const val TASK = "task"
+        private const val ABILITIES = "abilities"
         private const val MAX_CARD = 1_500
         private const val NORMAL = 1000
         private const val MAX_LOSSES = 5
         private const val MAX_NEWS = 4_000
+        private const val CUT = " [The rest was cut here.]"
         private const val POLL = 50L
 
         /** Five seconds of what the mic hears, kept while there is no link. */
