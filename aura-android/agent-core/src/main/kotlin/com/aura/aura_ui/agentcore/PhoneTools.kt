@@ -118,7 +118,7 @@ object PhoneTools {
 
     /** Gestures and typing: the tools a cursor stands for. A read, a connector or an unknown name is none. */
     private val DRIVING = setOf(
-        "tap", "type_text", "set_value", "scroll", "swipe", "press_key", "press_enter", "browser_act", "browser_upload",
+        "tap", "type_text", "edit_text", "set_value", "scroll", "swipe", "press_key", "press_enter", "browser_act", "browser_upload",
     )
 
     /** Calls that put another app or page in front of the user without pressing anything. */

@@ -62,7 +62,7 @@ data class ToolFace(
             "update_plan" to "Planning", "ask_user" to "Asking you", "search_history" to "Past chats",
             "skill_view" to "Reading a skill", "skill_save" to "Saving a skill",
             "schedule_task" to "Scheduling", "watch_for" to "Watching", "read_attachment" to "Reading your file",
-            "web_search" to "Web search", "web_extract" to "Reading a page", "resolve_contact" to "Contacts",
+            "web_search" to "Web search", "edit_text" to "Editing text", "web_extract" to "Reading a page", "resolve_contact" to "Contacts",
             "lookup_app" to "Your apps", "list_app_deeplinks" to "App links", "resolve_deeplink" to "App links",
             "open_deeplink" to "Opening a link", "launch_app" to "Opening an app", "open_file" to "Opening a file",
             "find_files" to "Your files", "read_notifications" to "Notifications", "notification_action" to "Notification",

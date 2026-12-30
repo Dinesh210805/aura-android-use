@@ -39,7 +39,7 @@ class ToolFaceTest {
     fun `only gestures drive the screen`() {
         listOf("composio__COMPOSIO_MULTI_EXECUTE_TOOL", "find_tools", "load_toolset", "web_search", "read_screen", "launch_app", "never_heard_of")
             .forEach { assertFalse(PhoneTools.drivesScreen(it), it) }
-        listOf("tap", "type_text", "press_key", "browser_act").forEach { assertTrue(PhoneTools.drivesScreen(it), it) }
+        listOf("tap", "type_text", "edit_text", "press_key", "browser_act").forEach { assertTrue(PhoneTools.drivesScreen(it), it) }
     }
 
     @Test
