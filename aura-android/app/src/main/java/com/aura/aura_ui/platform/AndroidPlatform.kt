@@ -45,6 +45,8 @@ import com.aura.aura_ui.agentcore.Attachment
 import com.aura.aura_ui.agentcore.ChatCard
 import com.aura.aura_ui.agentcore.ReadAloud
 import com.aura.aura_ui.agentcore.sampleSize
+import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
+import androidx.core.graphics.drawable.toBitmap
 import java.net.URL
 
 @Composable
@@ -81,6 +83,11 @@ private class AndroidPlatform(private val context: Context) : Platform {
     }
 
     /** A web address is read as a whole: the only one is the account's photo, which is small. */
+    override fun appIcon(app: String): ImageBitmap? = runCatching {
+        val pkg = AppDeviceBridge(context).lookupApp(app).takeIf { it.found }?.packageName ?: return null
+        context.packageManager.getApplicationIcon(pkg).toBitmap(APP_ICON_PX, APP_ICON_PX).asImageBitmap()
+    }.getOrNull()
+
     override fun picture(uri: String, px: Int): ImageBitmap? = runCatching {
         if (uri.startsWith("https://")) URL(uri).openStream().use(BitmapFactory::decodeStream) else thumbnail(Uri.parse(uri), px)
     }.getOrNull()?.asImageBitmap()
@@ -193,6 +200,9 @@ private class AndroidPlatform(private val context: Context) : Platform {
     override fun rememberDictation(onText: (String) -> Unit): Dictation = com.aura.aura_ui.agentcore.rememberDictation(onText)
 
     private companion object {
+        /** Side of an app's icon as the chat and the bubbles draw it. */
+        const val APP_ICON_PX = 96
+
         const val WHATSAPP = "com.whatsapp"
     }
 }

@@ -256,7 +256,9 @@ class AgentCore private constructor(private val app: Context) : AppCore {
             if (driving) {
                 if (lock.activeTask == null) lock.noteTaskStarted(request)
                 lock.noteLocalRunStarted()
-                com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
+                // An overlay run raises "acting" on its own screen steps (runTask). A chat run has no
+                // such events here, so its screen load is the only sign it has the phone.
+                if (surfaceThreads.isEmpty()) com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
             } else if (surfaceThreads.isEmpty()) {
                 // A run from the overlay or voice is finished by runTask, which owns the whole run.
                 lock.noteLocalRunFinished()

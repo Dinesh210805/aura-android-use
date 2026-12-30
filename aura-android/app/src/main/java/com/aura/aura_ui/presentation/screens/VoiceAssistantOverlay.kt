@@ -72,8 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aura.aura_ui.conversation.AgentStep
-import com.aura.aura_ui.conversation.AgentStepStatus
 import com.aura.aura_ui.conversation.ConversationMessage
 import com.aura.aura_ui.conversation.ConversationPhase
 import com.aura.aura_ui.presentation.components.*
@@ -177,10 +175,10 @@ data class VoiceAssistantState(
     // blocks the IME — so the service flips it focusable on input activation. Drives
     // the tap-to-activate scrim + focus request in the input bar.
     val inputActive: Boolean = false,
-    // On-device agent step timeline (tool calls grouped with their outcome). When
-    // non-empty, the chat shows the redesigned AgentProcessTrace instead of the
-    // legacy LiveThinkingSection.
-    val agentSteps: List<com.aura.aura_ui.conversation.AgentStep> = emptyList(),
+    /** The on-device run's tool calls, as bubbles above the prompt box. */
+    val toolBubbles: List<ToolBubble> = emptyList(),
+    /** The model is working and no call is running: the thinking bubble shows. */
+    val thinking: Boolean = false,
     // Build 3 (resumable runs): a persisted interrupted run worth continuing. When non-null,
     // the resting (empty) overlay shows a "Resume: <goal> (step k/n)" chip. Never auto-resumes.
     val resumeOffer: com.aura.aura_ui.agent.ledger.ResumeOffer? = null,
@@ -329,6 +327,16 @@ fun VoiceAssistantOverlay(
                 if (callBar == null) AuraButtonTip(text = if (wave) "Tap to type" else "Tap to talk", key = wave)
 
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // The run's bubbles: the thinking dots, then each tool call with its icon. The overlay's
+                // colours, not the app's, so they match the prompt box in light and dark.
+                CompositionLocalProvider(LocalAura provides overlayColors(rememberOverlayDark())) {
+                    ToolBubbles(
+                        state.toolBubbles,
+                        state.thinking,
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    )
+                }
 
                 // Swipe down on the pill to close. Tapping the empty space above no
                 // longer dismisses — that space is outside the window now and belongs to

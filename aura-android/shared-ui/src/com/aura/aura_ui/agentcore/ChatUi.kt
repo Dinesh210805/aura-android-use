@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.presentation.components.AuraMark
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.ui.theme.AuraShape
+import com.aura.aura_ui.presentation.components.ToolBubbles
 import com.aura.aura_ui.ui.theme.AuraType
 import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.ui.theme.LocalHaze
@@ -143,7 +144,7 @@ fun ChatPage(
     val askingElsewhere by chat.askingElsewhere.collectAsState()
     val running by chat.running.collectAsState()
     val runningThreads by chat.chats.running.collectAsState()
-    val status by chat.status.collectAsState()
+    val bubbles by chat.bubbles.collectAsState()
     val plan by chat.plan.collectAsState()
     val live by chat.live.collectAsState()
     val outOfTime by chat.outOfTime.collectAsState()
@@ -237,7 +238,13 @@ fun ChatPage(
                         askingElsewhere?.let(chat::open)
                     }
                 }
-                AnimatedVisibility(running) { StatusLine(if (prompts.isEmpty()) status.orEmpty() else "Waiting for you") }
+                AnimatedVisibility(running) {
+                    if (prompts.isEmpty()) {
+                        ToolBubbles(bubbles, ToolBubbles.thinking(bubbles, active = running), Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                    } else {
+                        StatusLine("Waiting for you")
+                    }
+                }
                 AnimatedVisibility(interrupted != null && !running) {
                     interrupted?.let { (_, request) ->
                         Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

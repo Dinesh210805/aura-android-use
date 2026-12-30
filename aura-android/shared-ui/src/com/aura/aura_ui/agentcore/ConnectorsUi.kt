@@ -34,7 +34,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.aura.aura_ui.presentation.components.AuraButton
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraHint
@@ -116,7 +119,7 @@ private fun ComposioSignIn(status: String?, onSignIn: () -> Unit) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 20.dp)) {
             Row {
                 listOf("gmail", "slack", "notion", "github", "googlecalendar").mapNotNull { s -> COMPOSIO_APPS.firstOrNull { it.slug == s } }.forEachIndexed { i, app ->
-                    AppTile(app, Modifier.offset(x = (-10 * i).dp).border(2.dp, aura.surface, RoundedCornerShape(13.dp)))
+                    ConnectorTile(app.slug, app.name, modifier = Modifier.offset(x = (-10 * i).dp).border(2.dp, aura.surface, RoundedCornerShape(13.dp)))
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -188,7 +191,7 @@ private fun AppRow(app: ComposioApp, state: AppState?, toggle: (String, Boolean)
             .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppTile(app)
+        ConnectorTile(app.slug, app.name)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(app.name, style = AuraType.headline, color = aura.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -204,19 +207,22 @@ private fun AppRow(app: ComposioApp, state: AppState?, toggle: (String, Boolean)
 }
 
 /**
- * The app's logo from Composio on a white tile; its first letter on its colour until the logo
- * loads or when there is none.
+ * A connected app's logo from Composio on a white tile. Its first letter on its colour until the logo
+ * loads, or when Composio has none for [slug].
+ *
+ * - Contract: [slug] is the Composio slug (`gmail`). A colour comes from [COMPOSIO_APPS], else grey.
  */
 @Composable
-private fun AppTile(app: ComposioApp, modifier: Modifier = Modifier) {
-    val logo = platform().webPicture("$COMPOSIO_LOGO_URL${app.slug}")
+fun ConnectorTile(slug: String, name: String, size: Dp = 40.dp, shape: Shape = RoundedCornerShape(12.dp), modifier: Modifier = Modifier) {
+    val logo = platform().webPicture("$COMPOSIO_LOGO_URL$slug")
     val loaded = logo.loaded
+    val color = COMPOSIO_APPS.firstOrNull { it.slug == slug }?.color ?: 0xFF6B7280
     Box(
-        modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (loaded) Color.White else Color(app.color)),
+        modifier.size(size).clip(shape).background(if (loaded) Color.White else Color(color)),
         contentAlignment = Alignment.Center,
     ) {
-        if (!loaded) Text(app.name.take(1).uppercase(), style = AuraType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White)
-        logo.painter?.let { Image(it, contentDescription = null, modifier = Modifier.size(26.dp)) }
+        if (!loaded) Text(name.take(1).uppercase(), style = AuraType.headline.copy(fontWeight = FontWeight.Bold, fontSize = (size.value * 0.45f).sp), color = Color.White)
+        logo.painter?.let { Image(it, contentDescription = null, modifier = Modifier.size(size * 0.65f)) }
     }
 }
 

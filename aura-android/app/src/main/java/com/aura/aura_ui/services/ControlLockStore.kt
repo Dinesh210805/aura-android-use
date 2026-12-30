@@ -76,6 +76,15 @@ internal class ControlLockStore(
      * shared instance wires it to the real broker.
      */
     private val awaitingUserAnswer: () -> Boolean = { false },
+    /**
+     * True while the screen is really being driven for the local run: an on-device step has acted on
+     * the phone ([AgentStatusRegistry.acting]). A run that has only loaded the screen tools has not
+     * taken the phone, so a touch during it takes nothing.
+     *
+     * Defaults to true, so a test that starts a local run gets the pause behaviour; the shared
+     * instance reads [AgentStatusRegistry.acting].
+     */
+    private val screenDriven: () -> Boolean = { true },
 ) {
     private val _pausedByHuman = MutableStateFlow(false)
 
@@ -147,7 +156,7 @@ internal class ControlLockStore(
      * ignored, because there is nothing to take the wheel *from*.
      */
     val isDriving: Boolean get() {
-        if (localRunActive) return true
+        if (localRunActive && screenDriven()) return true
         val lastRemote = lastRemoteCallAtMs ?: return false
         return clock() - lastRemote < REMOTE_DRIVING_WINDOW_MS
     }
@@ -507,6 +516,7 @@ internal class ControlLockStore(
                 awaitingUserAnswer = {
                     com.aura.aura_ui.agent.hitl.AskUserBroker.shared.pending.value != null
                 },
+                screenDriven = { com.aura.aura_ui.services.AgentStatusRegistry.acting.value },
             )
         }
     }

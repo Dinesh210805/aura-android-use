@@ -88,6 +88,9 @@ object DesktopPlatform : Platform {
 
     override fun decode(bytes: ByteArray): ImageBitmap? = Image.makeFromEncoded(bytes).toComposeImageBitmap()
 
+    /** Apps on a PC have no icons AURA can find, so the bubbles use a symbol. */
+    override fun appIcon(app: String): ImageBitmap? = null
+
     private val webPictures = ConcurrentHashMap<String, Painter>()
 
     @Composable
