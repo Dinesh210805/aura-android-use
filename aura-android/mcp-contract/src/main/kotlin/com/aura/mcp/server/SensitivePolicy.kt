@@ -173,7 +173,7 @@ object SensitivePolicy {
         "type_text" -> evalText(stringArg(args, "text"))
         // set_value types its value into a field; a clipboard write hands text to every app.
         "set_value" -> evalText(stringArg(args, "value"))
-        "clipboard" -> evalText(stringArg(args, "text"))
+        "clipboard", "edit_text" -> evalText(stringArg(args, "text"))
         // Assistant plane — free-text that leaves the device (a reply, an SMS
         // body, a share payload) gets the same screen as type_text.
         "notification_action" -> evalText(stringArg(args, "reply_text"))
@@ -208,6 +208,12 @@ object SensitivePolicy {
         evalHost(value).let { if (it is Decision.Block) return it }
         return evalText(value)
     }
+
+    /**
+     * Screens plain text the user copied or AURA is about to hand on.
+     * - Why not [screen]: its app-name rules match inside words, so a sentence with "bank" or "cities" is refused.
+     */
+    fun screenText(text: String?): Decision = evalText(text)
 
     /**
      * GP5+GP6 — package-ONLY screening for the foreground gate. Unlike [screen]

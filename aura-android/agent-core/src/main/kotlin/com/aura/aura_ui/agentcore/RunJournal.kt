@@ -540,6 +540,7 @@ object StepPhrase {
             "long_press" -> target?.let { "Pressed and held $it" } ?: "Pressed and held"
             "double_tap" -> target?.let { "Double-tapped $it" } ?: "Double-tapped"
             "type_text", "set_value" -> listOfNotNull("Typed", arg("text", "value"), target?.let { "into $it" }).joinToString(" ")
+            "edit_text" -> listOfNotNull("Edited text:", arg("action"), arg("find"), arg("text")?.let { "with $it" }).joinToString(" ")
             "press_enter" -> "Pressed Enter"
             "press_key" -> "Pressed ${arg("key") ?: "a key"}"
             "scroll", "swipe" -> "Scrolled ${args["direction"]?.jsonPrimitive?.contentOrNull ?: "the screen"}"

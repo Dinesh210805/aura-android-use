@@ -63,6 +63,7 @@ object McpToolCatalog {
         "swipe" to "Swipe on screen",
         "scroll" to "Scroll up, down, left or right",
         "type_text" to "Type text (screened before sending)",
+        "edit_text" to "Edit, select, copy and paste in a text field",
         "set_value" to "Turn a switch on or off, or set a field's text, and confirm it",
         "run_steps" to "Do several on-screen actions in one go",
         "clipboard" to "Read or copy text to the clipboard",

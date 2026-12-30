@@ -74,6 +74,8 @@ internal data class ServerSinks(
     val guard: ActionGuard? = null,
     /** What is on the screen, for a client that judges its presses; null on bare test servers. */
     val controls: ScreenControls? = null,
+    /** Takes AURA's keyboard off the screen; see [KEEPS_KEYBOARD]. */
+    val closeKeyboard: suspend () -> Unit = {},
 )
 
 /**
@@ -127,12 +129,20 @@ internal object RegisteredToolNames {
  * `read_notifications`, and a policy that only watched the shade would be trivially stepped
  * around by looking at the screen instead.
  */
+/**
+ * Tools that leave AURA's keyboard as it is. Every other call takes it off the screen first.
+ * - Why: it covers half the screen and makes the app lay itself out again, so a look would miss what is under it,
+ *   and a gesture aimed from an earlier look would land elsewhere.
+ * - `run_steps` is here because each of its steps passes this check itself.
+ */
+internal val KEEPS_KEYBOARD = setOf("type_text", "edit_text", "set_value", "press_enter", "clipboard", "run_steps")
+
 private val OTP_SOURCE_TOOLS = setOf(
     "read_notifications",
     "read_screen",
     "perceive_screen",
     // A copied verification code is one read away.
-    "clipboard",
+    "clipboard", "edit_text",
 )
 
 /**
@@ -297,6 +307,7 @@ internal fun Server.scopedTool(
             agentLabel = principal?.label,
         )
 
+        if (name !in KEEPS_KEYBOARD) runCatching { sinks.closeKeyboard() }
         val lookBefore = sinks.controls?.lookBefore()
         val dispatched = System.currentTimeMillis()
         val result = runCatching { kotlinx.coroutines.withContext(trail) { handler(request) } }

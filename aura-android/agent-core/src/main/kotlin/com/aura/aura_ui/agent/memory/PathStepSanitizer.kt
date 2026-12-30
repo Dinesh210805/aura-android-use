@@ -53,6 +53,7 @@ object PathStepSanitizer {
         "media_control" to "command",
         "dismiss_notification" to null, // key is run-local noise — bare tool name suffices
         "open_file" to null, // uri/display name is the user's file — bare tool name only
+        "edit_text" to "action", // the words found and typed are never kept
         "clipboard" to "action", // read | write; the copied text is never kept
     )
 

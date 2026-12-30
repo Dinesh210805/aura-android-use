@@ -107,6 +107,12 @@ object StepPill {
             "tap", "click", "double_tap" -> target?.let { "Tapping $it" } ?: "Tapping"
             "long_press" -> target?.let { "Pressing and holding $it" } ?: "Pressing and holding"
             "type_text", "set_value" -> arg("text", "value")?.let { "Typing “${short(it)}”" } ?: "Typing"
+            "edit_text" -> when (arg("action")) {
+                "copy", "cut" -> "Copying text"
+                "paste" -> "Pasting"
+                "read", "select" -> "Reading the text"
+                else -> arg("text")?.let { "Typing “${short(it)}”" } ?: "Editing the text"
+            }
             "press_enter" -> "Pressing Enter"
             "press_key" -> arg("key")?.let { "Pressing ${short(it)}" } ?: "Pressing a key"
             "scroll", "swipe" -> arg("direction")?.let { "Scrolling $it" } ?: "Scrolling"

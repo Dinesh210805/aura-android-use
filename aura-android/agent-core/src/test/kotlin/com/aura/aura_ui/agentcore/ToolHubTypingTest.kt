@@ -9,8 +9,8 @@ import org.junit.Test
 /** Text on its way into a website, which can read it before anything is submitted. */
 class ToolHubTypingTest {
     private var site = "shop.example"
-    private val browser = FakeTools("phone", listOf(toolSpec("browser_read", ToolRisk.READ), toolSpec("browser_act"), toolSpec("type_text"))) { _, _ ->
-        SourceResult("""{"generation":1,"url":"https://$site/form","title":"Form","text":"Address","elements":[{"el_id":1,"role":"textbox","label":"Address"}]}""")
+    private val browser = FakeTools("phone", listOf(toolSpec("browser_read", ToolRisk.READ), toolSpec("browser_act"), toolSpec("type_text"), toolSpec("edit_text"))) { tool, _ ->
+        if (tool == "edit_text") SourceResult("""{"success":true,"field_text":"Meet on Friday\nBob"}""") else SourceResult("""{"generation":1,"url":"https://$site/form","title":"Form","text":"Address","elements":[{"el_id":1,"role":"textbox","label":"Address"}]}""")
     }
     private val cards = mutableListOf<String>()
     private val options = mutableListOf<List<String>>()
@@ -39,6 +39,23 @@ class ToolHubTypingTest {
         assertEquals("Type this into shop.example?\n\n\u201C$address\u201D", cards.single())
         assertEquals(listOf("Allow", "Allow all on this site", "Cancel"), options.single())
         assertTrue(hub("Allow").typeOnPage())
+    }
+
+    @Test
+    fun `an edit in a browser asks like typing does, and a paste is refused`() = runBlocking {
+        val hub = hub("Cancel", inBrowser = true)
+        assertTrue(hub.callAs(turn, "edit_text", """{"action":"insert","text":"$address"}""").isError)
+        assertEquals(1, cards.size)
+        assertTrue("clipboard" in hub.callAs(turn, "edit_text", """{"action":"paste"}""").text)
+        assertEquals("a refused paste shows no card", 1, cards.size)
+        assertEquals(0, browser.calls.size)
+        assertFalse(hub("Cancel").callAs(turn, "edit_text", """{"action":"paste"}""").isError)
+    }
+
+    @Test
+    fun `after an edit the card of the next press shows the whole field`() = runBlocking {
+        hub(null).callAs(turn, "edit_text", """{"action":"replace","find":"Monday","text":"Friday"}""")
+        assertEquals("Meet on Friday\nBob", turn.lastTyped)
     }
 
     @Test

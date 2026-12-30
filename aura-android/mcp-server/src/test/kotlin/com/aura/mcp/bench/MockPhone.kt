@@ -8,10 +8,13 @@ import com.aura.mcp.bridge.DeviceEvent
 import com.aura.mcp.bridge.DeviceStatus
 import com.aura.mcp.bridge.ScrollDirection
 import com.aura.mcp.bridge.TapVia
+import com.aura.mcp.bridge.TextField
 import com.aura.mcp.bridge.UiTreeBridge
 import com.aura.mcp.bridge.UiTreeSnapshot
 import com.aura.mcp.bridge.VolumeDirection
+import com.aura.mcp.bridge.WriteResult
 import com.aura.mcp.cache.ScreenActivity
+import com.aura.mcp.text.TextState
 import com.aura.mcp.tools.TouchTarget
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
@@ -51,6 +54,7 @@ internal class MockNode(
     var imeAppends: Boolean = false,
     /** A password field: reads back as dots. */
     var password: Boolean = false,
+    var multiLine: Boolean = false,
     /** Runs after text lands in this field: a search box that grows a clear button, say. */
     var onText: (MockPhone.() -> Unit)? = null,
     var onTap: (MockPhone.() -> Unit)? = null,
@@ -410,6 +414,42 @@ internal class MockPhone(val width: Int = 1080, val height: Int = 2400) : Device
         }
         performTap(x, y)
         return setTextOnFocused(text) || imeCommit(text)
+    }
+
+    /** Whether AURA's keyboard is up; opening a field raises it. */
+    var keyboardUp = false
+
+    /** The person presses Pause once this many characters are in. */
+    var pauseAfter: Int? = null
+
+    /** AURA's keyboard in a field that accessibility can edit too; the others keep the older typing path. */
+    override suspend fun openTextField(x: Int?, y: Int?): TextField? {
+        val at = if (x != null && y != null) touchWindow(x, y)?.let { w -> dispatch(w.root, x, y) { it.editable } } else focused
+        val node = at?.takeIf { it.editable && !it.ignoresSetText } ?: return null
+        if (focused !== node) selection = node.text.length to node.text.length
+        focused = node
+        keyboardUp = true
+        return MockField(node)
+    }
+
+    override suspend fun closeKeyboard() {
+        keyboardUp = false
+    }
+
+    private var selection = 0 to 0
+
+    private inner class MockField(private val node: MockNode) : TextField {
+        override val password get() = node.password
+        override val multiLine get() = node.multiLine
+        override suspend fun read() = TextState(node.text, selection.first.coerceAtMost(node.text.length), selection.second.coerceAtMost(node.text.length))
+        override suspend fun select(start: Int, end: Int): Boolean { selection = start to end; return true }
+        override suspend fun write(text: String, asKeys: Boolean): WriteResult {
+            val put = pauseAfter?.let { text.take(it) } ?: text
+            val (start, end) = read().let { it.start to it.end }
+            setText(node, node.text.replaceRange(start, end, put))
+            selection = (start + put.length).coerceAtMost(node.text.length).let { it to it }
+            return if (put == text) WriteResult.DONE else WriteResult.STOPPED
+        }
     }
 
     override fun pressEnter(): Boolean {

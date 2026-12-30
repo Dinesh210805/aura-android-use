@@ -95,6 +95,12 @@ internal class Ctx(val phone: MockPhone) {
         return reply
     }
 
+    /** One note field on the screen, already read. */
+    suspend fun note(holds: String) {
+        phone.show(screen("com.example.app", field("note", "Note", 40, 200, 1040, 900) { text = holds; multiLine = true }))
+        read()
+    }
+
     suspend fun read(): Reply = call("read_screen").also { if (frames.isEmpty()) frame("first look") }
 
     /**

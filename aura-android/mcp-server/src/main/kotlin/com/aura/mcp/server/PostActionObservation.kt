@@ -101,6 +101,8 @@ internal object PostActionObservation {
         // run_steps: every step is observed by its own handler and the batch relays the last
         // one; settling again after it would wait ~1.5 s to report the same screen.
         "run_steps",
+        // edit_text: reads the field back itself, and a look would close the keyboard between two edits.
+        "edit_text",
         // clipboard: changes no pixels.
         "clipboard",
         "media_control", "notification_action", "dismiss_notification",

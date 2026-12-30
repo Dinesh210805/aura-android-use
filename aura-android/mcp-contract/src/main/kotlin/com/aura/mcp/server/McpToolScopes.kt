@@ -85,6 +85,7 @@ object McpToolScopes {
         "press_enter" to McpScope.WRITE,
         "swipe" to McpScope.WRITE,
         "type_text" to McpScope.WRITE,
+        "edit_text" to McpScope.WRITE,
         "set_value" to McpScope.WRITE,
         // Each step is scope-checked again by its own handler; the batch is WRITE because its
         // strongest step is.

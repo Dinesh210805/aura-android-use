@@ -31,7 +31,7 @@ internal object ForegroundGuard {
 
     /** WRITE tools that act INSIDE the foreground app — denied while blocked. */
     val GATED_GESTURES: Set<String> = setOf(
-        "tap", "swipe", "scroll", "type_text", "press_enter", "set_value", "run_steps",
+        "tap", "swipe", "scroll", "type_text", "edit_text", "press_enter", "set_value", "run_steps",
     )
 
     /** READ tools that OBSERVE the foreground screen — denied while blocked. */

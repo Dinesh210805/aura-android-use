@@ -60,7 +60,7 @@ object PhoneTools {
 
     val SCREEN_TOOLS = setOf(
         "read_screen", "perceive_screen", "get_screenshot", "request_screen_capture_permission",
-        "tap", "type_text", "set_value", "scroll", "swipe", "press_key", "press_enter",
+        "tap", "type_text", "edit_text", "set_value", "scroll", "swipe", "press_key", "press_enter",
         "wait_for", "verify_action", "watch_device_events",
     )
 

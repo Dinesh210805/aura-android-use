@@ -4,6 +4,7 @@ import com.aura.mcp.bridge.BBox
 import com.aura.mcp.bridge.DetectedElement
 import com.aura.mcp.bridge.DeviceBridge
 import com.aura.mcp.bridge.UiTreeBridge
+import com.aura.mcp.bridge.WriteResult
 import com.aura.mcp.cache.PerceptionCache
 import com.aura.mcp.server.ActionGuard
 import com.aura.mcp.server.SensitivePolicy
@@ -124,6 +125,7 @@ private suspend fun setToggle(
     if (current == want) {
         return jsonOk(true, mapOf("action" to "set_value", "som_id" to "$somId", "value" to word, "changed" to "false"))
     }
+    bridge.closeKeyboard()
     if (!bridge.performTap(at.x, at.y)) return errorResult("The tap on som_id $somId did not land.")
     var now: Boolean? = null
     repeat(VERIFY_POLLS) { i ->
@@ -150,7 +152,11 @@ private suspend fun setText(
     box: BBox,
     value: String,
 ): CallToolResult {
-    if (!bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
+    when (typeWhole(bridge, value, at.x, at.y)) {
+        WriteResult.DONE -> Unit
+        WriteResult.STOPPED -> return notWritten(WriteResult.STOPPED, null)
+        else -> if (!bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
+    }
     val now = LiveScreen.fieldText(uiTreeBridge, box, value)
     return when {
         now == value || (now != null && LiveScreen.masked(now)) ->
@@ -271,7 +277,7 @@ private fun Server.registerRunSteps() {
 }
 
 /** What a batch may contain: actions on the current screen. No looks, no batches, no app-level jumps. */
-internal val STEP_TOOLS = listOf("tap", "type_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
+internal val STEP_TOOLS = listOf("tap", "type_text", "edit_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
 
 private const val MAX_STEPS = 8
 private const val BATCH_BUDGET_MS = 60_000L
@@ -310,7 +316,7 @@ private fun Server.registerClipboard(bridge: DeviceBridge) {
                             "read it from the background on this phone.",
                     )
                 // The same screen a write gets: a copied code, password or card must not leave the phone.
-                when (val decision = SensitivePolicy.screen(text)) {
+                when (val decision = SensitivePolicy.screenText(text)) {
                     is SensitivePolicy.Decision.Block -> errorResult(decision.message)
                     else -> jsonOk(true, mapOf("action" to "clipboard_read", "text" to text.take(MAX_CLIP)))
                 }
