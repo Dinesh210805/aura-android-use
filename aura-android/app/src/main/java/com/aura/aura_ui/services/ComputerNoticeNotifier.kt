@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import com.aura.aura_ui.MainActivity
 import com.aura.aura_ui.R
@@ -20,6 +21,8 @@ import com.aura.aura_ui.overlay.AuraOverlayService
  *   runs. It is on its own low-importance channel: no sound, no promotion, no heads-up.
  * - [showGone] posts [GONE_ID] and removes it after [GONE_TIMEOUT_MS]; [cancelGone] removes it at once.
  * - [actionPairs] builds the PendingIntents for the actions; each action has its own request code.
+ * - The computer's name shows on the lock screen only when the user lets it show sensitive content.
+ *   "Start server" is offered from Android 12, where a button can ask for the unlock first.
  * - Fails: without the notification permission [showGone] logs and does nothing.
  * - Change together: AssistantForegroundService (handles the intents), MainActivity (EXTRA_OPEN_MCP_CENTER),
  *   LiveUpdateNotificationHelper (the running chip takes the same pairs).
@@ -30,6 +33,8 @@ object ComputerNoticeNotifier {
     private const val CHANNEL_ID = "aura_computer_link"
     private const val GONE_TIMEOUT_MS = 10_000L
     private const val REQUEST_BASE = 7200
+    private const val STOP_TASK = "Stop task"
+    private const val DISCONNECT = "Disconnect"
 
     /** Notification id of the "Disconnected from …" notice. 7001 is the service's own notification. */
     const val GONE_ID = 7103
@@ -48,8 +53,8 @@ object ComputerNoticeNotifier {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_STATUS)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-        actions.forEach { (label, intent) -> builder.addAction(Notification.Action.Builder(null, label, intent).build()) }
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+        actions.forEach { (label, intent) -> builder.addAction(button(label, intent)) }
         return builder.build()
     }
 
@@ -63,10 +68,10 @@ object ComputerNoticeNotifier {
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setTimeoutAfter(GONE_TIMEOUT_MS)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-        if (offerStart) {
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+        if (offerStart && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val pairs = actionPairs(context, listOf(ComputerNotice.Action.START_SERVER), sessionKey = null)
-            pairs.forEach { (label, intent) -> builder.addAction(Notification.Action.Builder(null, label, intent).build()) }
+            pairs.forEach { (label, intent) -> builder.addAction(button(label, intent)) }
         }
         try {
             manager.notify(GONE_ID, builder.build())
@@ -74,6 +79,12 @@ object ComputerNoticeNotifier {
             Log.w(TAG, "Cannot post the disconnect notice: ${e.message}")
         }
     }
+
+    /** Buttons that give access need an unlocked phone; the ones that take it away work from the lock screen. */
+    fun button(label: String, intent: PendingIntent): Notification.Action =
+        Notification.Action.Builder(null, label, intent).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAuthenticationRequired(label != STOP_TASK && label != DISCONNECT)
+        }.build()
 
     fun cancelGone(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -91,13 +102,13 @@ object ComputerNoticeNotifier {
     ): List<Pair<String, PendingIntent>> = actions.mapNotNull { action ->
         val requestCode = REQUEST_BASE + action.ordinal
         when (action) {
-            ComputerNotice.Action.STOP_TASK -> "Stop task" to PendingIntent.getService(
+            ComputerNotice.Action.STOP_TASK -> STOP_TASK to PendingIntent.getService(
                 context, requestCode,
                 Intent(context, AuraOverlayService::class.java).setAction(AuraOverlayService.ACTION_CANCEL_TASK),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             ComputerNotice.Action.DISCONNECT -> sessionKey?.let { key ->
-                "Disconnect" to PendingIntent.getService(
+                DISCONNECT to PendingIntent.getService(
                     context, requestCode,
                     Intent(context, AssistantForegroundService::class.java)
                         .setAction(AssistantForegroundService.ACTION_MCP_DISCONNECT)

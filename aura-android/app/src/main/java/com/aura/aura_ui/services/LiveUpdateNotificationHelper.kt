@@ -161,7 +161,7 @@ object LiveUpdateNotificationHelper {
             .setStyle(progressStyle)
             .setShortCriticalText(verb)
         chipActions.forEach { (label, intent) ->
-            builder.addAction(Notification.Action.Builder(null, label, intent).build())
+            builder.addAction(ComputerNoticeNotifier.button(label, intent))
         }
 
         // Belt + suspenders: the framework recognises this extras key directly.
