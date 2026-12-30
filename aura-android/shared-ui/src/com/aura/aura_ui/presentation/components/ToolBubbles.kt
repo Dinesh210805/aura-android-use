@@ -315,7 +315,8 @@ private fun BoxScope.StateBadge(state: BubbleState, animate: Boolean) {
             if (failed) Icons.Rounded.Close else Icons.Rounded.Check,
             contentDescription = null,
             modifier = Modifier.size(8.dp),
-            tint = if (failed) aura.secondary else Color.White,
+            // `success` is white on dark and black on light.
+            tint = if (failed) aura.secondary else if (aura.isDark) Color.Black else Color.White,
         )
     }
 }

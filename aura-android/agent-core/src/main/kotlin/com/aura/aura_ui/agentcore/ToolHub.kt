@@ -497,6 +497,11 @@ class ToolHub(
      */
     private val beforeScreenAction: suspend () -> Unit = {},
     /**
+     * Runs before each call that works the screen ([PhoneTools.drivesScreen]), whichever run makes it:
+     * from here on the cursor shows and a touch pauses AURA. Must not throw or block.
+     */
+    private val onScreenDriven: () -> Unit = {},
+    /**
      * A silent full read of the phone's screen (`ScreenSnapshot`) for the screen history, or null
      * when there is no phone. Never moves the som_ids `tap` resolves against.
      */
@@ -1233,6 +1238,7 @@ class ToolHub(
 
         private suspend fun dispatch(args: JsonObject): ToolOutcome {
             if (spec.origin == ToolOrigin.PHONE) startWatching(turn)
+            if (PhoneTools.drivesScreen(spec.name)) onScreenDriven()
             if (spec.origin == ToolOrigin.PHONE && spec.risk != ToolRisk.READ && !spec.name.startsWith(BROWSER_PREFIX)) {
                 beforeScreenAction()
             }

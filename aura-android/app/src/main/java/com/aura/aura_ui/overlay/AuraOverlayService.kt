@@ -1299,7 +1299,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 lock.localRunning,
                 remoteRun.active,
                 lock.pausedByHuman,
-                com.aura.aura_ui.services.AgentStatusRegistry.acting,
+                lock.screenDriven,
                 _takingScreen,
             ) { local, remote, paused, acting, takingScreen -> RunSignals(local, remote, paused, acting, takingScreen) }
                 .collect { (local, remote, paused, acting, takingScreen) ->

@@ -199,6 +199,7 @@ class AuraAgent(private val context: Context) {
         // than at the call sites because this is the one funnel every local run passes
         // through — fresh runs and resumed ones alike.
         ControlLockStore.shared.noteLocalRunStarted()
+        ControlLockStore.shared.noteScreenDriven()
         // This agent only runs phone tasks, so its run counts as acting from the start: the
         // overlay shows the Pause pill only for a run that is acting.
         com.aura.aura_ui.services.AgentStatusRegistry.noteActing()

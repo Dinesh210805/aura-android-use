@@ -20,14 +20,28 @@ class ToolHubPhoneTest {
         listOf(toolSpec("read_screen", ToolRisk.READ, toolset = ToolHub.SCREEN), toolSpec("tap", toolset = ToolHub.SCREEN), toolSpec("launch_app"), toolSpec("media_control")),
     ) { name, _ -> if (name in failing) SourceResult("no", isError = true) else SourceResult("ok") }
     private var claims = 0
+    private val drivenAfterCalls = mutableListOf<Int>()
     private val hub = ToolHub(
         sources = { listOf(phone) }, broker = UserBroker(), settings = { SafetySettings(ApprovalMode.BYPASS) },
-        findTarget = { listOf(4) }, onPhoneClaimed = { claims++ },
+        findTarget = { listOf(4) }, onPhoneClaimed = { claims++ }, onScreenDriven = { drivenAfterCalls += phone.calls.size },
     )
 
     private fun turn(mode: RunMode = RunMode.FOREGROUND) = TurnState("t", mode, sink = {})
     private fun TurnState.does(tool: String, args: String = "{}") = runBlocking { hub.callAs(this@does, tool, args) }
     private fun looksWithChanges() = phone.calls.filter { it.first == "read_screen" }.map { "changes_only" in it.second }
+
+    @Test
+    fun `the first gesture is announced before it lands, and nothing else is`() {
+        val turn = turn()
+        turn.does("launch_app")
+        turn.does("read_screen")
+        turn.does("media_control")
+        assertEquals(emptyList<Int>(), drivenAfterCalls)
+        turn.does("tap")
+        assertEquals("told before the tap reached the phone", listOf(3), drivenAfterCalls)
+        turn().does("tap")
+        assertEquals("a refused tap drives nothing", 1, drivenAfterCalls.size)
+    }
 
     @Test
     fun `one task has the phone until it ends, and others keep what needs no screen`() {

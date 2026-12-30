@@ -39,6 +39,7 @@ class ControlLockStoreTest {
     private fun drivingStore(clock: FakeClock, scope: TestScope? = null): ControlLockStore {
         val store = if (scope == null) ControlLockStore(clock) else ControlLockStore(clock, scope)
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         return store
     }
 
@@ -247,6 +248,7 @@ class ControlLockStoreTest {
         assertFalse(store.localRunning.value)
 
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         assertTrue(store.localRunning.value)
 
         store.noteLocalRunFinished()
@@ -481,14 +483,13 @@ class ControlLockStoreTest {
     @Test
     fun `a touch during a run that has not driven the screen pauses nothing`() {
         // The run has loaded the screen tools but pressed nothing yet: the person is still using the phone.
-        var driven = false
-        val store = ControlLockStore(clock = FakeClock(), screenDriven = { driven })
+        val store = ControlLockStore(clock = FakeClock())
         store.noteLocalRunStarted()
 
         store.onHumanTouch()
         assertFalse("paused a run that had not touched the screen", store.isPausedByHuman)
 
-        driven = true
+        store.noteScreenDriven()
         store.onHumanTouch()
         assertTrue("a run that drives the screen is paused by a touch", store.isPausedByHuman)
     }
@@ -525,6 +526,7 @@ class ControlLockStoreTest {
         // had been messaged.
         val store = ControlLockStore(FakeClock())
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         store.noteTaskStarted("messaging mum")
 
         store.noteLocalRunFinished()

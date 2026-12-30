@@ -178,6 +178,11 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         elementLabel = phone::labelAt,
         hiddenApp = phone::hiddenApp,
         beforeScreenAction = { AppBrowserBridge.shared(app).shrinkIfShown() },
+        onScreenDriven = {
+            lock.noteScreenDriven()
+            // The task is acting now: "Thinking…" leaves the status strip.
+            com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
+        },
         snapshot = phone::snapshot,
         appMap = { name ->
             withContext(Dispatchers.IO) {
@@ -251,14 +256,11 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         // "drop it" clears the task it was paused on.
         wasDropped = { lock.activeTask == null },
         maxRequests = { keys.run { getRunMaxRequests(getSelectedEndpointId()) } },
-        // Arms the pause-on-touch trigger and shows the overlay's Pause pill while AURA drives.
+        // Names the run; the first gesture (onScreenDriven) arms the pause on touch and shows the controls.
         onDriving = { driving, request ->
             if (driving) {
                 if (lock.activeTask == null) lock.noteTaskStarted(request)
                 lock.noteLocalRunStarted()
-                // An overlay run raises "acting" on its own screen steps (runTask). A chat run has no
-                // such events here, so its screen load is the only sign it has the phone.
-                if (surfaceThreads.isEmpty()) com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
             } else if (surfaceThreads.isEmpty()) {
                 // A run from the overlay or voice is finished by runTask, which owns the whole run.
                 lock.noteLocalRunFinished()
@@ -401,13 +403,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
             engine.runTurn(threadId, text, continuesHandOff = fromChat != null).collect { event ->
                 when (event) {
                     is AgentEvent.ToolStarted -> onEvent(AgentStreamEvent.ToolStarting(event.tool, event.argsPreview, event.callId, event.face))
-                        .also {
-                            if (PhoneTools.drivesScreen(event.tool)) {
-                                actions++
-                                // The task is acting now: "Thinking…" leaves the status strip.
-                                com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
-                            }
-                        }
+                        .also { if (PhoneTools.drivesScreen(event.tool)) actions++ }
                     is AgentEvent.ToolFinished -> onEvent(
                         if (event.ok) {
                             AgentStreamEvent.ToolCompleted(event.tool, event.resultPreview, event.callId)

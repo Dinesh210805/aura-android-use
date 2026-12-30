@@ -68,6 +68,7 @@ class AuraKeyboardViewTest {
         named("End call").performClick()
         assertEquals(listOf("press", "release", "end"), did)
         ControlLockStore.shared.noteLocalRunStarted()
+        ControlLockStore.shared.noteScreenDriven()
         named("Pause").performClick()
         assertTrue(ControlLockStore.shared.isPausedByHuman)
         ControlLockStore.shared.noteLocalRunFinished()

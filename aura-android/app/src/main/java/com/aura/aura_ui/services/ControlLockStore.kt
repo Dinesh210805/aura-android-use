@@ -76,15 +76,6 @@ internal class ControlLockStore(
      * shared instance wires it to the real broker.
      */
     private val awaitingUserAnswer: () -> Boolean = { false },
-    /**
-     * True while the screen is really being driven for the local run: an on-device step has acted on
-     * the phone ([AgentStatusRegistry.acting]). A run that has only loaded the screen tools has not
-     * taken the phone, so a touch during it takes nothing.
-     *
-     * Defaults to true, so a test that starts a local run gets the pause behaviour; the shared
-     * instance reads [AgentStatusRegistry.acting].
-     */
-    private val screenDriven: () -> Boolean = { true },
 ) {
     private val _pausedByHuman = MutableStateFlow(false)
 
@@ -128,6 +119,15 @@ internal class ControlLockStore(
      */
     val localRunning: StateFlow<Boolean> = _localRunActive.asStateFlow()
 
+    private val _screenDriven = MutableStateFlow(false)
+
+    /**
+     * True once a local run has worked the screen with a gesture or typing, until it ends. A run that only
+     * thinks, reads or asks a connected service leaves the phone with the person, so a touch pauses nothing.
+     * - Why it is kept here: it arms the pause on touch, so nothing that draws a surface may clear it.
+     */
+    val screenDriven: StateFlow<Boolean> = _screenDriven.asStateFlow()
+
     /**
      * The human pressed Pause (or said it) rather than merely touching the phone.
      *
@@ -156,7 +156,7 @@ internal class ControlLockStore(
      * ignored, because there is nothing to take the wheel *from*.
      */
     val isDriving: Boolean get() {
-        if (localRunActive && screenDriven()) return true
+        if (localRunActive && _screenDriven.value) return true
         val lastRemote = lastRemoteCallAtMs ?: return false
         return clock() - lastRemote < REMOTE_DRIVING_WINDOW_MS
     }
@@ -189,6 +189,11 @@ internal class ControlLockStore(
         _localRunActive.value = true
     }
 
+    /** The next thing to happen is a gesture. Called before it lands (`ToolHub`), for every run alike. */
+    fun noteScreenDriven() {
+        _screenDriven.value = true
+    }
+
     /**
      * The local run is over — nothing to pause, so disarm.
      *
@@ -198,6 +203,7 @@ internal class ControlLockStore(
     fun noteLocalRunFinished() {
         localRunActive = false
         _localRunActive.value = false
+        _screenDriven.value = false
         activeTask = null
     }
 
@@ -516,7 +522,6 @@ internal class ControlLockStore(
                 awaitingUserAnswer = {
                     com.aura.aura_ui.agent.hitl.AskUserBroker.shared.pending.value != null
                 },
-                screenDriven = { com.aura.aura_ui.services.AgentStatusRegistry.acting.value },
             )
         }
     }
