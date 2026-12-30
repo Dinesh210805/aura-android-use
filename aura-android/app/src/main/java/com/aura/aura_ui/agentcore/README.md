@@ -175,7 +175,7 @@ One question decides everything: what will this call do to the outside world (`E
 What a call does is read twice, and the stricter answer counts: the agent says it (`effect` on the
 call) and `EffectCheck` says it from the words on the screen. AURA's own `schedule_task` and
 `watch_for` are always a change. The checker is a model, and hostile words on a screen can try to
-steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card.
+steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card. A reply slower than 5 s is asked for once more first.
 In Auto, `wasAsked` holds the request against what the phone shows (`ToolHub.shownFor`: the last look
 top first, the web page, or the notification), because `about` is only the agent's claim. With nothing
 to show, a press gets a card. A chat that names itself after the person the user meant still passes.

@@ -167,7 +167,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     It takes the same `ask` lambda `AgentCore` gives `Learning` (`ModelRole.FAST`).
     `EffectCheckTest.kt` (new).
   - **Logic:** the reply is JSON. A line or an effect it invents makes the whole reply no answer. So does leaving out the pressed line or either list, or taking longer than
-    5 s. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
+    5 s twice: a slow reply is asked for once more, an answer that came or a call that failed never is. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
     When the screen's words had to be cut, a harmless answer about a line that depends on them is no
     answer.
   - **Done when:** `EffectCheckTest` passes: `an unknown effect is no answer`, `a line seen before is
