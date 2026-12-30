@@ -4,7 +4,7 @@ package com.aura.aura_ui.services
  * Spec 2026-07-31 — taking the wheel by voice.
  *
  * "Pause" spoken aloud is the most natural way to grab control back, and the only one
- * that works hands-free or from across the room. It drives the same [ControlLockStore]
+ * that works hands-free or from across the room. It drives the same `ControlLockStore`
  * as a touch does, so this stays **one lock** rather than becoming a second parallel
  * mechanism — the mistake the spec warns about throughout.
  *
@@ -24,7 +24,7 @@ package com.aura.aura_ui.services
  * utterance, and this must work *while the agent is paused* — i.e. when it may be doing
  * nothing at all.
  */
-internal object VoiceControl {
+object VoiceControl {
 
     enum class Command {
         /** Step aside; the run is expected to continue later. */

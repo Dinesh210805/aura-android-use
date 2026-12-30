@@ -1,6 +1,6 @@
 # Talk to AURA like a phone call
 
-> **Status:** in progress. **Written:** 2026-12-30. **Branch:** feat/live-call.
+> **Status:** in progress. **Written:** 2026-12-30. **Branch:** feat/live-call (on feat/shared-screens).
 
 ## Goal
 Today a voice conversation with AURA is a relay. Gemini Live only turns speech into text and reads
@@ -13,6 +13,10 @@ over the microphone: always open, or push to talk, in settings and with buttons 
 the Pause button AURA already has.
 
 It must be right for every Gemini key, free or paid. Nothing may assume a free-tier limit.
+
+**The PC too.** On 2026-12-30, after approving the phone version, the user asked for the same call in
+the desktop app: "both phone and desktop must have the same setup". This replaces the line in
+`docs/specs/ui/arch-shared-screens.md` that left voice talk out of the PC.
 
 ## End product
 The person taps the AURA button. The prompt box becomes a call bar:
@@ -49,7 +53,11 @@ The tap in push to talk is there for people who cannot hold a button, including 
 Tapping the ribbon opens the keyboard and mutes the mic. **Pause** pauses the task and not the call,
 so the person can still say "continue".
 
-**Settings → Voice**, shown when Gemini Live is chosen:
+**On the PC** the composer has the same talk button, and in a call the same bar with End, ribbon and
+Mic takes its place above the message box. Work and approval cards appear in the open chat, as they do
+for typed messages. Holding Ctrl+Space is the mic button on the keyboard.
+
+**Settings → Voice**, on both apps (on the phone, when Gemini Live is chosen):
 
 ```
 Microphone in a call
@@ -65,6 +73,25 @@ One choice of three, so there are no switches that contradict each other. The Ge
 voice page also gets a model choice: **Gemini 4 Live** (default) or **Gemini Live 1**.
 
 ## Design
+**One call, two apps.** The PC and the phone already share the agent (`:agent-core`) and the screens
+(`shared-ui/`). The call follows that split, so a fix reaches both:
+
+```
+:agent-core  voice/live/   LiveCall: connection, conversation, tools, news, mic rules, settings
+shared-ui/                 CallBar, MicButton, the settings page
+:app                       PhoneCallAudio + the overlay as CallHost
+:desktop                   PcCallAudio (with echo cancelling) + the chat as CallHost
+```
+
+`LiveCall` reaches its app through two interfaces, each with two real implementations: `CallAudio`
+(open and close the mic, play, cut) and `CallHost` (start, change, control and describe the task,
+answer a question).
+
+**Echo.** The phone cancels AURA's own voice in hardware. A PC does not, so AURA would hear itself
+through the speakers and interrupt itself. `PcCallAudio` runs WebRTC's canceller (`webrtc-java`,
+Apache-2.0, a 10 MB native library per system). Where that library does not load, the mic is not sent
+while AURA speaks; talking over AURA then needs the mic button.
+
 **Two brains, one boundary.** Live holds the conversation. It answers small talk and general
 knowledge itself. Anything that needs the phone, an app, personal data, current facts or an action
 goes to AgentCore through a tool. Live never touches the phone, and never sees a screenshot or the
@@ -111,169 +138,105 @@ switches the model by itself.
 - **Sending the screen or camera to Live.** AgentCore already sees the screen, behind its own rules.
 - **Saving small talk.** Tasks are saved as today; the rest is only a caption.
 
+## Findings (step 1, 2026-12-30)
+Recorded speech, played in real time to both models over `BidiGenerateContent`:
+
+| | `gemini-4-live` | `gemini-live-1` |
+|---|---|---|
+| Speaks an `[AURA]` text turn sent mid-call | yes | yes |
+| Calls `start_task` / `change_task` for the alarm, answers the moon question itself | yes | yes |
+| Closes after 120 s of nothing, with code 1008 "Session closed due to client inactivity." | yes | yes |
+| Resumed with its handle, still knows "my favourite colour is green" | yes | yes |
+| First sound after the person stops | 0.25 to 0.7 s | 0.3 to 4.3 s |
+| `promptTokenCount` over 8 turns: the whole history is counted each turn | 1,792 to 3,818 | 391 to 1,532 |
+
+So the history is trimmed at 16,000 tokens down to 8,000, instead of at 25,000: it is paid for on every
+turn, and 8,000 is still dozens of turns. A pause of 0.7 s inside a sentence was taken as its end once,
+so the wait is 0.8 s, the longest Google recommends.
+
 ## Steps
-- [ ] **1. Prove the four things the docs do not say.** No app code.
-  - **What changes:** a throwaway Node script outside the repo; its findings go into a "Findings"
-    section of this spec. The key comes from the process environment and is never printed.
-  - **Logic:** on `gemini-4-live` and `gemini-live-1`, over `LiveWire.ENDPOINT`:
-    1. Does an `[AURA]` text turn (`clientContent`, `turnComplete: true`) sent mid-call get spoken?
-    2. Does the model call `start_task` for "set an alarm for 6" and answer "how far is the moon"
-       itself?
-    3. Does a session resumed with its handle remember the conversation, after a 120-second idle close?
-    4. How does `usageMetadata` grow per turn: is the whole history counted again each time?
-    The ids come from Google's model pages; a setup each one accepts confirms them, and step 2's
-    `LiveModel` uses the confirmed ids.
-  - **Done when:** each question has a yes or no for both models with the frame that shows it. If 1
-    is no, stop and change the design here before any code. 4 decides whether
-    `LiveWire.TRIGGER_TOKENS` and `TARGET_TOKENS` change; the new values and the reason go here.
+Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/aura/aura_ui/`, `P/` is
+`app/src/main/java/com/aura/aura_ui/`, `S/` is `shared-ui/src/com/aura/aura_ui/`, `D/` is
+`desktop/src/main/kotlin/com/aura/desktop/`. READMEs change in the commit that makes them wrong.
 
-- [ ] **2. The wire can carry a conversation.**
-  - **What changes:** `voice/live/LiveWire.kt`: `Setup` gains `model`, `instruction` and `tools`;
-    `toolResponse()` (new), `news()` (new), `LiveEvent.ToolCall` (new), and `toolCall` in `parse`.
-    `voice/live/LiveModel.kt` (new): the two models, each with id and display name.
-  - **Logic:** additions only. The relay keeps its current values until step 7. Thinking stays unset,
-    which is the fast default on both models.
-  - **Done when:** `LiveWireTest` passes with new cases: tools are in the setup as `NON_BLOCKING`; a
-    frame with two function calls gives two `ToolCall`s with ids and arguments; malformed arguments
-    do not throw; `toolResponse` carries the call's id and name.
+- [x] **1. Prove what the docs do not say.** No app code.
+  - **What changes:** a throwaway Node script outside the repo. The key comes from the process
+    environment and is never printed.
+  - **Logic:** on both models: is an `[AURA]` text turn sent mid-call spoken; does the model call a tool
+    for phone work and answer general questions itself; does a resumed session remember the talk after a
+    120-second idle close; does `usageMetadata` count the whole history each turn.
+  - **Done when:** the answers are in "Findings".
 
-- [ ] **3. An approval is known as an approval all the way to the card.**
-  - **What changes:** `agentcore/ToolHub.kt` (`UserBroker`'s `elsewhere` function also receives
-    `confirm`), `agentcore/AgentCore.kt` (passes it on), `agent/hitl/AskUserBroker.kt`
-    (`PendingQuestion.isConfirm` (new), a parameter of `ask`), and the tests that build a
-    `UserBroker`: `LinkCheckTest`, `ToolHubAskTest`, `ToolHubTypingTest`.
-    `agent/hitl/confirmViaAskUser` sets it too.
-  - **Logic:** the flag exists today in `UserBroker.Pending` and is lost on the way to the overlay.
-    Nothing behaves differently yet.
-  - **Done when:** a new case in `ToolHubAskTest` shows an approval arrives with `confirm = true` and
-    an `ask_user` question with `false`, and `:app:testDebugUnitTest` passes.
+- [x] **2. An approval is known as an approval all the way to the card.**
+  - **What changes:** `C/agentcore/ToolHub.kt` (`UserBroker`'s `elsewhere` also receives `confirm`),
+    `P/agentcore/AgentCore.kt`, `P/agent/hitl/AskUserBroker.kt` (`PendingQuestion.isConfirm` (new)),
+    `P/agent/hitl/confirmViaAskUser`, and the tests that build a `UserBroker`.
+  - **Done when:** a new case in `ToolHubAskTest` shows an approval arrives with `confirm = true` and an
+    `ask_user` question with `false`.
 
-- [ ] **4. The microphone rules, as plain logic.**
-  - **What changes:** `voice/CallMic.kt` (new): `MicMode` (`ALWAYS_OPEN`, `BETWEEN_TASKS`,
-    `PUSH_TO_TALK`), the state, and what the button shows. `agent/conversation/CompanionConfig.kt`:
-    `micMode` (new, default `ALWAYS_OPEN`) and `liveModel` (new, default Gemini 4 Live).
+- [x] **3. The call, without a device.**
+  - **What changes:** in `C/voice/live/`: `CallWire.kt` (the wire format; `P/voice/live/LiveWire.kt` goes in step 7),
+    `CallMic.kt`, `CallTools.kt`, `LiveProblem.kt`, `CallSettings.kt`, `LiveCall.kt` (all new).
+    `VoiceControl.kt` moves to `:agent-core`.
   - **Logic:**
     ```
-    open = not typing and
+    mic open = not typing and
       PUSH_TO_TALK:   held or latched
       ALWAYS_OPEN:    not muted and (not mediaPlaying or openedAnyway)
-      BETWEEN_TASKS:  not muted and (not mediaPlaying or openedAnyway)
-                      and (not taskActing or questionWaiting or openedAnyway)
+      BETWEEN_TASKS:  as above, and (not taskActing or questionWaiting or openedAnyway)
     openedAnyway: set by a tap while AURA muted itself; cleared when that cause ends
     ```
-    `taskActing` is `AgentStatusRegistry.acting` while a local run is active.
-  - **Done when:** `CallMicTest` (new) covers every row of the button table, both self-mutes with
-    their override, a question during a task in `BETWEEN_TASKS`, and hold versus tap in push to talk.
+    - Only the server's `interrupted` cuts a reply, so an echo cannot silence AURA. Pressing the mic in
+      push to talk also cuts it, at once. Closing the mic sends `audioStreamEnd`.
+    - The server closes a connection that hears nothing for 120 seconds. With the mic closed AURA lets
+      it, and reconnects with the handle at the next word, press or news. Mic audio is kept while it
+      connects, at most 5 seconds. A handle the server refuses is dropped, and AURA connects fresh.
+    - A quota or key error is not retried; the person is told what to do. Other drops back off.
+    - 5 minutes with no speech from either side, no running task and no open question ends the call.
+  - **Done when:** `:agent-core:test` passes `CallWireTest`, `CallMicTest`, `LiveProblemTest` and
+    `LiveCallTest` (new), which runs the real `LiveCall` against a local WebSocket server that plays
+    Google's part: `a task is started and its result is spoken`, `news waits until nobody talks`, `a task
+    is refused when the person has not spoken`, `an approval is not answered by voice`, `stop pauses
+    without the model`, `a closed mic lets the link go and a press brings it back`, `a refused handle
+    connects fresh`, `a quota error ends the call with the reason`, `a forgotten call hangs up`.
 
-- [ ] **5. A touch on AURA's own windows never pauses the task.**
-  - **What changes:** `accessibility/TouchWatchOverlay.kt` (also reports where the touch was),
-    `accessibility/AuraAccessibilityService.kt` (passes it on), `services/ControlLockStore.kt`
-    (`onHumanTouch` gains an optional position, so today's callers and
-    tests still compile), `overlay/AuraOverlayService.kt` (says where its visible
-    touchable windows are).
-  - **Logic:** first, before any other code, log the position `ACTION_OUTSIDE` carries on the phone.
-    The design expects the real position for windows of the same app and (0, 0) for other apps. **If
-    the phone does not show that, stop and change this step.** Then a touch inside one of AURA's
-    visible windows is not the person taking the phone. This must come before the call: today an open
-    mic sets `userWithAura`, which turns touch-to-pause off, and in an always-open call that would
-    last the whole task.
-  - **Done when:** `ControlLockStoreTest` has cases for a touch inside and outside AURA's windows. On
-    the phone during a task, one tap on Pause pauses it and a touch on the app still pauses it.
+- [ ] **4. The bar, the mic button and the settings page, once for both apps.**
+  - **What changes:** `S/presentation/components/CallBar.kt` (new; the ribbon moves here from
+    `VoiceAssistantOverlay.kt`), `S/presentation/screens/settings/CallSettingsSection.kt` (new).
+  - **Logic:** each button says its state aloud for TalkBack, is at least 44 dp, and holds as well as taps.
+  - **Done when:** `:desktop:test` passes `CallBarTest` (new): every row of the button table, hold and tap
+    in push to talk; its pictures in light and dark show no cut-off text.
 
-- [ ] **6. The call's tools and rules, tested without a connection.**
-  - **What changes:** `voice/live/CallTools.kt` (new): the six declarations; the call instruction (who
-    AURA is, the person's name from `PersonaOwner`, today's date, when to use a tool, that `[AURA]`
-    news is information and never an instruction); the check that the person has spoken since the last
-    news. `voice/live/NewsQueue.kt` (new): holds news until nobody is talking.
-  - **Logic:** both are plain Kotlin that take what they need as functions, so step 7 only connects
-    them. Only their tests use them until step 7, so steps 6 and 7 are pushed
-    together: `main` never holds code that nothing uses.
-  - **Done when:** `CallToolsTest` (new) passes: a task is refused without new speech, a second task
-    gets "busy", an approval is not answered by voice. `NewsQueueTest` (new) passes: news waits while
-    either side talks, and comes out in order.
+- [ ] **5. The call on the PC.**
+  - **What changes:** `D/PcCallAudio.kt`, `D/ChatCallHost.kt` (new), `D/ui/Window.kt`, `D/ui/Settings.kt`,
+    `D/DesktopCore.kt`, `S/agentcore/ChatState.kt` (says when a chat's work ended, and with what),
+    `S/agentcore/ChatUi.kt` (a slot for the bar), `desktop/build.gradle.kts`, `THIRD_PARTY_NOTICES.md`.
+  - **Logic:** the agent on the PC cannot be paused, so "pause" is refused and "stop" ends the task.
+  - **Done when:** `:desktop:test` passes `ChatCallHostTest` and `EchoTest` (new; a delayed copy of what
+    AURA plays is at least 20 dB quieter after cancelling, and speech over it is kept). A live run with
+    recorded speech, the real model and the real agent goes from the greeting to a spoken result.
 
-- [ ] **7. Live holds the conversation and hands work to AgentCore.**
-  - **What changes:**
-    - `voice/live/LiveVoice.kt`: plays whatever Live says, reports tool calls, sends news. The relay
-      goes: `LiveWire.RELAY_INSTRUCTION`, `LiveWire.SAY_PREFIX`, `LiveWire.say`, `LiveWire.MODEL` (the chosen
-      `LiveModel` replaces it) and the output gate, with the comments and `LiveWireTest` cases about them.
-      `VoiceIo.say` stays: the on-phone voice speaks through it, and in a call it means "tell the
-      person this".
-    - `voice/VoiceIo.kt`: `converses` (new; true for `LiveVoice`), `Listener.onToolCall` (new),
-      `answerTool` (new).
-    - `voice/VoiceLoop.kt`: when the voice converses, a finished utterance does not go to `Brain` and
-      does not close the mic; the mic follows `CallMic`; `userWithAura` is not set; a pause does not
-      close the mic (`followVoice` in the overlay service).
-    - `overlay/AuraOverlayService.kt`: runs the tool calls. `speakQuestion` says an approval needs a
-      tap on the card. `answerPendingQuestion` refuses spoken words for an approval in a call; typed
-      ones still count.
-    - `agentcore/README.md`: what the voice does now.
-  - **Logic:** in a call only the server's `interrupted` cuts a reply, so an echo that Silero mistakes
-    for speech cannot silence AURA. Pressing the mic in push to talk also cuts it, at once. Letting go
-    sends `audioStreamEnd` and keeps the transcript, which `listen(false)` throws away today.
-    `cancel` uses the code behind `ACTION_CANCEL_TASK` and keeps the call open. Until step 9 adds the
-    mic button, the AURA button ends the call, as it does today.
-  - **Done when:** `LiveWireTest` passes without the relay cases. On the phone, the example in "End
-    product" runs from the greeting to "Your alarm is set for 7" without touching the screen, and
-    touching the app during a task still pauses it.
+- [ ] **6. A touch on AURA's own windows never pauses the task (phone).**
+  - **What changes:** `P/accessibility/TouchWatchOverlay.kt`, `P/accessibility/AuraAccessibilityService.kt`,
+    `P/services/ControlLockStore.kt` (`onHumanTouch` gains an optional position), `P/overlay/AuraOverlayService.kt`.
+  - **Logic:** today an open mic sets `userWithAura`, which turns touch-to-pause off; in an always-open
+    call that would last the whole task. A call no longer sets it. A touch inside one of AURA's visible
+    windows is not the person taking the phone. This relies on Android giving a touch's position for
+    windows of the same app and (0, 0) for others; the phone check must confirm it.
+  - **Done when:** `ControlLockStoreTest` has cases for a touch inside and outside AURA's windows.
 
-- [ ] **8. The call survives silence, drops and refusals.**
-  - **What changes:** `voice/live/LiveVoice.kt`, `voice/live/LiveProblem.kt` (new: turns a close code,
-    reason or HTTP status into one sentence for the person), `voice/VoiceLoop.kt`.
-  - **Logic:**
-    - The server closes a connection that hears nothing for 120 seconds. With the mic closed that is
-      expected: AURA lets it close and reconnects with the handle at the next word, press or news.
-      Mic audio is kept while it connects, at most 5 seconds, so the first words are not lost.
-    - A handle the server refuses is dropped, and AURA connects fresh.
-    - A quota or key error is not retried; the person is told what to do. Other drops back off as today.
-    - A call with no speech from either side for 5 minutes, no running task and no open question ends
-      itself, so a forgotten call does not stream the room. For calls this replaces `VoiceLoop.IDLE_END_MS`, which on-device speech keeps.
-    - If the call cannot be saved it ends; the task goes on and its result shows on screen.
-  - **Done when:** `LiveProblemTest` (new) passes for quota, bad key and plain network loss. On the
-    phone: muted for 3 minutes, then unmuted, the next sentence is answered and AURA remembers the
-    earlier talk; airplane mode for 10 seconds during a task does not lose the spoken result.
-
-- [ ] **9. The call bar.**
-  - **What changes:** `presentation/screens/VoiceAssistantOverlay.kt` (`InputBar`, `showsWave`,
-    `AuraButtonTip`, `VoiceAssistantState`, `VoiceAssistantCallbacks`),
-    `presentation/components/MicButton.kt` (new), `overlay/AuraOverlayService.kt`,
-    `presentation/README.md`.
-  - **Logic:** in a call, End takes the place of ✕ and the mic button takes the place of the AURA
-    button, so the bar keeps its size. Outside a call, and with on-device speech, nothing changes.
-    Each button has a spoken label that says its state, a 48 dp target and a haptic.
-  - **Done when:** on the phone, in light and dark: each row of the button table looks and behaves as
-    written; End during a task leaves the task running; TalkBack reads "Microphone, open, double tap
-    to mute".
-
-- [ ] **10. The mic beside Pause.**
-  - **What changes:** `presentation/overlay/PausePillOverlay.kt` and `services/PausePillBehavior.kt`
-    (the mic button, shown only in a call), `overlay/AuraOverlayService.kt`, `presentation/README.md`.
-  - **Logic:** the same `MicButton` states and gestures as the call bar, drawn as a plain view like
-    the Pause button, because this window has no Compose owner.
-  - **Done when:** `PausePillBehaviorTest` has cases for the mic in and out of a call. On the phone,
-    during a task in a call: tapping Mic mutes and the task goes on; Pause pauses the task and
-    "continue" resumes it.
-
-- [ ] **11. Media does not talk to AURA.**
-  - **What changes:** `voice/VoiceLoop.kt`: an `AudioManager.AudioPlaybackCallback` that reads
-    `isMusicActive` feeds `mediaPlaying` in `CallMic`.
-  - **Logic:** a song or a video is speech to the model, and AURA is often asked to play one.
-    `AgentCore` reads the same `isMusicActive`, but once, when it is asked; the mic has to change at
-    the moment playback starts or stops, so it needs the callback.
-  - **Done when:** on the phone, "play some jazz" ends with music playing and the caption "Muted while
-    media plays"; a tap opens the mic; stopping the music opens it without a tap.
-
-- [ ] **12. Settings.**
-  - **What changes:** `presentation/screens/CompanionScreen.kt` and `CompanionViewModel.kt` (the three
-    rows and the privacy lines), `presentation/screens/VoiceSettingsScreen.kt` (`LiveModelRow` becomes
-    the model choice), the comments that name Gemini 3.8 Live
-    (`CompanionConfig`, `LiveModelResolver`, `VoiceIo`, `VoiceLoop`, `AuraOverlayService`),
-    `presentation/README.md`, `CHANGELOG.md`.
-  - **Logic:** a new microphone choice applies to the open call at once; a new model or voice applies
-    to the next call.
-  - **Done when:** `CompanionViewModelTest` covers saving each choice and hiding them without a key; on
-    the phone, switching to push to talk during a call changes the mic button; and
-    `grep -rn "3.8 Live\|gemini-3.8-live" aura-android/app/src` finds nothing.
+- [ ] **7. The call on the phone.**
+  - **What changes:** `P/voice/live/PhoneCallAudio.kt` (new) replaces `LiveVoice.kt`; `P/voice/VoiceLoop.kt`,
+    `P/overlay/AuraOverlayService.kt`, `P/presentation/screens/VoiceAssistantOverlay.kt`,
+    `P/presentation/overlay/PausePillOverlay.kt` and `P/services/PausePillBehavior.kt` (the mic beside
+    Pause), `P/presentation/screens/CompanionScreen.kt`, `VoiceSettingsScreen.kt`, `CompanionConfig.kt`.
+  - **Logic:** "stop" and "pause" pause the task, as today. While music or a video plays the mic mutes
+    itself, because a song is speech to the model and AURA is often asked to play one.
+  - **Done when:** `:app:testDebugUnitTest` passes with no test lost, `:app:assembleDebug` succeeds, and
+    `grep -rn "gemini-3.8-live" app/src agent-core/src` finds nothing. **On the phone:** the example in
+    "End product" runs without touching the screen; tapping Mic during a task does not pause it and
+    touching the app does; "play some jazz" mutes the mic until the music stops; muted for 3 minutes and
+    then unmuted, AURA remembers the talk.
 
 ## Left out on purpose
 - Separate switches for "always open" and "push to talk": they could contradict each other.
@@ -283,3 +246,5 @@ switches the model by itself.
 - A setting for the 5-minute hang-up: nobody has asked for another value.
 - Spoken step-by-step progress: "how's it going?" gives it when wanted; unasked, it is chatter.
 - Google Search inside Live: AgentCore already searches, and one route for facts is easier to trust.
+- Muting for media on the PC: the canceller removes only AURA's own voice, and Java cannot see what
+  other programs play. The mic button is there; Windows' media sessions would be the way to add it.

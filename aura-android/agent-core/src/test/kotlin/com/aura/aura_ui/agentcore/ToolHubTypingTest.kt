@@ -20,7 +20,7 @@ class ToolHubTypingTest {
     /** [private] is the checker's word on any text; null is no answer. */
     private fun hub(answer: String?, private: String? = "YES", mode: ApprovalMode = ApprovalMode.ASK, inBrowser: Boolean = false) = ToolHub(
         sources = { listOf(browser) },
-        broker = UserBroker { _, question, offered -> cards += question; options += offered; Result.success(answer) },
+        broker = UserBroker { _, question, offered, _ -> cards += question; options += offered; Result.success(answer) },
         effects = EffectCheck({ system, _ -> if (system == EffectCheck.PRIVATE_SYSTEM) private else """{"pressed":"none","others":{},"depends":[]}""" }),
         settings = { SafetySettings(mode) },
         appLabel = { "Chrome" },

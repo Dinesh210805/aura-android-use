@@ -88,7 +88,7 @@ class BridgePhoneSourceTest {
     /** The user refuses every card, so a tap that reaches the phone had none. */
     private fun hub(phone: BridgePhoneSource, mode: ApprovalMode) = ToolHub(
         sources = { listOf(phone) },
-        broker = UserBroker { _, question, _ -> cards += question; Result.success("Cancel") },
+        broker = UserBroker { _, question, _, _ -> cards += question; Result.success("Cancel") },
         // The checker gives no answer, so nobody confirms the press and it asks.
         effects = EffectCheck({ _, input -> judged += input; null }),
         controls = phone::controls,

@@ -379,9 +379,10 @@ class UserBroker(
     /**
      * Another surface that asks the user (the overlay, the voice companion). Returns null when it
      * does not handle this turn, else the answer wrapped in a `Result` (a null answer is "no reply").
+     * `confirm` is [Pending.isConfirm].
      */
-    private val elsewhere: suspend (TurnState, question: String, options: List<String>) -> Result<String?>? =
-        { _, _, _ -> null },
+    private val elsewhere: suspend (TurnState, question: String, options: List<String>, confirm: Boolean) -> Result<String?>? =
+        { _, _, _, _ -> null },
 ) {
 
     /**
@@ -406,7 +407,7 @@ class UserBroker(
 
     suspend fun ask(turn: TurnState, question: String, options: List<String>, confirm: Boolean = false, canChange: Boolean = false): String? {
         if (turn.mode == RunMode.BACKGROUND) return null
-        elsewhere(turn, question, options)?.let { routed ->
+        elsewhere(turn, question, options, confirm)?.let { routed ->
             turn.emit(AgentEvent.UserPromptRequested(UUID.randomUUID().toString(), question, options))
             return routed.getOrNull()
         }

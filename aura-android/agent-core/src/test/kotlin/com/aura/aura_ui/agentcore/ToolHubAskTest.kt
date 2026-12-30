@@ -13,12 +13,13 @@ import org.junit.Test
 class ToolHubAskTest {
     private val phone = FakeTools("phone", listOf("tap", "type_text", "system_intent").map { toolSpec(it) } + toolSpec("web_search", ToolRisk.READ))
     private val cards = mutableListOf<String>()
+    private val confirms = mutableListOf<Boolean>()
     private val asked = mutableListOf<String>()
 
     /** The checker answers [pressed] for any press, and [wanted] when asked whether the user wanted a step. */
     private fun hub(answer: String?, pressed: String? = "message", mode: ApprovalMode = ApprovalMode.ASK, wanted: String = "NO", extra: ToolSource? = null) = ToolHub(
         sources = { listOfNotNull(phone, extra) },
-        broker = UserBroker { _, question, _ -> cards += question; Result.success(answer) },
+        broker = UserBroker { _, question, _, confirm -> cards += question; confirms += confirm; Result.success(answer) },
         effects = EffectCheck({ system, input ->
             asked += input
             if (system == EffectCheck.ASKED_SYSTEM) wanted else pressed?.let { """{"pressed":"$it","others":{},"depends":[1]}""" }
@@ -41,6 +42,14 @@ class ToolHubAskTest {
         assertEquals("Send in WhatsApp?\n\nTo Joyboy\n\n\u201CI'm late\u201D", cards.single())
         // It went out, so the next card does not show it again.
         assertNull(turn.lastTyped)
+    }
+
+    @Test
+    fun `another surface is told which card is an approval and which is only a question`() {
+        val hub = hub("Send")
+        hub.press()
+        runBlocking { hub.callAs(turn, "ask_user", """{"question":"Which Rahul?","options":["Rahul K","Rahul S"]}""") }
+        assertEquals(listOf(true, false), confirms)
     }
 
     @Test

@@ -7,7 +7,7 @@ package com.aura.aura_ui.agent.hitl
  * "no" — a destructive action never proceeds on silence.
  */
 fun confirmViaAskUser(broker: AskUserBroker, timeoutMs: Long = 60_000L): suspend (String) -> Boolean = { reason ->
-    when (val answer = broker.ask(reason, listOf("Yes", "No"), timeoutMs)) {
+    when (val answer = broker.ask(reason, listOf("Yes", "No"), timeoutMs, confirm = true)) {
         is AskUserAnswer.Answered -> answer.text.trim().equals("yes", ignoreCase = true)
         else -> false
     }
