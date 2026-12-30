@@ -284,7 +284,7 @@ class ActionGuard {
 
         /** Tools that change what is on screen, making the last read stale. */
         val SCREEN_CHANGING_TOOLS = setOf(
-            "tap", "swipe", "type_text", "scroll", "set_value", "run_steps",
+            "tap", "swipe", "type_text", "edit_text", "scroll", "set_value", "run_steps",
             "launch_app", "open_deeplink", "open_file",
             "press_key", "press_enter",
             "wait_for", "request_screen_capture_permission",

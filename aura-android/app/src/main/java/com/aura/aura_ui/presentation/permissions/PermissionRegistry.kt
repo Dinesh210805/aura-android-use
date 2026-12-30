@@ -184,7 +184,7 @@ object PermissionRegistry {
         AuraPermission(
             id = "aura_keyboard",
             title = "AURA Keyboard",
-            why = "Required so AURA can type in EVERY app. Many popular apps (ride, delivery, food, banking-adjacent and game apps like Rapido, Uber, Swiggy — built on React Native or Flutter) don't use standard Android text fields, so the normal typing path silently fails there. AURA's keyboard is the only way to enter text in those apps. It has no visible keyboard and never reads what you type — AURA switches to it ONLY to enter your text, then switches straight back to your usual keyboard.",
+            why = "Required so AURA can type in EVERY app. Many popular apps (ride, delivery, food, banking-adjacent and game apps like Rapido, Uber, Swiggy — built on React Native or Flutter) don't use standard Android text fields, so the normal typing path silently fails there. AURA's keyboard is the only way to enter text in those apps, and lets you watch AURA type and copy. AURA switches to it ONLY for its own text work, when it reads the field it is editing and the clipboard, then switches back to your usual keyboard. It never sees what you type yourself.",
             tier = 1,
             kind = PermissionKind.SPECIAL,
             isGranted = { ctx ->

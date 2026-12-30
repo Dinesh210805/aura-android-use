@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -1081,6 +1082,10 @@ class ToolHub(
             fun arg(name: String) = (args[name] as? JsonPrimitive)?.contentOrNull
             val page = turn.pages[sessionOf(args)]
             val host = (page?.get("url") as? JsonPrimitive)?.contentOrNull?.substringAfter("://")?.substringBefore('/')?.takeIf(String::isNotBlank)
+            // What a paste puts in is known only on the phone, so it cannot be judged here.
+            if (spec.name == EDIT_TEXT && arg("action")?.trim()?.lowercase() == "paste" && runCatching { browserInFront() }.getOrDefault(true)) {
+                return ToolOutcome(NO_PASTE_IN_BROWSER, isError = true)
+            }
             val (site, text) = when {
                 spec.name == BROWSER_ACT && BrowserAction.parse(arg("action"))?.needsValue == true ->
                     (host ?: UNKNOWN_SITE) to arg("value")
@@ -1253,7 +1258,11 @@ class ToolHub(
             val repeat = if (result.isError) turn.noteFailure(callKey(args)) else 0
             val hint = if (repeat >= WARN_AFTER_FAILURES) "\nThis exact call has now failed $repeat times. Do not repeat it." else ""
             // Each look gets an id in the task's screen history, so the model can come back to it.
-            if (!result.isError && spec.name in TYPING) {
+            if (!result.isError && spec.name == EDIT_TEXT) {
+                // The whole field, not the piece put in: the card of the next press shows what will be sent.
+                runCatching { Json.parseToJsonElement(result.text.lineSequence().first()).jsonObject["field_text"]?.jsonPrimitive?.contentOrNull }
+                    .getOrNull()?.let { turn.lastTyped = it }
+            } else if (!result.isError && spec.name in TYPING) {
                 (args["text"] ?: args["value"])?.jsonPrimitive?.contentOrNull?.let { turn.lastTyped = it }
             }
             // These open an app with the text already filled in, so its Send is the next press.
@@ -1350,7 +1359,10 @@ class ToolHub(
         private const val LOAD_TOOLS_DESCRIPTION =
             "Make specific tools callable. names: exact tool names, prefix included, " +
                 "e.g. \"composio__COMPOSIO_MULTI_EXECUTE_TOOL\". Load only what the task needs."
-        private val TYPING = setOf("type_text", "set_value")
+        private const val EDIT_TEXT = "edit_text"
+        private const val NO_PASTE_IN_BROWSER =
+            "Nothing was pasted: a website reads a paste at once. Read it with clipboard, then put it in with edit_text insert."
+        private val TYPING = setOf("type_text", "edit_text", "set_value")
 
         /** Reads that still run one at a time: they wait on the user or change the turn's tools. */
         private val SEQUENTIAL = setOf("ask_user", LOAD_TOOLSET, LOAD_TOOLS, FIND_TOOLS, "update_plan")

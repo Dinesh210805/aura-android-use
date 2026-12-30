@@ -175,7 +175,7 @@ object Approvals {
     private val OPENS_SOMETHING = setOf("launch_app", "open_deeplink", "system_intent", "open_file", "notification_action")
 
     /** Phone actions whose text stays on the phone until something else sends it. */
-    private val KEEPS_TEXT_HERE = setOf("type_text", "set_value", "clipboard")
+    private val KEEPS_TEXT_HERE = setOf("type_text", "edit_text", "set_value", "clipboard")
     private const val PHONE_TAIL = 10
     private const val MIN_DENY_DIGITS = 6
 }

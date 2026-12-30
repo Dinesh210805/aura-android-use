@@ -11,8 +11,13 @@ import android.util.DisplayMetrics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import android.view.WindowManager
+import android.widget.Toast
+import com.aura.aura_ui.accessibility.AccessibilityNodeSearcher
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
+import com.aura.aura_ui.ime.NodeTextField
+import com.aura.aura_ui.ime.isSensitive
 import com.aura.aura_ui.utils.AgentLogger
 import com.aura.mcp.bridge.AppCandidate
 import com.aura.mcp.bridge.AppLookupResult
@@ -20,6 +25,7 @@ import com.aura.mcp.bridge.DeviceBridge
 import com.aura.mcp.bridge.DeviceStatus
 import com.aura.mcp.bridge.ScrollDirection
 import com.aura.mcp.bridge.TapVia
+import com.aura.mcp.bridge.TextField
 import com.aura.mcp.bridge.VolumeDirection
 import com.aura.mcp.cache.FrontApp
 import com.aura.aura_ui.services.startActivityAsAura
@@ -190,10 +196,7 @@ class AppDeviceBridge(
     override fun typeText(text: String): Boolean {
         val svc = service ?: return false
         return runCatching {
-            // Accessibility SET_TEXT (fast path, native apps).
-            if (svc.performTextInput(text)) return@runCatching true
-            // IME channel — apps with no editable accessibility node (React Native / Flutter).
-            runBlocking { svc.typeViaIme(text) } == AuraAccessibilityService.ImeTypeOutcome.SUCCESS
+            svc.performTextInput(text)
         }.getOrDefault(false)
     }
 
@@ -220,27 +223,49 @@ class AppDeviceBridge(
                     break
                 }
             }
-            // Still no editable node (React Native / Flutter / canvas field) → IME channel.
-            // The tap above focused the field, so the AURA keyboard can commit into it.
-            if (!typed) {
-                AgentLogger.Auto.i("type_text: no editable node after tap; trying AURA keyboard (IME)")
-                typed = runBlocking { svc.typeViaIme(text) } == AuraAccessibilityService.ImeTypeOutcome.SUCCESS
-            }
             typed
         }.getOrDefault(false)
     }
 
     /**
+     * AURA's keyboard when it is on, else accessibility.
+     * - Reads/Writes: preferences file `aura_keyboard`: whether the person was told that the keyboard is off.
+     */
+    override suspend fun openTextField(x: Int?, y: Int?): TextField? {
+        val svc = service ?: return null
+        val keyboard = svc.keyboard ?: return null
+        if (keyboard.available()) keyboard.field(x, y)?.let { return it } else tellKeyboardIsOff(keyboard.enabled())
+        val root = svc.rootInActiveWindow ?: return null
+        val node = if (x != null && y != null) AccessibilityNodeSearcher.findEditableNodeAtPoint(root, x, y) else AccessibilityNodeSearcher.findFocusedEditableNode(root)
+        return node?.let(::NodeTextField)
+    }
+
+    override suspend fun closeKeyboard() {
+        service?.keyboard?.close()
+    }
+
+    private suspend fun tellKeyboardIsOff(enabled: Boolean) {
+        val prefs = appContext.getSharedPreferences("aura_keyboard", Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_TOLD_OFF, false)) return
+        prefs.edit().putBoolean(KEY_TOLD_OFF, true).apply()
+        val why = if (enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            "This Android version cannot show AURA's keyboard, so AURA types without it."
+        } else {
+            "AURA's keyboard is off, so you cannot watch it type. Turn it on in AURA: Settings, Permissions, AURA Keyboard."
+        }
+        withContext(Dispatchers.Main) { Toast.makeText(appContext, why, Toast.LENGTH_LONG).show() }
+    }
+
+    /**
      * Fails: null when Android refuses the read. From Android 10 only the focused app and the
-     * default keyboard may read the clipboard, so this works while AURA's own keyboard is active
-     * or AURA is in front, and returns null otherwise.
+     * default keyboard may read the clipboard, so AURA's keyboard is made active for the read;
+     * where it is off, this works only while AURA is in front.
      */
     override fun readClipboard(): String? = runCatching {
-        runBlocking(Dispatchers.Main) {
-            clipboard()?.primaryClip
-                ?.takeIf { it.itemCount > 0 && !it.description.extras.isSensitiveClip() }
-                ?.getItemAt(0)?.coerceToText(appContext)?.toString()
-        }
+        fun read() = clipboard()?.primaryClip
+            ?.takeIf { it.itemCount > 0 && !it.isSensitive() }
+            ?.getItemAt(0)?.coerceToText(appContext)?.toString()
+        runBlocking { service?.keyboard?.whileActive(::read) ?: read() }
     }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     override fun writeClipboard(text: String): Boolean = runCatching {
@@ -251,20 +276,13 @@ class AppDeviceBridge(
 
     private fun clipboard(): ClipboardManager? = appContext.getSystemService(ClipboardManager::class.java)
 
-    /**
-     * True for a clip its source marked sensitive (password managers, OTP autofill).
-     *
-     * - Why the raw key: `ClipDescription.EXTRA_IS_SENSITIVE` is API 33, but apps set this key on older versions too.
-     */
-    private fun android.os.PersistableBundle?.isSensitiveClip(): Boolean =
-        this?.getBoolean("android.content.extra.IS_SENSITIVE") == true
-
     override fun isTextInjectionKeyboardEnabled(): Boolean =
-        service?.isAuraImeEnabled() ?: false
+        service?.keyboard?.enabled() ?: false
 
     override fun restoreKeyboard(): Boolean {
         val svc = service ?: return false
         return runCatching {
+            runBlocking { svc.keyboard?.close(forPerson = true) }
             svc.restoreKeyboard()
             true
         }.getOrDefault(false)
@@ -353,5 +371,6 @@ class AppDeviceBridge(
         // After tap-to-focus in typeTextAt, poll for the newly-focused editable field.
         const val FOCUS_RETRY_ATTEMPTS = 3
         const val FOCUS_SETTLE_MS = 250L
+        const val KEY_TOLD_OFF = "told_off"
     }
 }

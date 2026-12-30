@@ -115,6 +115,13 @@ class StatusNarrationHook(
             }
             "tap_text" -> Beat(Kind.ACT, (stringArg(args, "text")?.let { "Tapped ${quoted(it, MAX_LABEL)}" } ?: "Tapped") + landed)
             "type_text" -> Beat(Kind.TYPE, stringArg(args, "text")?.let { "Typed ${quoted(it, MAX_TYPED)}" } ?: "Typed it in")
+            "edit_text" -> when (stringArg(args, "action")) {
+                "copy", "cut" -> Beat(Kind.ACT, "Copied it")
+                "paste" -> Beat(Kind.TYPE, "Pasted it")
+                "read", "select" -> Beat(Kind.LOOK, "Checked the text")
+                "undo" -> Beat(Kind.TYPE, "Undid the edit")
+                else -> Beat(Kind.TYPE, "Edited the text")
+            }
             "press_enter" -> Beat(Kind.ACT, "Pressed enter$landed")
             "set_value" -> Beat(Kind.ACT, resultField(result, "value")?.let { "Set it to ${quoted(it, MAX_TYPED)}" } ?: "Set it")
             "run_steps" -> Beat(Kind.ACT, resultField(result, "completed")?.let { "Did $it steps in one go" } ?: "Did a few steps")

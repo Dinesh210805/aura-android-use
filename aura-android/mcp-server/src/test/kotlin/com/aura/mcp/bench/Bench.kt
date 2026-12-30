@@ -95,6 +95,23 @@ internal class Ctx(val phone: MockPhone) {
         return reply
     }
 
+    /** One note field on the screen, already read. */
+    suspend fun note(holds: String) {
+        phone.show(screen("com.example.app", field("note", "Note", 40, 200, 1040, 900) { text = holds; multiLine = true }))
+        read()
+    }
+
+    /** Three fields that never report the focus, 300 px apart, which is how far the keyboard moves the page. */
+    suspend fun form() {
+        val lost: MockPhone.() -> Unit = { focused = null }
+        phone.show(screen("com.example.app",
+            field("first", "First name", 40, 600, 1040, 720) { onText = lost },
+            field("last", "Last name", 40, 900, 1040, 1020) { onText = lost },
+            field("city", "City", 40, 1200, 1040, 1320) { text = "London" },
+        ))
+        read()
+    }
+
     suspend fun read(): Reply = call("read_screen").also { if (frames.isEmpty()) frame("first look") }
 
     /**

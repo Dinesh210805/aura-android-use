@@ -86,7 +86,7 @@ class StepRunner(
         const val MAX_STEPS = 20
 
         /** Actions on the screen or the app in front. No looks, no links, nothing that leaves the phone. */
-        val CHAIN_ACTIONS = setOf("launch_app", "tap", "type_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
+        val CHAIN_ACTIONS = setOf("launch_app", "tap", "type_text", "edit_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
 
         /**
          * A step from the model's JSON: `action`, `target`, `text`, `expect`, and the action's own
@@ -112,7 +112,7 @@ fun doStepsTool(runner: StepRunner, onChain: suspend (skill: String?, ok: Boolea
         properties = listOf(
             ToolParameterDescriptor("action", "A phone action: ${StepRunner.CHAIN_ACTIONS.joinToString()}.", ToolParameterType.String),
             ToolParameterDescriptor("target", "The element's label exactly as the screen shows it. Leave out for an action on no element.", ToolParameterType.String),
-            ToolParameterDescriptor("text", "What to type, for type_text and set_value.", ToolParameterType.String),
+            ToolParameterDescriptor("text", "What to type, for type_text, edit_text and set_value.", ToolParameterType.String),
             ToolParameterDescriptor("expect", "Words that must be on the screen after this step, or the chain stops.", ToolParameterType.String),
             ToolParameterDescriptor("app", "For launch_app.", ToolParameterType.String),
             ToolParameterDescriptor("direction", "For scroll and swipe.", ToolParameterType.String),

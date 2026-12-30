@@ -82,11 +82,10 @@ internal object AuraInstructions {
               (accessibility typing may leave the keyboard hidden — that is
               normal). If Enter does not commit the suggestion, read_screen and
               tap the suggestion's som_id instead.
-          • type_text works in EVERY app — including ride/delivery/game apps (React
-            Native / Flutter) that have no standard text field: it uses AURA's own
-            keyboard automatically. If it returns error "keyboard_not_enabled", the
-            one-time AURA Keyboard setup is missing — tell the user to enable it, then
-            retry; do not loop re-perceiving.
+          • Changing text that is already there, or copying it?
+            → edit_text. Its result is the field and the clipboard as they are now, so
+              several edits in a row need no look between them. type_text replaces
+              the whole field.
           • Just performed a gesture (tap/type/launch/scroll/press_*)?
             → READ ITS RESULT. Every screen-mutating gesture waits for the screen
               to settle and returns a `post_action_observation` block (foreground

@@ -19,6 +19,7 @@ object ToolVerbs {
         "tap" -> "Tapping"
         "swipe", "scroll" -> "Scrolling"
         "type_text" -> "Typing"
+        "edit_text" -> "Editing"
         "set_value" -> "Setting"
         "run_steps" -> "Doing steps"
         "clipboard" -> "Copying"

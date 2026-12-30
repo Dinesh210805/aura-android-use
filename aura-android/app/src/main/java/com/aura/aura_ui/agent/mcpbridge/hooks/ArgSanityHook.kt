@@ -51,6 +51,12 @@ class ArgSanityHook : PreToolHook {
                 } else {
                     PreToolDecision.Proceed
                 }
+            "edit_text" ->
+                if (args["action"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
+                    PreToolDecision.Deny("edit_text needs the action.")
+                } else {
+                    PreToolDecision.Proceed
+                }
             "type_text" ->
                 if (args["text"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()) {
                     PreToolDecision.Deny("type_text needs the text to type.")

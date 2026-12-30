@@ -14,6 +14,9 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Talk with AURA like on a phone call.** With Gemini Live, AURA answers at once, you can talk over it,
   and you can keep talking while it works. Keep the microphone always open, open between tasks, or
   push to talk. The desktop app has the same call.
+- **Watch AURA type.** AURA now has a keyboard you can see: the keys light up as it types, and a line shows
+  what it copied. It can change one word, add a line, select, copy, cut, paste and undo instead of
+  retyping the whole field. Pause, Mic and End call stay on it. Your own keyboard comes back right after.
 - **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
   Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message
   you asked for. Bypass never asks for permission. Pick one on the agent page.

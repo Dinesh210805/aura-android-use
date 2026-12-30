@@ -62,10 +62,11 @@ class ToolDescriptionBudgetTest {
      * genuinely shrinks.
      */
     private val ceilings: Map<String, Int> = mapOf(
-        "perception" to 1_340,
+        "perception" to 1_200,
         "browser" to 2_060,
         // +140 for the `status` argument on every action (ToolStatus): the line under the cursor.
-        "gestures" to 1_010,
+        // +140 for `edit_text`, taken from perception.
+        "gestures" to 1_150,
         "assistant" to 1_160,
         "apps" to 745,
         // +50 for `ask_user`, offered to outside MCP clients only (AskUserTool).
@@ -164,7 +165,7 @@ internal fun planeOf(name: String): String = when {
     name == "end_session" -> "session"
     name in setOf(
         "tap", "swipe", "scroll",
-        "type_text", "press_enter", "press_key",
+        "type_text", "edit_text", "press_enter", "press_key",
     ) -> "gestures"
     else -> "other"
 }

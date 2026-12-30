@@ -34,10 +34,10 @@ object Presses {
     val TOOLS = setOf("tap", "press_enter", "swipe", "set_value", "browser_act", "browser_upload", "notification_action")
 
     /**
-     * The calls that are judged: [TOOLS], and `type_text`, which taps its target when that is not a
+     * The calls that are judged: [TOOLS], and `type_text` and `edit_text`, which tap their target when that is not a
      * text field. It gets no `effect` parameter, because it is meant to type.
      */
-    val CHECKED = TOOLS + "type_text"
+    val CHECKED = TOOLS + setOf("type_text", "edit_text")
 
     /**
      * A gesture on the phone's screen.
@@ -71,7 +71,7 @@ object Presses {
                     else -> if (t.editable) Built.Harmless else tapped(t, "")
                 }
             }
-            "type_text" -> if (target == null || target.editable) Built.Harmless else tapped(target, "")
+            "type_text", "edit_text" -> if (target == null || target.editable) Built.Harmless else tapped(target, "")
             "press_enter" -> controls.firstOrNull { it.focused }.let { field ->
                 press("Enter key" + field?.let { ", in the field ${it.line}" }.orEmpty(), field?.named == true)
             }

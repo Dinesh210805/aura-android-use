@@ -183,8 +183,8 @@ to show, a press gets a card. A chat that names itself after the person the user
 Text on its way into a web page (`browser_act` type and select; typing while a browser app is in front) asks first
 in Ask and Auto, unless it is in the user's own words or `EffectCheck.mayBePrivate` clearly says it is
 not private: a page can read it before anything is submitted. "Allow all on this site" lasts for the
-task; a browser app has no such button, because the site is not known there. Not seen: a paste by long
-press, a web page inside an app that is not a browser.
+task; a browser app has no such button, because the site is not known there. `edit_text paste`
+is refused there, because only the phone knows what it would put in. Not seen: a paste by long press, a web page inside an app that is not a browser.
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
 made-up link could carry private text to a site nobody chose. A target that is not on the last look
