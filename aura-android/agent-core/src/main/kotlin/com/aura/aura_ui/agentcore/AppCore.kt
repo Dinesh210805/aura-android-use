@@ -3,7 +3,12 @@ package com.aura.aura_ui.agentcore
 import com.aura.aura_ui.KeyValueStore
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.toList
 
 /**
  * What a shared screen may ask of the app it runs in: `AgentCore` on the phone, `DesktopCore` on the PC.
@@ -69,6 +74,17 @@ interface AppCore {
         )
     }
 
+    /**
+     * A read-only question for the agent, answered in a temporary chat that is deleted afterwards; null when
+     * no answer came in time. Works beside a running task and never takes the screen; see [AgentQuestion].
+     */
+    suspend fun ask(question: String): String? = AgentQuestion.ask(
+        question,
+        create = { threads.create(question.take(QUESTION_TITLE)).id },
+        delete = { threads.delete(it) },
+        turn = { id, text -> engine.runTurn(id, text, mode = RunMode.BACKGROUND) },
+    )
+
     /** One question to the FAST model, or null when it gave no answer. */
     suspend fun askFast(system: String, input: String): String? = models.resolve(ModelRole.FAST)?.ask(system, input)
 
@@ -124,3 +140,41 @@ class AgentChoices(private val store: KeyValueStore) {
         const val KEY_DENIED_CONTACTS = "denied_contacts"
     }
 }
+
+/**
+ * One read-only question to the agent in a temporary chat: the chat is deleted however the question ends.
+ * - Contract: [turn] runs a [RunMode.BACKGROUND] turn. Stopping the caller cancels the turn; [delete] still runs.
+ * - Fails: no answer in [timeMs], or a turn that did not finish with an answer, gives null.
+ * - Why the parts are lambdas: the chat store is a database, and the cleanup is what the tests check.
+ */
+internal object AgentQuestion {
+    /** The longest wait for an answer: a connector may take its time, and a call cannot wait longer than this. */
+    const val TIME_MS = 90_000L
+
+    /** Answers in one or two spoken sentences, facts only, and says what could not be found out. */
+    const val PREAMBLE = "This is a question from the person on a voice call. It was asked aloud, and nobody is watching. " +
+        "You can read (connected services, the web, memory, notifications, the calendar) but you cannot change anything or use the screen. " +
+        "Answer in one or two short sentences, plain text, no markdown, in the language of the question. Give facts only. " +
+        "Do not put a phone number in the answer unless the question asks for the number itself. " +
+        "If you cannot find it out, say what you could not find out. If answering needs the screen or a change, say that it has to be started as a task.\n\nQuestion: "
+
+    suspend fun ask(
+        question: String,
+        create: suspend () -> String,
+        delete: suspend (String) -> Unit,
+        turn: (threadId: String, text: String) -> Flow<AgentEvent>,
+        timeMs: Long = TIME_MS,
+    ): String? {
+        val threadId = create()
+        try {
+            val ended = withTimeoutOrNull(timeMs) {
+                turn(threadId, PREAMBLE + question).toList().filterIsInstance<AgentEvent.TurnEnded>().lastOrNull()
+            }
+            return ended?.takeIf { it.end == TurnEnd.ANSWERED }?.message?.takeIf { it.isNotBlank() }
+        } finally {
+            withContext(NonCancellable) { delete(threadId) }
+        }
+    }
+}
+
+private const val QUESTION_TITLE = 40

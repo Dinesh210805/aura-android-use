@@ -20,7 +20,7 @@ class LiveCallTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val audio = FakeCallAudio()
     private val host = FakeHost()
-    private val times = LiveCall.Times(tick = 20, answer = 400, pause = 100, settle = 100, transcript = 300, backoff = 20, goodbye = 100)
+    private val times = LiveCall.Times(tick = 20, answer = 400, pause = 100, settle = 100, transcript = 300, backoff = 20, goodbye = 100, goodbyeQuiet = 1_000, goodbyeMax = 3_000, abilities = 50)
 
     private class FakeHost : CallHost {
         @Volatile var running: CallTask? = null
@@ -32,6 +32,11 @@ class LiveCallTest {
         override suspend fun change(change: String): Boolean { done += "change $change"; return running != null }
         override suspend fun control(action: TaskAction): Boolean { done += action.name; running = running?.copy(paused = action == TaskAction.PAUSE); return true }
         override suspend fun answer(answer: String) = if (approval) AnswerResult.NEEDS_TAP else AnswerResult.TAKEN.also { done += "answer $answer" }
+        @Volatile var listed = ""
+        override suspend fun abilities() = listed
+        /** The answer to a question, or null for none. Suspends as long as a test needs. */
+        @Volatile var reply: suspend (String) -> String? = { "Answer to $it." }
+        override suspend fun ask(question: String) = reply(question)
     }
 
     @After fun close() {
@@ -340,5 +345,144 @@ class LiveCallTest {
         line.socket.send("""{"serverContent":{"turnComplete":true}}""")
         until("ended") { call.state.value.phase == CallPhase.ENDED }
         assertEquals(1, audio.played.size)
+    }
+
+    /** Every message with [part] that arrives within [millis]. */
+    private fun FakeLive.Line.collect(part: String, millis: Long): List<String> {
+        val got = mutableListOf<String>()
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis)
+        while (System.nanoTime() < end) sent.poll(20, TimeUnit.MILLISECONDS)?.let { if (part in it) got += it }
+        return got
+    }
+
+    /** Reads messages until each of [parts] has been seen, in any order. */
+    private fun FakeLive.Line.seen(vararg parts: String) {
+        val left = parts.toMutableList()
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (left.isNotEmpty() && System.nanoTime() < end) sent.poll(50, TimeUnit.MILLISECONDS)?.let { m -> left.removeAll { it in m } }
+        if (left.isNotEmpty()) throw AssertionError("never sent: $left")
+    }
+
+    @Test fun `a list the agent does not have yet is sent as one silent note when it arrives`() {
+        val line = google.line()
+        call()
+        assertTrue("not known yet" in line.waitFor("\"setup\""))
+        host.listed = "Gmail: fetch emails"
+        val note = line.waitFor("has just changed")
+        assertTrue("New: Gmail: fetch emails." in note)
+        assertTrue("\"turnComplete\":false" in note)
+        assertTrue("Say nothing about this." in note)
+    }
+
+    @Test fun `one note per change of the abilities, and none without a change`() {
+        host.listed = "Gmail: fetch emails"
+        val line = google.line()
+        call()
+        // The setup is made when the socket opens, so it already has the list read then: no note for it.
+        assertTrue("Gmail: fetch emails" in line.waitFor("\"setup\""))
+        val notes = mutableListOf<String>()
+        notes += line.collect("has just changed", 500)
+        host.listed = "Gmail: fetch emails\nCalendar: read events"
+        notes += line.collect("has just changed", 500)
+        host.listed = "Calendar: read events"
+        notes += line.collect("has just changed", 500)
+        assertEquals(2, notes.size)
+        assertTrue("New: Calendar: read events." in notes[0])
+        assertTrue("Removed: Gmail: fetch emails." in notes[1])
+    }
+
+    @Test fun `a reconnect sends the abilities of that moment in its setup`() {
+        host.listed = "Gmail: fetch emails"
+        val first = google.line()
+        call()
+        assertTrue("Gmail: fetch emails" in first.waitFor("\"setup\""))
+        host.listed = "Notion: search pages"
+        Thread.sleep(200)
+        val second = google.line()
+        first.socket.close(1011, "restart")
+        val setup = second.waitFor("\"setup\"")
+        assertTrue("Notion: search pages" in setup)
+        assertFalse("Gmail: fetch emails" in setup)
+    }
+
+    @Test fun `a question is answered in the background while a task runs, and its answer is news`() {
+        host.running = CallTask("Set an alarm for 6")
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        line.heard("What time is it in Paris?")
+        line.calls("ask_agent", "question" to "What time is it in Paris?")
+        assertTrue("Asked" in line.waitFor("toolResponse"))
+        line.seen("The agent answered", "Answer to What time is it in Paris?")
+        assertEquals(emptyList<String>(), host.done)
+        until("open") { call.state.value.phase == CallPhase.OPEN }
+    }
+
+    @Test fun `two questions at once each get their own answer`() {
+        host.reply = { q -> kotlinx.coroutines.delay(if (q.startsWith("first")) 300 else 50); "Answer to $q." }
+        val line = google.line()
+        call()
+        until("open") { audio.mic != null }
+        line.heard("Two things")
+        line.calls("ask_agent", "question" to "first question")
+        line.calls("ask_agent", "question" to "second question")
+        line.seen("Answer to first question", "Answer to second question")
+    }
+
+    @Test fun `a question still open when the call ends is cancelled and its answer is dropped`() {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        host.reply = { _ -> try { kotlinx.coroutines.awaitCancellation() } finally { cancelled.set(true) } }
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        line.heard("Anything")
+        line.calls("ask_agent", "question" to "a slow question")
+        line.waitFor("toolResponse")
+        call.hangUp()
+        until("the question is cancelled") { cancelled.get() }
+        assertEquals(emptyList<String>(), line.collect("The agent", 300))
+    }
+
+    @Test fun `end_call ends the call once the goodbye has been said, even when the model never ends its turn`() {
+        host.running = CallTask("Set an alarm for 6", paused = true)
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        line.heard("Please hang up")
+        line.calls("end_call")
+        line.waitFor("toolResponse")
+        line.says("Goodbye.", ends = false)
+        until("ended") { call.state.value.phase == CallPhase.ENDED }
+    }
+
+    @Test fun `end_call with nothing said ends at the cap, not at the agent's wait`() {
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        line.heard("Bye")
+        val start = System.nanoTime()
+        line.calls("end_call")
+        until("ended") { call.state.value.phase == CallPhase.ENDED }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) < 2_000)
+    }
+
+    @Test fun `a task the person stopped on the screen is told that it is not running`() {
+        host.running = CallTask("Set an alarm for 6")
+        val line = google.line()
+        call()
+        until("open") { audio.mic != null }
+        line.waitFor("is running.")
+        host.running = null
+        val note = line.waitFor("is not running any more")
+        assertTrue("Do not say that it still runs." in note)
+        assertTrue("\"turnComplete\":false" in note)
+    }
+
+    @Test fun `a result too long for the call says that it was cut`() {
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        call.tell("result", "x".repeat(4_500))
+        assertTrue("[The rest was cut here.]" in line.waitFor("cut here"))
     }
 }

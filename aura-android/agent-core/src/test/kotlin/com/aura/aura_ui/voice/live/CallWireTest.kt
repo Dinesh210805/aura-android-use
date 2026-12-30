@@ -21,7 +21,7 @@ class CallWireTest {
         assertEquals("models/gemini-live-1", setup.getValue("model").jsonPrimitive.content)
         assertFalse("thinkingConfig" in setup / "generationConfig")
         val tools = setup.getValue("tools").jsonArray.single().jsonObject.getValue("functionDeclarations").jsonArray.map { it.jsonObject }
-        assertEquals(listOf("start_task", "change_task", "task_status", "control_task", "answer_question", "end_call"), tools.map { it.getValue("name").jsonPrimitive.content })
+        assertEquals(listOf("start_task", "change_task", "task_status", "control_task", "answer_question", "ask_agent", "end_call"), tools.map { it.getValue("name").jsonPrimitive.content })
         assertTrue(tools.all { it.getValue("behavior").jsonPrimitive.content == "NON_BLOCKING" })
     }
 

@@ -1,6 +1,7 @@
 package com.aura.desktop
 
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.agentcore.AppCore
 import com.aura.aura_ui.agentcore.ApprovalCard
 import com.aura.aura_ui.agentcore.ChatState
 import com.aura.aura_ui.agentcore.UserBroker
@@ -15,6 +16,7 @@ import com.aura.aura_ui.voice.live.MicMode
 import com.aura.aura_ui.voice.live.TaskAction
 import com.aura.aura_ui.voice.live.taskEnded
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +52,7 @@ class PcCalls(
         dismiss()
         val settings = core.calls
         val config = LiveCall.Config(key, settings.model, settings.voice, settings.micMode, device = "computer", vocabulary = listOf("AURA"))
-        val host = ChatCallHost(chat, scope)
+        val host = ChatCallHost(core, chat, scope)
         val call = LiveCall(config, audio(), host, scope, endpoint)
         _current.value = call
         following = scope.launch {
@@ -79,11 +81,13 @@ class PcCalls(
  * The open chat as the one that does a call's work, so what was asked aloud is in the chat like what was typed.
  * - Why nothing can be paused: the agent on the PC has no pause; a task is changed or cancelled.
  */
-class ChatCallHost(private val chat: ChatState, scope: CoroutineScope) : CallHost {
+class ChatCallHost(private val core: AppCore, private val chat: ChatState, scope: CoroutineScope) : CallHost {
     private val ui = scope.coroutineContext.minusKey(Job)
     @Volatile private var request = ""
 
     override fun task(): CallTask? = if (chat.running.value) CallTask(request.ifEmpty { "typed in the chat" }, doing = chat.status.value) else null
+
+    override suspend fun abilities(): String = withContext(Dispatchers.IO) { core.engine.abilities() }
 
     override suspend fun start(request: String): Boolean = withContext(ui) {
         if (chat.running.value) return@withContext false
@@ -112,6 +116,8 @@ class ChatCallHost(private val chat: ChatState, scope: CoroutineScope) : CallHos
         chat.answer(card.id, answer)
         AnswerResult.TAKEN
     }
+
+    override suspend fun ask(question: String): String? = withContext(Dispatchers.IO) { core.ask(question) }
 
     fun news(end: ChatState.Finished): String {
         request = ""

@@ -57,6 +57,8 @@ class PromptBoxCallTest {
         override suspend fun change(change: String) = false
         override suspend fun control(action: TaskAction) = true
         override suspend fun answer(answer: String) = AnswerResult.NO_QUESTION
+        override suspend fun abilities() = ""
+        override suspend fun ask(question: String): String? = null
     }
 
     @After fun close() {

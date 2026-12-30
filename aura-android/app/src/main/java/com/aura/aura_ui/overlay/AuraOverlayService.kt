@@ -526,6 +526,14 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             return CallTask(lock.activeTask ?: "the last request", lock.isPausedByHuman, com.aura.aura_ui.services.AgentStatusRegistry.line.value)
         }
 
+        override suspend fun abilities(): String = withContext(Dispatchers.IO) {
+            com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).engine.abilities()
+        }
+
+        override suspend fun ask(question: String): String? = withContext(Dispatchers.IO) {
+            com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).ask(question)
+        }
+
         override suspend fun start(request: String): Boolean = withContext(Dispatchers.Main) {
             if (agentRunJob?.isActive == true) return@withContext false
             // The run's entry point takes any words as the answer to a waiting question, approvals included.
