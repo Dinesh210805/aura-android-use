@@ -1,45 +1,26 @@
 package com.aura.aura_ui.voice.live
 
-import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import mockwebserver3.MockResponse
-import mockwebserver3.MockWebServer
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 
 /** The real call against a local server that plays Google's part. */
 class LiveCallTest {
-    private val google = MockWebServer()
+    private val google = FakeLive()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val audio = FakeAudio()
+    private val audio = FakeCallAudio()
     private val host = FakeHost()
     private val times = LiveCall.Times(tick = 20, answer = 400, pause = 100, settle = 100, transcript = 300, backoff = 20, goodbye = 100)
-
-    private class FakeAudio : CallAudio {
-        @Volatile var mic: ((ByteArray) -> Unit)? = null
-        @Volatile var closed = false
-        val played = CopyOnWriteArrayList<ByteArray>()
-        override fun openMic(onAudio: (ByteArray) -> Unit): Boolean { mic = onAudio; return true }
-        override fun closeMic() { mic = null }
-        override fun play(pcm: ByteArray) { played += pcm }
-        override fun drain() = Unit
-        override fun cut() = Unit
-        override fun close() { closed = true }
-    }
 
     private class FakeHost : CallHost {
         @Volatile var running: CallTask? = null
@@ -52,43 +33,13 @@ class LiveCallTest {
         override suspend fun answer(answer: String) = if (approval) AnswerResult.NEEDS_TAP else AnswerResult.TAKEN.also { done += "answer $answer" }
     }
 
-    /** One connection as Google sees it. [ready] false leaves the setup unanswered. */
-    private inner class Line(private val ready: Boolean = true) : WebSocketListener() {
-        val sent = LinkedBlockingQueue<String>()
-        lateinit var socket: WebSocket
-        override fun onOpen(webSocket: WebSocket, response: Response) { socket = webSocket }
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            sent += text
-            if ("\"setup\"" in text && ready) webSocket.send("""{"setupComplete":{}}""")
-        }
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
-
-        fun waitFor(part: String): String {
-            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
-            while (System.nanoTime() < end) sent.poll(50, TimeUnit.MILLISECONDS)?.let { if (part in it) return it }
-            throw AssertionError("nothing sent with $part")
-        }
-
-        fun heard(words: String) = socket.send("""{"serverContent":{"inputTranscription":{"text":"$words"}}}""")
-        fun says(words: String, ends: Boolean = true) {
-            socket.send("""{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":"${Base64.getEncoder().encodeToString(ByteArray(4))}"}}]},"outputTranscription":{"text":"$words"}}}""")
-            if (ends) socket.send("""{"serverContent":{"turnComplete":true}}""")
-        }
-        fun calls(tool: String, vararg args: Pair<String, String>) =
-            socket.send("""{"toolCall":{"functionCalls":[{"id":"c1","name":"$tool","args":{${args.joinToString { "\"${it.first}\":\"${it.second}\"" }}}}]}}""")
-    }
-
-    private fun line(ready: Boolean = true) = Line(ready).also { google.enqueue(MockResponse.Builder().webSocketUpgrade(it).build()) }
-
-    @Before fun open() = google.start()
-
     @After fun close() {
         scope.cancel()
         google.close()
     }
 
     private fun call(mode: MicMode = MicMode.ALWAYS_OPEN, times: LiveCall.Times = this.times, greet: Boolean = false, words: List<String> = emptyList()) =
-        LiveCall(LiveCall.Config("test-key", LiveModel.GEMINI_4_LIVE, "Achird", mode, "computer", vocabulary = words), audio, host, scope, google.url("/live").toString(), times)
+        LiveCall(LiveCall.Config("test-key", LiveModel.GEMINI_4_LIVE, "Achird", mode, "computer", vocabulary = words), audio, host, scope, google.url, times)
             .also { it.start(greet) }
 
     private fun until(what: String, check: () -> Boolean) {
@@ -97,18 +48,18 @@ class LiveCallTest {
     }
 
     @Test fun `AURA greets, and the key is in a header, not in the address`() {
-        val google1 = line()
+        val google1 = google.line()
         val call = call(greet = true)
         assertTrue("just started" in google1.waitFor("clientContent"))
         google1.says("Good evening.")
         until("the greeting is played") { audio.played.size == 1 && !call.state.value.speaking && call.state.value.caption == "Good evening." }
-        val request = google.takeRequest()
+        val request = google.server.takeRequest()
         assertEquals("test-key", request.headers["x-goog-api-key"])
         assertFalse("test-key" in request.url.toString())
     }
 
     @Test fun `a task is started and its result is spoken`() {
-        val line = line()
+        val line = google.line()
         val call = call()
         until("open") { audio.mic != null }
         line.heard("Set an alarm for 7")
@@ -122,8 +73,26 @@ class LiveCallTest {
         assertTrue("[AURA] Finished: alarm set for 7:00." in line.waitFor("clientContent"))
     }
 
+    @Test fun `what a tool did is told after the turn, so a request is acknowledged exactly once`() {
+        val line = google.line()
+        call(times = times.copy(answer = 5_000))
+        until("open") { audio.mic != null }
+        line.heard("Set an alarm for 7")
+        line.calls("start_task", "request" to "Set an alarm for 7")
+        until("started") { host.done.isNotEmpty() }
+        line.says("On it.")
+        assertTrue("SILENT" in line.waitFor("toolResponse"))
+        until("played") { audio.played.isNotEmpty() }
+        line.heard("Make it 8")
+        line.calls("change_task", "change" to "Make it 8")
+        until("changed") { host.done.size == 2 }
+        assertFalse(line.sent.any { "toolResponse" in it })
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        assertTrue("WHEN_IDLE" in line.waitFor("toolResponse"))
+    }
+
     @Test fun `news waits until nobody talks, and newer news replaces it`() {
-        val line = line()
+        val line = google.line()
         val call = call(times = times.copy(pause = 700))
         until("open") { audio.mic != null }
         line.heard("I was going to")
@@ -137,7 +106,7 @@ class LiveCallTest {
     }
 
     @Test fun `a task is refused when the person has not spoken since the news`() {
-        val line = line()
+        val line = google.line()
         val call = call()
         until("open") { audio.mic != null }
         line.heard("Read me that page")
@@ -151,7 +120,7 @@ class LiveCallTest {
 
     @Test fun `an approval is not answered by voice`() {
         host.approval = true
-        val line = line()
+        val line = google.line()
         val call = call()
         until("open") { audio.mic != null }
         call.question("Send to Joyboy?", listOf("Send", "Cancel"), needsTap = true)
@@ -164,7 +133,7 @@ class LiveCallTest {
 
     @Test fun `stop pauses without the model, and a task named stop does not`() {
         host.running = CallTask("Order a pizza")
-        val line = line()
+        val line = google.line()
         call()
         until("open") { audio.mic != null }
         line.heard("Stop ")
@@ -179,7 +148,7 @@ class LiveCallTest {
 
     @Test fun `a second task is told that the first still runs`() {
         host.running = CallTask("Order a pizza")
-        val line = line()
+        val line = google.line()
         call()
         until("open") { audio.mic != null }
         line.heard("Play jazz")
@@ -189,16 +158,16 @@ class LiveCallTest {
     }
 
     @Test fun `a closed mic lets the link go, and a press brings it back with the first words`() {
-        val first = line()
+        val first = google.line()
         val call = call(MicMode.PUSH_TO_TALK)
         until("open") { call.state.value.phase == CallPhase.OPEN }
         first.socket.send("""{"sessionResumptionUpdate":{"newHandle":"h7","resumable":true}}""")
         first.socket.close(1008, "Session closed due to client inactivity.")
         Thread.sleep(300)
-        assertEquals(1, google.requestCount)
+        assertEquals(1, google.server.requestCount)
         assertEquals(CallPhase.OPEN, call.state.value.phase)
 
-        val second = line()
+        val second = google.line()
         call.press()
         until("mic open") { audio.mic != null }
         audio.mic!!(byteArrayOf(1, 2, 3, 4))
@@ -211,23 +180,23 @@ class LiveCallTest {
     }
 
     @Test fun `news brings back a link that was let go`() {
-        val first = line()
+        val first = google.line()
         val call = call(MicMode.PUSH_TO_TALK)
         until("open") { call.state.value.phase == CallPhase.OPEN }
         first.socket.close(1008, "Session closed due to client inactivity.")
         Thread.sleep(200)
-        val second = line()
+        val second = google.line()
         call.tell("result", "Done.")
         assertTrue("[AURA] Done." in second.waitFor("clientContent"))
     }
 
     @Test fun `a refused handle connects fresh`() {
-        val first = line()
+        val first = google.line()
         val call = call()
         until("open") { call.state.value.phase == CallPhase.OPEN }
         first.socket.send("""{"sessionResumptionUpdate":{"newHandle":"h-old","resumable":true}}""")
-        val refusing = line(ready = false)
-        val third = line()
+        val refusing = google.line(ready = false)
+        val third = google.line()
         first.socket.close(1011, "Internal error encountered.")
         assertTrue("h-old" in refusing.waitFor("\"setup\""))
         refusing.socket.close(1008, "Session not found")
@@ -236,8 +205,8 @@ class LiveCallTest {
     }
 
     @Test fun `refused words are left out the next time`() {
-        val refusing = line(ready = false)
-        val second = line()
+        val refusing = google.line(ready = false)
+        val second = google.line()
         call(words = listOf("Spotify"))
         assertTrue("Spotify" in refusing.waitFor("\"setup\""))
         refusing.socket.close(1007, "Request contains an invalid argument.")
@@ -245,23 +214,23 @@ class LiveCallTest {
     }
 
     @Test fun `a quota error ends the call with the reason, and is not tried again`() {
-        google.enqueue(MockResponse(code = 429))
+        google.server.enqueue(MockResponse(code = 429))
         val call = call()
         until("ended") { call.state.value.phase == CallPhase.ENDED }
         assertEquals(LiveProblem.QUOTA.message, call.state.value.trouble)
         assertTrue(audio.closed)
-        assertEquals(1, google.requestCount)
+        assertEquals(1, google.server.requestCount)
     }
 
     @Test fun `a network that stays away ends the call`() {
-        repeat(6) { google.enqueue(MockResponse(code = 503)) }
+        repeat(6) { google.server.enqueue(MockResponse(code = 503)) }
         val call = call()
         until("ended") { call.state.value.phase == CallPhase.ENDED }
         assertEquals(LiveProblem.LOST.message, call.state.value.trouble)
     }
 
     @Test fun `a forgotten call hangs up, but not while a task runs`() {
-        line()
+        google.line()
         host.running = CallTask("A long one")
         val call = call(times = times.copy(forgotten = 200))
         until("open") { call.state.value.phase == CallPhase.OPEN }
@@ -274,7 +243,7 @@ class LiveCallTest {
     }
 
     @Test fun `pressing to talk cuts AURA off, and the rest of that reply is not played`() {
-        val line = line()
+        val line = google.line()
         val call = call(MicMode.PUSH_TO_TALK)
         until("open") { call.state.value.phase == CallPhase.OPEN }
         line.says("Once upon a time", ends = false)
@@ -288,7 +257,7 @@ class LiveCallTest {
     }
 
     @Test fun `goodbye is heard before the call ends`() {
-        val line = line()
+        val line = google.line()
         val call = call()
         until("open") { audio.mic != null }
         line.heard("That is all, bye")

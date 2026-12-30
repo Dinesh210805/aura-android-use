@@ -26,6 +26,15 @@ application {
     mainClass.set("com.aura.desktop.MainKt")
 }
 
+val WEBRTC = "1.0.2"
+
+/** The name webrtc-java gives this system's native jar, or null when it has none. */
+fun webRtcSystem(): String? {
+    val arch = when (System.getProperty("os.arch")) { "amd64", "x86_64" -> "x86_64"; "aarch64" -> "aarch64"; else -> return null }
+    val os = System.getProperty("os.name").lowercase()
+    return when { "windows" in os -> "windows-$arch"; "mac" in os -> "macos-$arch"; "linux" in os -> "linux-$arch"; else -> null }
+}
+
 dependencies {
     implementation(project(":agent-core"))
     implementation(compose.desktop.currentOs)
@@ -40,6 +49,9 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.17.0")
     // The text of attached PDFs.
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
+    // Echo cancelling for a voice call; the native part is one jar per system.
+    implementation("dev.onvoid.webrtc:webrtc-java:$WEBRTC")
+    webRtcSystem()?.let { runtimeOnly("dev.onvoid.webrtc:webrtc-java:$WEBRTC:$it") }
     // The libraries log through slf4j; the run log is AURA's own.
     runtimeOnly("org.slf4j:slf4j-nop:2.0.13")
 

@@ -6,14 +6,14 @@ package com.aura.aura_ui.voice.live
  */
 enum class LiveProblem(val message: String?) {
     /** Trying again cannot help until the person changes something. */
-    QUOTA("Your Gemini key has reached its limit for this Live model. Pick another Live model in Voice settings, or try again later."),
+    QUOTA("Your Gemini key has reached its limit for this Live model. Pick another Live model in Settings, or try again later."),
     KEY("Google did not accept your Gemini key. Check it in API keys."),
 
     /** The server heard nothing for two minutes. Expected with the mic closed. */
     IDLE(null),
 
     /** The server refused something in the setup: an old handle, or an optional field. */
-    REFUSED("Gemini Live refused the call. Pick another Live model in Voice settings, or try again later."),
+    REFUSED("Gemini Live refused the call. Pick another Live model in Settings, or try again later."),
 
     /** The network, or Google restarting a server. */
     LOST("AURA lost the connection to Gemini Live. Check the internet and call again."),

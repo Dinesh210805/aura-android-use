@@ -1,6 +1,6 @@
 # AURA on the desktop
 
-> **Last reviewed:** 2026-12-29. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
 
 The agent from [`:agent-core`](../agent-core/README.md) in a window and a terminal. It is the same agent
 the Android app runs, without the phone's screen. It does not control PC apps.
@@ -24,6 +24,13 @@ Start [`aura-mcp-connect`](../../aura-mcp-connect/README.md) on this PC and pair
 tools then appear on their own, and Settings shows "Connected". A phone app too old to send what is on
 its screen makes AURA ask before each press.
 
+## Talk with AURA
+The round AURA button in the message box starts a voice call with Gemini Live. It needs a Gemini key, whichever
+provider the agent uses. Requests go to the open chat, and AURA says the result aloud. A click on the mic mutes it;
+Ctrl+Space does the same, and is the button to hold in push to talk. An approval is answered with a click, never by
+voice. Settings > Voice calls has the microphone, the Live model and the voice. The sound goes through the system's
+default microphone and speakers.
+
 ## Where data is kept
 `%APPDATA%/AURA` on Windows, `~/.aura-desktop` elsewhere; `--data <folder>` picks another place. Keys are
 encrypted with Windows' own encryption (DPAPI). Other systems have no safe store here, so there keys come only from the
@@ -38,6 +45,8 @@ environment.
 | `DesktopStores.kt`, `DesktopDatabase.kt` | Settings, encrypted keys, the marks of running tasks (`running/`, one file per chat, so a task AURA died in can be offered again) and the database. |
 | `DesktopAttachments.kt`, `DesktopTools.kt`, `DesktopSchedules.kt`, `DesktopConnectors.kt` | Files, web search, schedules and the idle review (only while AURA is open; one program at a time runs them) and browser sign-in. |
 | `BridgePhoneSource.kt` | The phone, through `aura-mcp-connect`. |
+| `PcCalls.kt` | The call of the window, one at a time, and `ChatCallHost`: the open chat doing its work. The call itself is `LiveCall` in `:agent-core`, the same as on the phone. |
+| `PcCallAudio.kt`, `EchoCanceller.kt` | The PC's microphone and speakers for a call. WebRTC takes AURA's own voice out of what the microphone hears, so the person can talk over it without headphones. |
 | `WindowsVoice.kt` | Reads a reply aloud in Windows' own voice, through PowerShell. The reply goes in on standard input, so it cannot run as a command. |
 | `ui/Window.kt` | The window, its tray icon, what is in view (`Desk`) and the routes the PC has a page for. The chat and the agent's pages are the phone's, from [`shared-ui/`](../shared-ui/README.md). |
 | `ui/Settings.kt` | The list called Settings: rows that open the shared pages, and whether the phone is connected. |
@@ -47,5 +56,6 @@ environment.
 ## Tests
 `./gradlew :desktop:test` runs the real engine and database against a local fake provider
 (`FakeProvider.kt`). A test builds its core with `testCore`, never with the default bridge address: a real bridge may be
-listening there with a real phone behind it. `WindowTest` (the chat), `PagesTest` (memory, skills, schedules, run logs) and `SettingsTest` click through the window, set up by `DeskTest`, and write pictures of each page, light and
+listening there with a real phone behind it. `WindowTest` (the chat), `PagesTest` (memory, skills, schedules, run logs), `SettingsTest` and `PcCallsTest` (a call, with
+`FakeLive` as Google) click through the window, set up by `DeskTest`, and write pictures of each page, light and
 dark, to `desktop/build/window/`. Look at them after a change to `ui/`.

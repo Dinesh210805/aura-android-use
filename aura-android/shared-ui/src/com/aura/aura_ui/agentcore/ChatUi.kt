@@ -121,6 +121,7 @@ import dev.chrisbanes.haze.rememberHazeState
  * @param onVoice opens the voice surface; null hides the voice button.
  * @param enterSends Enter sends and Shift+Enter starts a new line, for a real keyboard.
  * @param notice what is wrong on this device, under the top bar.
+ * @param call the call bar while a call is open, over the message box.
  * @param ideas things to ask, on the empty chat's card; a pick puts its text in the composer.
  */
 @Composable
@@ -131,6 +132,7 @@ fun ChatPage(
     onVoice: (() -> Unit)? = null,
     enterSends: Boolean = false,
     notice: @Composable () -> Unit = {},
+    call: @Composable () -> Unit = {},
     ideas: @Composable (onPrompt: (String) -> Unit) -> Unit,
 ) {
     val aura = LocalAura.current
@@ -257,6 +259,7 @@ fun ChatPage(
                         chat.send(KEEP_GOING, emptyList())
                     }
                 }
+                call()
                 Composer(
                     text = draft,
                     onText = { draft = it },

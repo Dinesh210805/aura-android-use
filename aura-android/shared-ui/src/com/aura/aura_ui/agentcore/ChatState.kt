@@ -9,7 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -73,6 +75,14 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
     private fun update(id: String, change: (ChatRun) -> ChatRun) = runs.update { it + (id to change(it[id] ?: ChatRun())) }
 
     val current: StateFlow<String?> = threadId
+
+    /** A request this screen ran to its end, and what AURA answered. */
+    class Finished(val request: String, val reply: String)
+
+    private val _finished = MutableSharedFlow<Finished>(extraBufferCapacity = 8)
+
+    /** Not told for a task the user stopped, or one handed to another surface, which tells it itself. */
+    val finished: SharedFlow<Finished> get() = _finished
 
     val chats = ChatListState(core, scope)
 
@@ -262,6 +272,7 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
             val before = jobs[id].orEmpty().filter { it.isActive }
             if (before.isEmpty()) update(id) { ChatRun(running = true, goal = goal != null) }
             jobs[id] = before + launch {
+                var reply: String? = null
                 try {
                     core.send(id, text, files, handOffScreen = screen?.isOn() == true, stream = true).collect { event ->
                         when (event) {
@@ -273,14 +284,16 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
                             // Work on the screen happens on the other surface, where it can be watched and paused.
                             is AgentEvent.TurnEnded -> when (event.end) {
                                 TurnEnd.HANDED_OFF -> screen?.handOff(id, text)
-                                TurnEnd.LIMIT -> update(id) { it.copy(outOfTime = true) }
-                                else -> Unit
+                                TurnEnd.LIMIT -> { reply = event.message; update(id) { it.copy(outOfTime = true) } }
+                                TurnEnd.CANCELLED -> Unit
+                                else -> reply = event.message ?: "It could not be finished."
                             }
                             // The written reply is in the transcript now; the live copy goes.
                             is AgentEvent.AssistantText -> update(id) { it.copy(live = null) }
                             is AgentEvent.Card, is AgentEvent.UserPromptRequested -> Unit
                         }
                     }
+                    reply?.let { _finished.tryEmit(Finished(text, it)) }
                 } finally {
                     val self = coroutineContext[Job]
                     val waiting = jobs[id].orEmpty().any { it.isActive && it !== self }

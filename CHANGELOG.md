@@ -11,6 +11,9 @@ The desktop bridge, `aura-mcp-connect`, has its own versions on
 
 Work in progress on `main`. See the [roadmap](README.md#roadmap).
 
+- **Talk with AURA like on a phone call.** With Gemini Live, AURA answers at once, you can talk over it,
+  and you can keep talking while it works. Keep the microphone always open, open between tasks, or
+  push to talk. The desktop app has the same call.
 - **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
   Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message
   you asked for. Bypass never asks for permission. Pick one on the agent page.

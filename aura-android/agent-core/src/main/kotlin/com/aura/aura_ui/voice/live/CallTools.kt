@@ -124,7 +124,8 @@ internal object CallTools {
 
     private suspend fun control(said: String, host: CallHost): Result {
         val action = TaskAction.entries.firstOrNull { it.name.equals(said, ignoreCase = true) } ?: return Result("Say pause, resume or cancel.")
-        host.task() ?: return Result("No task is running.")
+        // "Wait" is mostly said to the voice, which has stopped by then: not worth a word about tasks.
+        host.task() ?: return Result("No task is running.", routine = action == TaskAction.PAUSE)
         return if (host.control(action)) Result("Done: ${action.name.lowercase()}.", routine = true) else Result("That is not possible here. A running task can be cancelled.")
     }
 

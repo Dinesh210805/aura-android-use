@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
@@ -53,6 +60,7 @@ import com.aura.aura_ui.agentcore.ChatDrawer
 import com.aura.aura_ui.agentcore.ChatPage
 import com.aura.aura_ui.agentcore.ChatState
 import com.aura.aura_ui.platform.DesktopPlatform
+import com.aura.aura_ui.presentation.components.CallBar
 import com.aura.aura_ui.presentation.components.LocalBack
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
 import com.aura.aura_ui.presentation.navigation.LocalHasRoute
@@ -68,7 +76,11 @@ import com.aura.aura_ui.presentation.screens.settings.ApiKeysScreen
 import com.aura.aura_ui.presentation.screens.settings.AppearanceScreen
 import com.aura.aura_ui.ui.theme.AuraUITheme
 import com.aura.aura_ui.ui.theme.LocalAura
+import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.ui.theme.glass
+import com.aura.aura_ui.voice.live.LiveCall
 import com.aura.desktop.DesktopCore
+import com.aura.desktop.PcCalls
 import java.awt.Dimension
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -83,17 +95,37 @@ fun openWindow(core: DesktopCore) = application {
         core.onScheduled = { title, text, _ -> tray.sendNotification(Notification(title, text)) }
         core.keepSchedules()
     }
-    fun close() = scope.launch { DesktopPlatform.readAloud?.stop(); desk.chat.close(); exitApplication() }
+    fun close() = scope.launch { DesktopPlatform.readAloud?.stop(); desk.calls.dismiss(); desk.chat.close(); exitApplication() }
     Tray(Mark, tray, "AURA", menu = { Item("Quit AURA", onClick = { close() }) })
-    Window(onCloseRequest = { close() }, rememberWindowState(size = DpSize(1120.dp, 780.dp)), title = "AURA", icon = Mark) {
+    Window(onCloseRequest = { close() }, rememberWindowState(size = DpSize(1120.dp, 780.dp)), title = "AURA", icon = Mark, onPreviewKeyEvent = desk::micKey) {
         LaunchedEffect(Unit) { window.minimumSize = Dimension(760, 520) }
         AuraUITheme { DeskView(desk) }
     }
 }
 
 /** What the window has open: the chat, and the pages opened over it, newest last. */
-class Desk(val core: DesktopCore, scope: CoroutineScope) {
+class Desk(val core: DesktopCore, scope: CoroutineScope, makeCalls: (ChatState) -> PcCalls = { PcCalls(core, it, scope) }) {
     val chat = ChatState(core, scope)
+    val calls = makeCalls(chat)
+    private var micKeyDown = false
+
+    /** Ctrl+Space is the mic button on the keyboard, held or tapped. True when the key was for it. */
+    fun micKey(event: KeyEvent): Boolean {
+        if (event.key != Key.Spacebar) return false
+        val call = calls.current.value ?: return false
+        return when {
+            // Held keys repeat; only the first press counts. Ctrl may be let go first.
+            event.type == KeyEventType.KeyDown && event.isCtrlPressed -> { if (!micKeyDown) call.press(); micKeyDown = true; true }
+            event.type == KeyEventType.KeyUp && micKeyDown -> { micKeyDown = false; call.release(); true }
+            else -> micKeyDown
+        }
+    }
+
+    /** Calls AURA, or opens the page to add the key a call needs. */
+    fun talk() {
+        if (!calls.start()) open(AuraRoutes.apiKeys(LlmEndpointCatalog.GEMINI_ID))
+    }
+
     val agentPages = PagesState(core, scope) { id, url, open -> core.oauth.status.value = signIn(core.oauth, id, url, open) }
     private val pages = mutableStateListOf<String>()
 
@@ -129,7 +161,7 @@ class Desk(val core: DesktopCore, scope: CoroutineScope) {
         private val ROUTES = setOf(
             AuraRoutes.SETTINGS, AuraRoutes.CHATS, AuraRoutes.RUN_LOGS, AuraRoutes.RUN_LOGS_KEEP, AuraRoutes.SCHEDULES,
             AuraRoutes.AGENT_MEMORY, AuraRoutes.AGENT_SKILLS, AuraRoutes.AGENT_CONNECTORS,
-            AuraRoutes.AGENT, AuraRoutes.AGENT_BRAIN, AuraRoutes.SETTINGS_APPEARANCE,
+            AuraRoutes.AGENT, AuraRoutes.AGENT_VOICE, AuraRoutes.AGENT_BRAIN, AuraRoutes.SETTINGS_APPEARANCE,
             AuraRoutes.SETTINGS_PRIVACY, AuraRoutes.SETTINGS_TERMS, AuraRoutes.SETTINGS_LICENSES,
         )
 
@@ -161,7 +193,11 @@ fun DeskView(desk: Desk) = CompositionLocalProvider(LocalHasRoute provides Desk:
 private fun Page(desk: Desk) {
     val pages = desk.agentPages
     when (val route = desk.route) {
-        null -> ChatPage(desk.chat, desk::open, enterSends = true) { onPrompt -> Ideas(onPrompt) }
+        null -> {
+            val call by desk.calls.current.collectAsState()
+            ChatPage(desk.chat, desk::open, onVoice = desk::talk.takeIf { call == null }, enterSends = true, call = { call?.let { Call(it, desk.calls::dismiss) } }) { onPrompt -> Ideas(onPrompt) }
+        }
+        AuraRoutes.AGENT_VOICE -> VoiceCallsPage(desk.core) { desk.calls.micMode(it) }
         AuraRoutes.SETTINGS -> SettingsPage(desk.core, desk::open)
         AuraRoutes.CHATS -> AllChatsPage(desk.chat.chats, desk::openChat)
         AuraRoutes.RUN_LOGS -> RunLogsPage(pages, onOpen = { desk.open(AuraRoutes.runLog(it)) }, onKeep = { desk.open(AuraRoutes.RUN_LOGS_KEEP) })
@@ -180,6 +216,14 @@ private fun Page(desk: Desk) {
             ApiKeysScreen(desk.core, preselect = route.substringAfter("provider=", "").ifEmpty { null }, onSaved = desk.core::useProviderWithKey)
         } else RunDetailPage(pages, route.removePrefix(RUN_LOG), onDeleted = desk::back)
     }
+}
+
+/** The open call, over the message box. */
+@Composable
+private fun Call(call: LiveCall, onEnd: () -> Unit) {
+    val state by call.state.collectAsState()
+    val level by call.level.collectAsState()
+    CallBar(state, { level }, call, onEnd, Modifier.padding(horizontal = 12.dp, vertical = 4.dp).glass(AuraShape.Pill).padding(horizontal = 10.dp, vertical = 8.dp))
 }
 
 /** Things to ask that need no phone. */

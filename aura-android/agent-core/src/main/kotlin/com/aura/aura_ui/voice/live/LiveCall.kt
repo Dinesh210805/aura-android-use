@@ -151,6 +151,7 @@ class LiveCall(
     /** Drop the rest of a reply that was cut here, until the server ends it. */
     private var dropping = false
     private var replyClosed = true
+    private var turnsEnded = 0
 
     /** The reply being played; anything queued for another number is stale. */
     @Volatile private var reply = 0
@@ -305,6 +306,7 @@ class LiveCall(
                 else if (!replyClosed) speaker.trySend(Sound(reply, null))
                 replyClosed = true
                 saidClosed = true
+                turnsEnded++
             }
             is CallEvent.ToolCall -> runTool(event)
             CallEvent.GoAway -> renewLink = true
@@ -322,13 +324,15 @@ class LiveCall(
         lastHeard = now()
         waitForAnswerUntil = now() + times.answer
         _state.update { it.copy(caption = heard.toString().trim(), byPerson = true, trouble = null) }
-        // "Stop" must work even when the model is slow or wrong. Pausing is safe to do twice.
+        // "Stop" must work even when the model is slow or wrong. Pausing is safe to do twice; where nothing
+        // can be paused, "stop" ends the task and "wait" does not.
         stopWord?.cancel()
         stopWord = post {
             delay(times.settle)
             val command = VoiceControl.parse(heard.toString())
-            if (command == VoiceControl.Command.PAUSE || command == VoiceControl.Command.STOP) {
-                if (host.task()?.paused == false) host.control(TaskAction.PAUSE)
+            val stop = command == VoiceControl.Command.STOP
+            if ((stop || command == VoiceControl.Command.PAUSE) && host.task()?.paused == false) {
+                if (!host.control(TaskAction.PAUSE) && stop) host.control(TaskAction.CANCEL)
             }
         }
     }
@@ -341,20 +345,27 @@ class LiveCall(
         _state.update { it.copy(caption = said.toString().trim(), byPerson = false) }
     }
 
+    /**
+     * Why the result waits for the end of the turn: only then is it known whether the model has said "On it".
+     * Told sooner it says so twice, or, told to stay silent, not at all.
+     */
     private fun runTool(call: CallEvent.ToolCall) {
         val from = link
+        val turn = turnsEnded
         toolsRunning++
         post {
             try {
                 val deadline = now() + times.transcript
-                while (call.name in CallTools.NEEDS_THE_PERSON && !personSpoke && now() < deadline) delay(TRANSCRIPT_POLL)
+                while (call.name in CallTools.NEEDS_THE_PERSON && !personSpoke && now() < deadline) delay(POLL)
                 val result = CallTools.run(call, host, personSpoke)
                 AuraLog.i(TAG, "${call.name}: ${result.text.substringBefore('.')}")
+                if (call.name == CallTools.END) endAfterReply = true
+                val turnOver = now() + times.answer
+                while (turnsEnded == turn && link === from && now() < turnOver) delay(POLL)
                 val silent = result.routine && saidSincePerson
                 if (link === from) from?.socket?.send(CallWire.toolResponse(call, result.text, silent))
                 if (!silent) waitForAnswerUntil = now() + times.answer
                 if (call.name == CallTools.END) {
-                    endAfterReply = true
                     delay(times.goodbye)
                     if (!_state.value.speaking) end(null)
                 }
@@ -504,7 +515,7 @@ class LiveCall(
         private const val NORMAL = 1000
         private const val MAX_LOSSES = 5
         private const val MAX_NEWS = 4_000
-        private const val TRANSCRIPT_POLL = 50L
+        private const val POLL = 50L
 
         /** Five seconds of what the mic hears, kept while there is no link. */
         private const val MAX_BACKLOG = 5 * CallWire.INPUT_RATE * 2

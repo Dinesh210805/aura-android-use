@@ -1,6 +1,6 @@
 # shared-ui
 
-> **Last reviewed:** 2026-12-29. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
 
 The screens the phone app and the desktop app both show. It is a folder, not a Gradle module: `:app` and `:desktop`
 each compile `src/` with `srcDir`, so a change here reaches both.
@@ -19,13 +19,14 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 | `agentcore/` | The chat and the agent's pages; files below. |
 | `presentation/screens/` | `AgentHubScreen` (the agent's settings; an app adds its own background rows), `ProviderSettingsScreen` (provider and model), `ApiKeysScreen`, `AppearanceScreen`, and the legal pages. The list called Settings is each app's own. |
 | `presentation/screens/trace/` | `TraceFormatting`: a stored payload as readable text. |
-| `presentation/components/` | Page frame, sections, rows, switches, buttons. Used by every page. |
+| `presentation/screens/settings/CallSettingsSections.kt` | The microphone, Live model and voice of a call; each app puts them on its own voice page. |
+| `presentation/components/` | Page frame, sections, rows, switches, buttons. Used by every page. `CallBar.kt` is the bar of a voice call: hang up, the voice as a ribbon with the last words, and the mic button. |
 
 ### `agentcore/`
 | File | What |
 |---|---|
 | `ChatState.kt` | The chat without its looks: the open thread, each chat's running task, the model in use. A plain class over `AppCore`; the phone holds it in `ChatViewModel`, the PC in `Desk`. |
-| `ChatUi.kt` | `ChatPage`: greeting, transcript, glass composer with the model picker and the `/` menu above it. The app says whether the list of chats is behind a button, whether Enter sends, and what to suggest on the empty chat. |
+| `ChatUi.kt` | `ChatPage`: greeting, transcript, glass composer with the model picker and the `/` menu above it. The app says whether the list of chats is behind a button, whether Enter sends, and what to suggest on the empty chat, and draws its call bar above the message box. |
 | `CodeBlocks.kt` | ``` fences in a reply (`blocks`, in `:agent-core`) drawn monospace, scrolling sideways, each with its own copy button. |
 | `ChatAttachments.kt` | Attachments in the chat: image thumbnails and file chips with type icons, in the composer (× removes one) and in the sent bubble; a tap opens the image full screen or the file in its app. Pictures decode off the main thread at display size into a 16 MB cache keyed by URI. |
 | `ChatFind.kt` | Find in chat: the search button in the top bar opens a bar that steps through the user's and AURA's messages holding the words, newest first; the transcript scrolls to and tints the match. |

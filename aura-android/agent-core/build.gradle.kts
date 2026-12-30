@@ -29,6 +29,9 @@ dependencies {
     // Built into Android; a library everywhere else.
     implementation("org.json:json:20230618")
 
+    // The fake Live server, which the tests of :desktop use too.
+    testFixturesImplementation("com.squareup.okhttp3:mockwebserver3:5.2.1")
+
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")

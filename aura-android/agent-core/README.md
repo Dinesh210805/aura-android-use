@@ -1,6 +1,6 @@
 # agent-core
 
-> **Last reviewed:** 2026-12-29. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
 
 The agent, with no Android in it. The Android app (`:app`) and the desktop app (`:desktop`) both run
 this code, so a fix here reaches both. It is a plain Kotlin/JVM module: an Android import does not
@@ -26,6 +26,8 @@ How a turn runs and the safety rules are in
 | `agentcore` | The agent; files below. |
 | `agent` | `DestructiveGoal`: requests to wipe the user's data, refused before a run starts. |
 | `agent.llm` | Providers: the catalog, clients, and per-provider wire fixes behind `ProviderRegistry`. |
+| `voice.live` | A voice call with Gemini Live; files below. |
+| `services` | `VoiceControl`: tells a spoken "stop" from a task such as "stop the music". |
 | `agent.mcpbridge` | Tool schemas, connector sign-in helpers, and `McpEnvelopeText` (an MCP result's text for a reader). |
 | `mcp.bridge` | `ProviderKeyStore` (keys and model choice), `CustomEndpointStore`, and `AppWebSearchBridge` (Tavily). |
 | `agent.memory` | `EncryptedJsonStore`, and the scrubbers that keep personal details out of stored text. |
@@ -81,3 +83,19 @@ How a turn runs and the safety rules are in
 
 Tests: `./gradlew :agent-core:test`. `src/testFixtures` holds fake tools that the other modules' tests
 use too. Tests that need the phone's database run in `:app` with Robolectric.
+
+### `voice.live`
+Gemini Live holds the conversation and never does the work: it hands a request to the agent with a tool and
+is told what came of it in a text turn that starts with `[AURA]`. Each app gives `LiveCall` a `CallAudio` (its microphone
+and speakers) and a `CallHost` (what carries out the work).
+
+| File | What |
+|---|---|
+| `LiveCall.kt` | One call: the link and its reconnects, playing and cutting replies, when news may be told, "stop" without the model. |
+| `CallTools.kt` | What Live is told, its tools, and `CallHost`. A tool that acts is refused unless the person has spoken since the last news; an approval is never answered by voice. |
+| `CallMic.kt` | When the microphone is open: the three modes, what mutes it by itself, holding and tapping. Pure. |
+| `CallWire.kt` | The WebSocket's messages. Pure. |
+| `CallSettings.kt`, `LiveVoices.kt` | The user's choices, and the voices to choose from. |
+| `LiveProblem.kt` | Why the link closed, and what to tell the person. |
+
+`FakeLive` in the test fixtures is a local server that plays Google's part, for the tests of every module.

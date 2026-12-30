@@ -154,6 +154,14 @@ So the history is trimmed at 16,000 tokens down to 8,000, instead of at 25,000: 
 turn, and 8,000 is still dozens of turns. A pause of 0.7 s inside a sentence was taken as its end once,
 so the wait is 0.8 s, the longest Google recommends.
 
+What a tool did is sent only when the model's turn has ended. `gemini-4-live` often calls the tool first and
+speaks after; told "Started" at once it acknowledged twice, or, with `scheduling: SILENT`, not at all (4 of 4).
+`SILENT` works beside `response`, not inside it.
+
+The whole call on the PC (step 5), recorded speech and the real agent: greeting 0.5 s after connecting, a daily
+task approved by click and confirmed aloud, a web lookup told aloud, push to talk, "please hang up". Talking over a
+story cut it off after 0.37 s (4 of 4).
+
 ## Steps
 Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/aura/aura_ui/`, `P/` is
 `app/src/main/java/com/aura/aura_ui/`, `S/` is `shared-ui/src/com/aura/aura_ui/`, `D/` is
@@ -200,19 +208,19 @@ Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/a
     without the model`, `a closed mic lets the link go and a press brings it back`, `a refused handle
     connects fresh`, `a quota error ends the call with the reason`, `a forgotten call hangs up`.
 
-- [ ] **4. The bar, the mic button and the settings page, once for both apps.**
+- [x] **4. The bar, the mic button and the settings page, once for both apps.**
   - **What changes:** `S/presentation/components/CallBar.kt` (new; the ribbon moves here from
-    `VoiceAssistantOverlay.kt`), `S/presentation/screens/settings/CallSettingsSection.kt` (new).
+    `VoiceAssistantOverlay.kt`), `S/presentation/screens/settings/CallSettingsSections.kt` (new).
   - **Logic:** each button says its state aloud for TalkBack, is at least 44 dp, and holds as well as taps.
   - **Done when:** `:desktop:test` passes `CallBarTest` (new): every row of the button table, hold and tap
     in push to talk; its pictures in light and dark show no cut-off text.
 
-- [ ] **5. The call on the PC.**
-  - **What changes:** `D/PcCallAudio.kt`, `D/ChatCallHost.kt` (new), `D/ui/Window.kt`, `D/ui/Settings.kt`,
+- [x] **5. The call on the PC.**
+  - **What changes:** `D/PcCallAudio.kt`, `D/EchoCanceller.kt`, `D/PcCalls.kt` (new), `D/ui/Window.kt`, `D/ui/Settings.kt`,
     `D/DesktopCore.kt`, `S/agentcore/ChatState.kt` (says when a chat's work ended, and with what),
     `S/agentcore/ChatUi.kt` (a slot for the bar), `desktop/build.gradle.kts`, `THIRD_PARTY_NOTICES.md`.
   - **Logic:** the agent on the PC cannot be paused, so "pause" is refused and "stop" ends the task.
-  - **Done when:** `:desktop:test` passes `ChatCallHostTest` and `EchoTest` (new; a delayed copy of what
+  - **Done when:** `:desktop:test` passes `PcCallsTest` and `EchoTest` (new; a delayed copy of what
     AURA plays is at least 20 dB quieter after cancelling, and speech over it is kept). A live run with
     recorded speech, the real model and the real agent goes from the greeting to a spoken result.
 

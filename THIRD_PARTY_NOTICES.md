@@ -54,6 +54,14 @@ the repo.
 | Stream WebRTC Android (`io.getstream:stream-webrtc-android`) | Apache-2.0 (based on Google WebRTC, BSD-3-Clause) |
 | SLF4J API + NOP binding | MIT |
 
+## Runtime libraries: desktop app (`:desktop`)
+
+What it has beyond the libraries above.
+
+| Library | Licence |
+|---|---|
+| webrtc-java (`dev.onvoid.webrtc:webrtc-java`), echo cancelling in voice calls | Apache-2.0 (Google WebRTC inside: BSD-3-Clause) |
+
 ## Fonts
 
 **JetBrains Mono** and **Plus Jakarta Sans** (both SIL Open Font License 1.1) are downloaded at

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,6 +28,10 @@ import com.aura.aura_ui.presentation.components.AuraPage
 import com.aura.aura_ui.presentation.components.AuraRow
 import com.aura.aura_ui.presentation.components.AuraSection
 import com.aura.aura_ui.presentation.navigation.AuraRoutes
+import com.aura.aura_ui.presentation.screens.settings.LiveModelSection
+import com.aura.aura_ui.presentation.screens.settings.LiveVoiceSection
+import com.aura.aura_ui.presentation.screens.settings.MicModeSection
+import com.aura.aura_ui.voice.live.MicMode
 import com.aura.aura_ui.ui.theme.AppearanceStore
 import com.aura.desktop.DesktopCore
 
@@ -57,6 +62,8 @@ fun SettingsPage(core: DesktopCore, onOpen: (String) -> Unit) {
         AuraSection(title = "AI") {
             AuraRow("On-device agent", icon = Icons.Outlined.Hub, onClick = { onOpen(AuraRoutes.AGENT) })
             AuraDivider(ICON_INSET)
+            AuraRow("Voice calls", icon = Icons.Outlined.RecordVoiceOver, value = core.calls.micMode.title, onClick = { onOpen(AuraRoutes.AGENT_VOICE) })
+            AuraDivider(ICON_INSET)
             AuraRow("API keys", icon = Icons.Outlined.Key, onClick = { onOpen(AuraRoutes.apiKeys()) })
         }
         AuraSection(title = "Connections") { PhoneRow(core) }
@@ -73,6 +80,14 @@ fun SettingsPage(core: DesktopCore, onOpen: (String) -> Unit) {
             AuraRow("Open-source licences", icon = Icons.Outlined.Code, onClick = { onOpen(AuraRoutes.SETTINGS_LICENSES) })
         }
     }
+}
+
+/** The mic, the Live model and the voice of a call. [onMicMode] tells a call that is open now. */
+@Composable
+fun VoiceCallsPage(core: DesktopCore, onMicMode: (MicMode) -> Unit) = AuraPage("Voice calls") {
+    MicModeSection(core.calls, onMicMode)
+    LiveModelSection(core.calls)
+    LiveVoiceSection(core.calls)
 }
 
 /** Whether the phone is reached through `aura-mcp-connect`; a click looks again. */

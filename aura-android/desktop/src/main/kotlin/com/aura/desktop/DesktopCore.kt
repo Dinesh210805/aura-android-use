@@ -37,6 +37,7 @@ import com.aura.aura_ui.agentcore.webTools
 import com.aura.aura_ui.mcp.bridge.AppWebSearchBridge
 import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.aura_ui.voice.live.CallSettings
 import com.aura.mcp.server.SensitivePolicy
 import java.io.File
 import java.util.TimeZone
@@ -73,6 +74,9 @@ class DesktopCore(
     override val keys = ProviderKeyStore(secrets, isEncrypted = true)
     override val endpoints = CustomEndpointStore(EncryptedJsonStore(settings, isEncrypted = false, failClosedWhenUnencrypted = false))
     override val choices = AgentChoices(settings)
+
+    /** The voice, the Live model and the mic for voice calls. */
+    val calls = CallSettings(settings)
     override val models = SavedSettingsModelProvider({ keys }, endpoints::allEndpoints)
 
     override val threads = ThreadStore(dao, File(root, "screens"))

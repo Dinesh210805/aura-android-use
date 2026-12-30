@@ -55,11 +55,13 @@ abstract class DeskTest {
     private val scope = CoroutineScope(SupervisorJob() + Executor(SwingUtilities::invokeLater).asCoroutineDispatcher())
     private var dark by mutableStateOf(false)
 
+    protected open fun makeDesk(scope: CoroutineScope) = Desk(core, scope)
+
     @Before
     fun open() {
         core = testCore(folder.root)
         provider.useIn(core)
-        desk = Desk(core, scope)
+        desk = makeDesk(scope)
         rule.setContent {
             AuraUITheme(dark) { Box(Modifier.requiredSize(1000.dp, 740.dp).testTag("window")) { DeskView(desk) } }
         }
