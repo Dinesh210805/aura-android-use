@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
+import com.aura.aura_ui.agent.conversation.CompanionConfig
 import com.aura.aura_ui.agentcore.AgentChatScreen
 import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agentcore.AgentCoreDatabase
@@ -34,7 +35,9 @@ import com.aura.aura_ui.agentcore.SkillsPage
 import com.aura.aura_ui.agentcore.ThreadRow
 import com.aura.aura_ui.agentcore.TurnState
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.aura_ui.presentation.screens.CompanionScreen
 import com.aura.aura_ui.presentation.screens.ProviderSettingsScreen
+import com.aura.aura_ui.presentation.screens.VoiceSettingsScreen
 import com.aura.aura_ui.presentation.screens.agent.AgentHubScreen
 import com.aura.aura_ui.presentation.screens.legal.LicensesScreen
 import com.aura.aura_ui.presentation.screens.legal.PrivacyPolicyScreen
@@ -255,6 +258,18 @@ class PhonePicturesTest {
     }
 
     @Test fun settings() = picture("settings") { MonoSettingsScreen({}) }
+
+    @Test fun voice() {
+        key()
+        CompanionConfig(app).useGeminiLive = true
+        picture("voice") { CompanionScreen({}, {}) }
+    }
+
+    @Test fun voice_live() {
+        key()
+        CompanionConfig(app).useGeminiLive = true
+        picture("voice-live") { VoiceSettingsScreen() }
+    }
 
     @Test fun privacy() = picture("privacy") { PrivacyPolicyScreen({}) }
 

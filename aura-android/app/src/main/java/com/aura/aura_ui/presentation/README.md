@@ -3,7 +3,7 @@
 > **Keep this file current.** If you add, remove, rename or repurpose anything in this folder,
 > update this README in the same commit. A stale map is worse than no map.
 >
-> **Last reviewed:** 2026-11-18.
+> **Last reviewed:** 2026-12-30.
 
 Everything the user sees in the AURA **app** (Settings, onboarding, the MCP centre, traces, eval),
 plus the **overlay UI** the assistant draws on top of other apps. All of it is Jetpack Compose.
@@ -60,8 +60,8 @@ presentation/
 | `agent/app_maps/{pkg}` | `AppMapPage` in `agentcore/AppMapPages.kt`: one app's screens, controls and leads; delete |
 | `agent/memory` | `MemoryPage` in `AgentPages.kt` (`shared-ui/`): edit, pin and forget memories |
 | `agent/connectors` | `ConnectorsPage` in `ConnectorsUi.kt` (`shared-ui/`) |
-| `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode and Gemini key |
-| `agent/voice` | `VoiceSettingsScreen.kt`: TTS voice and previews (`res/raw/voice_preview_*`) |
+| `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode, the microphone in a call, and Gemini key |
+| `agent/voice` | `VoiceSettingsScreen.kt`: the Live model, TTS voice and previews (`res/raw/voice_preview_*`) |
 | `chats`, `run_logs`, `run_logs_keep`, `schedules` | `AllChatsPage`, `RunLogsPage`, `LogKeepPage`, `SchedulesPage` in `ChatList.kt` and `AgentPages.kt` (`shared-ui/`) |
 | `run_log/{id}` | `RunDetailPage` in `RunDetail.kt` (`shared-ui/`): one run |
 | `activity` | `McpSessionLogScreen.kt`: past sessions, newest first |
@@ -84,10 +84,10 @@ story view). Every build records, shows and exports the same full log.
 ### Overlay UI
 | File | What it does |
 |---|---|
-| `screens/VoiceAssistantOverlay.kt` | The floating prompt box: close, text field (Enter sends), AURA button; while listening, the white voice ribbon. In a voice conversation the AURA button ends it and leaves the text field; a short tip over it ("Tap to type" / "Tap to talk") shows when the box opens. Resume and Cancel sit on top of it while a run is paused. |
+| `screens/VoiceAssistantOverlay.kt` | The floating prompt box: close, text field (Enter sends), AURA button; while listening, the white voice ribbon. In a conversation on the phone's own voices the AURA button ends it and leaves the text field; a short tip over it ("Tap to type" / "Tap to talk") shows when the box opens. Resume and Cancel sit on top of it while a run is paused. During a Gemini Live call the call bar (`CallBar` in `shared-ui/`: hang up, ribbon with the last words, mic) takes its place; tapping the ribbon types, and the AURA button goes back to talking. |
 | `overlay/QuestionCardOverlay.kt` | The question card at the top when AURA's agent or an MCP client calls `ask_user`: choices, Type (opens the prompt box), Speak, Skip. Answers go to `AskUserBroker.shared`; voice conversations also ask it aloud. |
 | `overlay/AgentStatusOverlay.kt` | The strip at the top (`services/AgentStatusRegistry`): a small centered "Thinking…" pill while the model thinks, nothing while a task drives the phone, and a rounded glass card for what the person said and what AURA is saying |
-| `overlay/PausePillOverlay.kt` | Pause/stop controls, shown only while a run acts on the phone (`AgentStatusRegistry.acting`), not while it only thinks. A paused on-device run's Resume and Cancel move onto the prompt box (`PausedRunControls` in `screens/VoiceAssistantOverlay.kt`) and this window hides, so the two never overlap. The browser window reads its geometry. |
+| `overlay/PausePillOverlay.kt` | Pause/stop controls, and during a call the mic button beside Pause (the same rules and words as in the call bar), shown only while a run acts on the phone (`AgentStatusRegistry.acting`), not while it only thinks. A paused on-device run's Resume and Cancel move onto the prompt box (`PausedRunControls` in `screens/VoiceAssistantOverlay.kt`) and this window hides, so the two never overlap. The browser window reads its geometry. |
 | `overlay/RunReportOverlay.kt` | The report card when a run ends (done, partial, failed, stopped, or a remote client went quiet) or the user presses Pause on a remote run. Draws the `end_session` `report` markdown via `overlay/ReportMarkdown.kt`, else AURA's reply, else the last steps. State comes from `services/RemoteRun.kt`, which also puts remote runs on the status strip and run controls. On-device runs reach it through `agent/OnDeviceReport.kt`: from `AuraAgent.runSpike`, and from the overlay when a task it ran drove the phone (`OnDeviceReport.forTurn`, steps in the cursor's words from `services/StepPill`). AURA's own reports are drawn on the prompt box in `VoiceAssistantOverlay` (this window is for remote runs). Tasks the chat handed off get a chat card instead, and benchmark runs none. The next task closes it. |
 
 ### `components/`

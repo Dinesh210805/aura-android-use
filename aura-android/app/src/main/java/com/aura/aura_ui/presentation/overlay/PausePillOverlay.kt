@@ -1,5 +1,6 @@
 package com.aura.aura_ui.presentation.overlay
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -9,18 +10,24 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.aura.aura_ui.R
+import com.aura.aura_ui.presentation.components.micState
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.services.OverlayEvasion
 import com.aura.aura_ui.services.PausePillBehavior
+import com.aura.aura_ui.voice.live.MicLook
 
 /**
- * The run controls: a Pause button that lives at the bottom centre for the whole run, and
- * the Cancel button that joins it once paused.
+ * The run controls: a Pause button that lives at the bottom centre for the whole run, the mic beside it
+ * during a voice call, and the Cancel button that joins them once paused.
  *
  * ### What this replaced (2026-09-07)
  *
@@ -46,7 +53,13 @@ import com.aura.aura_ui.services.PausePillBehavior
  * from a service, with no Activity and therefore no lifecycle/savedState owner for a
  * `ComposeView` to attach to.
  */
-class PausePillOverlay(private val context: Context) {
+class PausePillOverlay(
+    private val context: Context,
+    private val onMicPress: () -> Unit,
+    private val onMicRelease: (cancelled: Boolean) -> Unit,
+    /** A screen reader's click, which has no length. */
+    private val onMicTap: () -> Unit,
+) {
 
     private val windowManager =
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -54,6 +67,10 @@ class PausePillOverlay(private val context: Context) {
     private var root: LinearLayout? = null
     private var primary: ImageView? = null
     private var cancel: ImageView? = null
+    private var mic: ImageView? = null
+
+    /** The mic of the open call, or null outside one. */
+    private var micLook: MicLook? = null
 
     /** Remembered so [render] is a no-op when nothing actually changed. */
     private var shown: PausePillBehavior.Controls = PausePillBehavior.Controls.HIDDEN
@@ -88,6 +105,21 @@ class PausePillOverlay(private val context: Context) {
                 cancel?.visibility = View.VISIBLE
             }
         }
+    }
+
+    /** Shows the mic beside Pause while a call is open, in the state [look]; null takes it away. */
+    fun setMic(look: MicLook?) {
+        micLook = look
+        val button = mic ?: return
+        button.visibility = if (look == null) View.GONE else View.VISIBLE
+        if (look == null) return
+        val open = look == MicLook.OPEN
+        button.setImageResource(if (open || look == MicLook.HOLD_TO_TALK) R.drawable.ic_mic else R.drawable.ic_mic_off)
+        button.imageAlpha = if (open) 255 else 150
+        (button.background as GradientDrawable).setStroke((if (open) 2 else 1).dp(), Color.parseColor(if (open) "#F2FFFFFF" else "#33FFFFFF"))
+        val (says, does) = micState(look)
+        ViewCompat.setStateDescription(button, says)
+        ViewCompat.replaceAccessibilityAction(button, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, does, null)
     }
 
     /** Take the controls off the glass so they stay out of the agent's own screenshots. */
@@ -128,6 +160,7 @@ class PausePillOverlay(private val context: Context) {
         root = null
         primary = null
         cancel = null
+        mic = null
     }
 
     private fun show() {
@@ -145,10 +178,13 @@ class PausePillOverlay(private val context: Context) {
                 return
             }
         root = view
+        setMic(micLook)
     }
 
     // ── view ───────────────────────────────────────────────────────────
 
+    // The mic's touches are not clicks: a hold matters too. A screen reader still clicks it.
+    @SuppressLint("ClickableViewAccessibility")
     private fun buildView(): LinearLayout {
         val pauseBtn = circleButton(R.drawable.ic_pause, "Pause", INK) {
             // One tap, one meaning. The old two-tap dance existed because the control could
@@ -166,10 +202,22 @@ class PausePillOverlay(private val context: Context) {
         }.apply { visibility = View.GONE }
         cancel = cancelBtn
 
+        mic = circleButton(R.drawable.ic_mic, "Microphone", INK) { onMicTap() }.apply {
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onMicPress() }
+                    MotionEvent.ACTION_UP -> onMicRelease(false)
+                    MotionEvent.ACTION_CANCEL -> onMicRelease(true)
+                }
+                true
+            }
+        }
+
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(pauseBtn)
+            addView(mic)
             addView(cancelBtn)
         }
     }

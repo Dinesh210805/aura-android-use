@@ -224,27 +224,36 @@ Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/a
     AURA plays is at least 20 dB quieter after cancelling, and speech over it is kept). A live run with
     recorded speech, the real model and the real agent goes from the greeting to a spoken result.
 
-- [ ] **6. A touch on AURA's own windows never pauses the task (phone).**
+- [x] **6. A touch on AURA's own controls never pauses the task (phone).**
   - **What changes:** `P/accessibility/TouchWatchOverlay.kt`, `P/accessibility/AuraAccessibilityService.kt`,
     `P/services/ControlLockStore.kt` (`onHumanTouch` gains an optional position), `P/overlay/AuraOverlayService.kt`.
   - **Logic:** today an open mic sets `userWithAura`, which turns touch-to-pause off; in an always-open
-    call that would last the whole task. A call no longer sets it. A touch inside one of AURA's visible
-    windows is not the person taking the phone. This relies on Android giving a touch's position for
+    call that would last the whole task. A call no longer sets it. A touch on one of AURA's controls (the run
+    buttons, the prompt box, the report card) is not the person taking the phone; one on a page in AURA's
+    own browser window is. This relies on Android giving a touch's position for
     windows of the same app and (0, 0) for others; the phone check must confirm it.
-  - **Done when:** `ControlLockStoreTest` has cases for a touch inside and outside AURA's windows.
+  - **Done when:** `ControlLockStoreTest` has cases for a touch on and beside AURA's controls.
 
 - [ ] **7. The call on the phone.**
   - **What changes:** `P/voice/live/PhoneCallAudio.kt` (new) replaces `LiveVoice.kt`; `P/voice/VoiceLoop.kt`,
     `P/overlay/AuraOverlayService.kt`, `P/presentation/screens/VoiceAssistantOverlay.kt`,
-    `P/presentation/overlay/PausePillOverlay.kt` and `P/services/PausePillBehavior.kt` (the mic beside
+    `P/presentation/overlay/PausePillOverlay.kt` (the mic beside
     Pause), `P/presentation/screens/CompanionScreen.kt`, `VoiceSettingsScreen.kt`, `CompanionConfig.kt`.
   - **Logic:** "stop" and "pause" pause the task, as today. While music or a video plays the mic mutes
-    itself, because a song is speech to the model and AURA is often asked to play one.
+    itself, because a song is speech to the model and AURA is often asked to play one. It opens again after
+    2 seconds without sound, so gaps in a song do not open it.
   - **Done when:** `:app:testDebugUnitTest` passes with no test lost, `:app:assembleDebug` succeeds, and
     `grep -rn "gemini-3.8-live" app/src agent-core/src` finds nothing. **On the phone:** the example in
     "End product" runs without touching the screen; tapping Mic during a task does not pause it and
     touching the app does; "play some jazz" mutes the mic until the music stops; muted for 3 minutes and
     then unmuted, AURA remembers the talk.
+  - **Checked on an emulator (Android 13, real Gemini key), 2026-12-30:** the greeting is heard to its end;
+    a typed task's result is told in the call; tapping Mic during a task mutes it and the task goes on;
+    touching the app pauses the task and the call stays open; a player's 66 stops and starts closed the mic
+    once and opened it once; End gives the microphone back.
+  - **Still open, needs a real phone:** talking to it over its own loudspeaker (echo), the spoken example
+    from start to end, and remembering the talk after 3 minutes muted (shown on the PC and in step 1).
+  - **Known:** Android hides every app's overlay over its own Settings pages, so Pause and Mic are not there.
 
 ## Left out on purpose
 - Separate switches for "always open" and "push to talk": they could contradict each other.

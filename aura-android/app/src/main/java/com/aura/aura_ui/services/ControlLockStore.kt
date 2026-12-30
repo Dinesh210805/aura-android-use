@@ -316,9 +316,14 @@ internal class ControlLockStore(
      * AURA's own taps reach the overlay too — but here it is easy: an injected touch lands
      * *at* dispatch time, not a second and a half later during a repaint. The window is
      * doing the job it was designed for instead of being stretched to cover animation.
+     *
+     * [x] and [y] are where it landed, in display pixels, and (0, 0) when Android will not say, which is
+     * how it reports a touch on another app.
      */
-    fun onHumanTouch(injected: Boolean? = null) {
+    fun onHumanTouch(injected: Boolean? = null, x: Int = 0, y: Int = 0) {
         if (!isDriving) return
+        // The mic button, the prompt box, the report card: using AURA is not taking the phone from it.
+        if ((x != 0 || y != 0) && isOnControls(x, y)) return
         // AURA is waiting for this person (a question, the listening bar, the prompt box): the
         // touch is them answering, not taking the wheel.
         if (awaitingUserAnswer() || userWithAura) return
@@ -366,6 +371,13 @@ internal class ControlLockStore(
      */
     @Volatile
     var userWithAura: Boolean = false
+
+    /**
+     * Whether a point of the screen is on one of AURA's own controls. Set by the overlay, which draws them.
+     * AURA's browser window is not one: a person touching the page takes over.
+     */
+    @Volatile
+    var isOnControls: (x: Int, y: Int) -> Boolean = { _, _ -> false }
 
     /** Set when [TouchWatchOverlay] is attached: real touches then replace accessibility-event guessing. */
     @Volatile

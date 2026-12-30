@@ -41,6 +41,9 @@ interface CallHost {
     suspend fun answer(answer: String): AnswerResult
 }
 
+/** How a task that ended is told to a call. */
+fun taskEnded(request: String, reply: String): String = "The task \"${request.take(200)}\" ended. The agent's reply: $reply"
+
 /** The tools Live has in a call, what it is told, and what each call to a tool does. */
 internal object CallTools {
     const val START = "start_task"

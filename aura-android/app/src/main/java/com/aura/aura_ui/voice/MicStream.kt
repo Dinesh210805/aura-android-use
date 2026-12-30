@@ -20,8 +20,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
 /**
- * The microphone for a voice conversation: 16 kHz mono PCM with hardware echo cancellation, and
- * Silero's speech/not-speech decision on every chunk.
+ * The microphone for a voice conversation: 16 kHz mono PCM with hardware echo cancellation, and with
+ * [detectSpeech] Silero's speech/not-speech decision on every chunk.
  *
  * - Contract: [start] is idempotent; [onChunk] runs on one IO thread, in order, with the events
  *   Silero found in that chunk. [stop] ends capture. Echo cancellation needs AURA's own speech to
@@ -31,6 +31,7 @@ import kotlin.math.sqrt
 class MicStream(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val detectSpeech: Boolean = true,
     private val onChunk: (pcm: ByteArray, events: List<SpeechEvent>, level: Float) -> Unit,
 ) {
     private val segmenter by lazy { SpeechDetectorFactory.create(context) }
@@ -63,14 +64,19 @@ class MicStream(
             return
         }
         running = true
-        segmenter.reset()
+        if (detectSpeech) segmenter.reset()
         job = scope.launch(Dispatchers.IO) {
             val buf = ByteArray(chunkBytes)
             try {
                 while (isActive && running) {
                     val n = record.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    val events = segmenter.acceptPcm(buf, n)
+                    if (n < 0) {
+                        Log.w(TAG, "the microphone stopped: $n")
+                        running = false
+                        break
+                    }
+                    if (n == 0) continue
+                    val events = if (detectSpeech) segmenter.acceptPcm(buf, n) else emptyList()
                     onChunk(buf.copyOf(n), events, level(buf, n))
                 }
             } finally {

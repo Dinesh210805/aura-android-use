@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-12-29.
+> **Last reviewed:** 2026-12-30.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -9,8 +9,8 @@ The new on-device chat agent for AURA: one Koog agent loop with threads, memory,
 tasks, connectors and a safety gate in front of every tool. The chat is the app's Home
 (`AuraRoutes.HOME` in `AuraAppShell.kt`).
 
-**One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and the voice companion
-(`AuraAgentPhoneRunner`) all run this agent; the last two through `AgentCore.runTask`. The loop under
+**One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and a Gemini Live call (`voice.live`
+in `:agent-core`, which hands its work to the overlay) all run this agent; the last two through `AgentCore.runTask`. The loop under
 `agent/` (`AuraAgent`) only resumes runs it started itself.
 
 **Hand-over to the overlay.** A chat turn does not drive the screen itself. The moment it asks
@@ -220,12 +220,10 @@ stores (in `ModelGateway.kt`); and in `AgentCore.kt`, `TaskResearch` and `WebRes
 - Remote trace export UI (`RemoteTraces` exists, nothing sets it).
 - Resuming a turn after the app is killed. The overlay's resume chip still offers the other
   agent's runs only.
-- The voice companion's "how's it going" and mid-task steering read `ActiveRunRegistry`, which
-  only the other agent fills.
 - Runs are not written to `files/mcp_logs`, so the Activity screen, the benchmark's step reports
   and eval traces are empty for this agent; its log is the drawer's Run log and its export.
 - The other agent's live, non-sensitive facts about the user are copied in once, before the first turn (`MemoryImport`); the voice companion still reads and writes its own store.
 - A real backdrop blur on the glass.
 - Voice input inside the chat screen (its mic button opens the overlay), and the app's own
   visual style for it.
-- The voice companion's own conversation is not in the run log.
+- What is said in a Gemini Live call is not in the run log, only the tasks it hands over.

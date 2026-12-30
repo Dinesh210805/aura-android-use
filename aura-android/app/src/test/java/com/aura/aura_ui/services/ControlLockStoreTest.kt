@@ -532,6 +532,28 @@ class ControlLockStoreTest {
     }
 
     @Test
+    fun `a touch on AURA's own controls never pauses, and one beside them does`() {
+        val store = drivingStore(FakeClock())
+        store.isOnControls = { x, y -> x in 400..600 && y in 2000..2150 }
+
+        store.onHumanTouch(injected = false, x = 500, y = 2100)
+        assertFalse("tapping the mic paused the task", store.isPausedByHuman)
+
+        store.onHumanTouch(injected = false, x = 500, y = 900)
+        assertTrue("AURA's browser page is not a control", store.isPausedByHuman)
+    }
+
+    @Test
+    fun `a touch on another app has no place, and pauses even where a control covers the corner`() {
+        val store = drivingStore(FakeClock())
+        store.isOnControls = { _, _ -> true }
+
+        store.onHumanTouch(injected = false, x = 0, y = 0)
+
+        assertTrue(store.isPausedByHuman)
+    }
+
+    @Test
     fun `once the injected mark is seen on our own tap, it alone decides`() {
         val clock = FakeClock()
         val store = drivingStore(clock)

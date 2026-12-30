@@ -12,8 +12,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Lists the Gemini models a key can use for a given method. AURA's voice is locked to Gemini 3.8
- * Live (`LiveWire.MODEL`); this is only for features that look a model up, like the voice preview.
+ * Lists the Gemini models a key can use for a given method, for features that look a model up, like the
+ * voice preview. A call's model is the user's choice (`LiveModel`).
  */
 object LiveModelResolver {
     private val json = Json { ignoreUnknownKeys = true }

@@ -2,13 +2,15 @@ package com.aura.aura_ui.agent.conversation
 
 import android.content.Context
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.asStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.aura_ui.voice.live.CallSettings
 
 /**
  * BYOK + opt-in gate for the companion. The Gemini key is reused from ProviderKeyStore (AES-256, never
  * logged); a null key means the companion is simply unavailable (surfaced in Settings, never a crash).
  * `enabled` defaults false: with the companion off, nothing here runs and behaviour is byte-for-byte
- * today's. The Live model is fixed: Gemini 3.8 Live (`LiveWire.MODEL`).
+ * today's.
  */
 class CompanionConfig(context: Context) {
     private val app = context.applicationContext
@@ -34,7 +36,8 @@ class CompanionConfig(context: Context) {
         get() = settingsPrefs.getBoolean(KEY_USE_GEMINI_LIVE, false)
         set(v) { settingsPrefs.edit().putBoolean(KEY_USE_GEMINI_LIVE, v).apply() }
 
-    fun voice(): String = voicePrefs.getString("gemini_live_voice", "Achird") ?: "Achird"
+    /** The microphone, model and voice of a Gemini Live call. */
+    val calls = CallSettings(voicePrefs.asStore())
 
     companion object {
         private const val KEY_ENABLED = "companion_enabled"

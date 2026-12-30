@@ -273,7 +273,7 @@ class AuraAccessibilityService : AccessibilityService() {
         // reports actual finger-down via ACTION_OUTSIDE without consuming the touch.
         // Degrades silently: if the window is refused, the CLICKED/LONG_CLICKED event path
         // still works.
-        touchWatchOverlay = TouchWatchOverlay(this) { injected -> ControlLockStore.shared.onHumanTouch(injected) }
+        touchWatchOverlay = TouchWatchOverlay(this) { injected, x, y -> ControlLockStore.shared.onHumanTouch(injected, x, y) }
             .also { ControlLockStore.shared.touchWatchActive = it.attach() }
 
         // Every action, from AURA's agent or a remote MCP client, names its purpose under the cursor.

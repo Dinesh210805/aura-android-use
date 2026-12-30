@@ -40,6 +40,6 @@ class CompanionConfigTest {
     }
 
     @Test fun `default voice is Achird`() {
-        assertEquals("Achird", CompanionConfig(ctx).voice())
+        assertEquals("Achird", CompanionConfig(ctx).calls.voice)
     }
 }

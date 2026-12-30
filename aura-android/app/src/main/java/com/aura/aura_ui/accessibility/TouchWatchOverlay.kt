@@ -56,8 +56,11 @@ import com.aura.aura_ui.utils.AgentLogger
  */
 internal class TouchWatchOverlay(
     private val service: AccessibilityService,
-    /** A real finger-down; the argument is whether Android marked it as accessibility-injected. */
-    private val onTouch: (injected: Boolean?) -> Unit,
+    /**
+     * A real finger-down: whether Android marked it as accessibility-injected, and where it landed.
+     * Android gives the place only for a touch on one of AURA's own windows, and (0, 0) for any other app.
+     */
+    private val onTouch: (injected: Boolean?, x: Int, y: Int) -> Unit,
 ) {
     private var view: View? = null
 
@@ -67,7 +70,7 @@ internal class TouchWatchOverlay(
         return runCatching {
             val watcher = object : View(service) {
                 override fun onTouchEvent(event: MotionEvent): Boolean {
-                    if (event.action == MotionEvent.ACTION_OUTSIDE) onTouch(injectedMark(event))
+                    if (event.action == MotionEvent.ACTION_OUTSIDE) onTouch(injectedMark(event), event.rawX.toInt(), event.rawY.toInt())
                     // Never consume: this window observes, it does not intercept.
                     return false
                 }
@@ -109,7 +112,7 @@ internal class TouchWatchOverlay(
     private fun injectedMark(event: MotionEvent): Boolean? {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return null
         val marked = event.flags and FLAG_IS_ACCESSIBILITY_EVENT != 0
-        AgentLogger.UI.d("touch-watch: down injected=$marked device=${event.deviceId} source=${event.source}")
+        AgentLogger.UI.d("touch-watch: down injected=$marked device=${event.deviceId} source=${event.source} onAura=${event.rawX != 0f || event.rawY != 0f}")
         return marked
     }
 

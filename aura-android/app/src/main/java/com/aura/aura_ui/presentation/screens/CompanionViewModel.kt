@@ -40,7 +40,7 @@ class CompanionViewModel(context: Context) : ViewModel() {
         _state.value = CompanionUiState(
             liveMode = liveMode,
             hasKey = hasKey,
-            liveVoice = config.voice(),
+            liveVoice = config.calls.voice,
             classicVoice = com.aura.aura_ui.voice.LocalVoices.byId(
                 voicePrefs.getString("selected_voice_id", null),
             ).name,

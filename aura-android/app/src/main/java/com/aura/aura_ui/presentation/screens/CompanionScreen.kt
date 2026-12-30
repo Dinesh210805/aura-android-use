@@ -26,6 +26,9 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.aura.aura_ui.agent.conversation.CompanionConfig
+import com.aura.aura_ui.overlay.AuraOverlayService
+import com.aura.aura_ui.presentation.screens.settings.MicModeSection
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.presentation.components.AuraDivider
 import com.aura.aura_ui.presentation.components.AuraPage
@@ -41,7 +44,8 @@ private val ICON_INSET = 52.dp
  *
  * - Contract: voice mode is a two-way choice; exactly one is always on. Gemini Live needs a Gemini
  *   key, which is added on the API keys page ([onOpenApiKeys]), never here.
- * - Reads/Writes: `PersonaOwner` (the name), `CompanionConfig` through [CompanionViewModel].
+ * - Reads/Writes: `PersonaOwner` (the name), `CompanionConfig` through [CompanionViewModel], and the
+ *   call's microphone (`CallSettings`), which a call that is open follows at once.
  */
 @Composable
 fun CompanionScreen(onOpenVoiceSettings: () -> Unit, onOpenApiKeys: () -> Unit) {
@@ -92,6 +96,10 @@ fun CompanionScreen(onOpenVoiceSettings: () -> Unit, onOpenApiKeys: () -> Unit) 
                 onClick = { vm.setLiveMode(false) },
                 trailing = { if (!state.liveMode) Icon(Icons.Rounded.Check, "Selected", tint = aura.label, modifier = Modifier.size(20.dp)) },
             )
+        }
+
+        if (state.liveMode) {
+            MicModeSection(remember { CompanionConfig(context).calls }) { AuraOverlayService.getInstance()?.onMicMode(it) }
         }
 
         AuraSection {

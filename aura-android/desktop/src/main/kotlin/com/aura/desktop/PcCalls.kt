@@ -12,6 +12,7 @@ import com.aura.aura_ui.voice.live.CallWire
 import com.aura.aura_ui.voice.live.LiveCall
 import com.aura.aura_ui.voice.live.MicMode
 import com.aura.aura_ui.voice.live.TaskAction
+import com.aura.aura_ui.voice.live.taskEnded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,11 +114,10 @@ class ChatCallHost(private val chat: ChatState, scope: CoroutineScope) : CallHos
 
     fun news(end: ChatState.Finished): String {
         request = ""
-        return "The task \"${end.request.take(MAX_REQUEST)}\" ended. The agent's reply: ${end.reply}"
+        return taskEnded(end.request, end.reply)
     }
 
     private companion object {
         const val START_MS = 2_000L
-        const val MAX_REQUEST = 200
     }
 }
