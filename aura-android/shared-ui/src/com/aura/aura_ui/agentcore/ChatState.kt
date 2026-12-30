@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.aura.aura_ui.presentation.components.ToolBubble
+import com.aura.aura_ui.presentation.components.BubbleState
+import com.aura.aura_ui.presentation.components.ToolBubbles
 
 /** A provider the user has set up, with the model saved for it. */
 data class ModelChoice(val endpointId: String, val provider: String, val model: String, val selected: Boolean)
@@ -40,7 +43,8 @@ private data class ChatRun(
     val running: Boolean = false,
     /** Goal mode: several turns with a check between them. */
     val goal: Boolean = false,
-    val status: String? = null,
+    /** The tool calls of this turn, as the bubbles show them. */
+    val bubbles: List<ToolBubble> = emptyList(),
     val live: String? = null,
     val plan: AgentEvent.PlanUpdated? = null,
     val outOfTime: Boolean = false,
@@ -101,7 +105,12 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
         kotlinx.coroutines.flow.combine(threadId, core.broker.pending) { id, all -> all.firstOrNull { it.threadId != id }?.threadId }
             .stateIn(scope, SharingStarted.Eagerly, null)
     val running = ofCurrent(false) { it.running }
-    val status = ofCurrent(null) { it.status }
+    val bubbles = ofCurrent(emptyList<ToolBubble>()) { it.bubbles }
+
+    /** What the run is doing now, in words, for a caller without bubbles: the running call's title, else "Thinking". */
+    val status = ofCurrent<String?>(null) { run ->
+        if (!run.running) null else run.bubbles.lastOrNull { it.state == BubbleState.RUNNING }?.face?.title ?: "Thinking"
+    }
     val plan = ofCurrent(null) { it.plan }
 
     /** The reply as the model writes it, or null when nothing is being written. */
@@ -276,10 +285,12 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
                 try {
                     core.send(id, text, files, handOffScreen = screen?.isOn() == true, stream = true).collect { event ->
                         when (event) {
-                            is AgentEvent.TurnStarted -> update(id) { it.copy(status = "Thinking", goal = goal != null) }
-                            is AgentEvent.ToolStarted -> update(id) { it.copy(live = null, status = StepPhrase.of(event.tool, event.argsPreview, null)) }
+                            is AgentEvent.TurnStarted -> update(id) { it.copy(goal = goal != null) }
+                            is AgentEvent.ToolStarted -> update(id) {
+                                it.copy(live = null, bubbles = ToolBubbles.started(it.bubbles, event.callId, event.tool, event.face))
+                            }
                             is AgentEvent.Streaming -> update(id) { it.copy(live = event.text.takeIf(String::isNotBlank)) }
-                            is AgentEvent.ToolFinished -> update(id) { it.copy(status = "Thinking") }
+                            is AgentEvent.ToolFinished -> update(id) { it.copy(bubbles = ToolBubbles.finished(it.bubbles, event.callId, event.ok)) }
                             is AgentEvent.PlanUpdated -> update(id) { it.copy(plan = event) }
                             // Work on the screen happens on the other surface, where it can be watched and paused.
                             is AgentEvent.TurnEnded -> when (event.end) {
@@ -297,7 +308,7 @@ class ChatState(private val core: AppCore, private val scope: CoroutineScope, pr
                 } finally {
                     val self = coroutineContext[Job]
                     val waiting = jobs[id].orEmpty().any { it.isActive && it !== self }
-                    update(id) { if (waiting) ChatRun(running = true) else it.copy(running = false, goal = false, status = null, live = null) }
+                    update(id) { if (waiting) ChatRun(running = true) else it.copy(running = false, goal = false, bubbles = emptyList(), live = null) }
                 }
             }
         }

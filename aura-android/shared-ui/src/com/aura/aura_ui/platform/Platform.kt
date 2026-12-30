@@ -33,6 +33,9 @@ interface Platform {
     /** The picture in [bytes], at its full size. Blocking. */
     fun decode(bytes: ByteArray): ImageBitmap?
 
+    /** The icon of an installed app, found by its label or package; null when none is found, and always null on a PC. Blocking. */
+    fun appIcon(app: String): ImageBitmap?
+
     /** A small picture from the web, such as an app's logo (PNG or SVG). */
     @Composable
     fun webPicture(url: String): WebPicture

@@ -42,7 +42,7 @@ not simply answer. Ending a run moves its item to that moment, so a `/btw` or a 
 stays below it.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
-arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
+arms pause-on-touch and shows the overlay's Pause pill. A touch pauses it only once an on-device step has acted on the phone (`AgentStatusRegistry.acting`, read by `ControlLockStore` through `screenDriven`); a turn that has only loaded the screen tools is not paused by a touch. The cursor and the muted microphone follow the same signal. While the user holds the phone the loop
 waits before it calls a tool or asks the model again (up to 10 minutes, then it ends and "continue" picks it up).
 `runTask` with `remember = false` (benchmark and eval tasks) runs in a thread of its own that is
 deleted afterwards.

@@ -479,6 +479,21 @@ class ControlLockStoreTest {
     }
 
     @Test
+    fun `a touch during a run that has not driven the screen pauses nothing`() {
+        // The run has loaded the screen tools but pressed nothing yet: the person is still using the phone.
+        var driven = false
+        val store = ControlLockStore(clock = FakeClock(), screenDriven = { driven })
+        store.noteLocalRunStarted()
+
+        store.onHumanTouch()
+        assertFalse("paused a run that had not touched the screen", store.isPausedByHuman)
+
+        driven = true
+        store.onHumanTouch()
+        assertTrue("a run that drives the screen is paused by a touch", store.isPausedByHuman)
+    }
+
+    @Test
     fun `a touch while nothing is driving is just somebody using their phone`() {
         val clock = FakeClock()
         val store = ControlLockStore(clock)   // deliberately NOT driving
