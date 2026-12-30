@@ -115,6 +115,8 @@ class AppSystemIntentBridge(context: Context) : SystemIntentBridge {
             ) to "maps"
         }
 
+        // Android would otherwise bring back the settings page that is still open, not the one asked for.
+        if (spec is SystemIntentSpec.OpenSettings) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         return fire(intent, launched)
     }
 

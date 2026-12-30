@@ -21,7 +21,7 @@ import kotlin.math.min
  *   Stage 5 — Token sort ratio (handles reversed name order)   → 0.60–0.75
  *
  * Thresholds:
- *   score > 0.92, single candidate → AUTO_RESOLVE
+ *   score > 0.92, no other > 0.70  → AUTO_RESOLVE
  *   score > 0.70, top candidate    → DISAMBIGUATE (up to 4 candidates ≥ 0.60)
  *   otherwise                      → MANUAL_ENTRY
  */
@@ -86,7 +86,8 @@ class ContactResolver @Inject constructor(
 
         val top = scored.first()
         return when {
-            top.score > THRESHOLD_AUTO && scored.size == 1 -> ResolveResult.AutoResolve(top)
+            // A loose match beside an exact one is noise, not a second person to ask about.
+            top.score > THRESHOLD_AUTO && scored.drop(1).none { it.score > THRESHOLD_DISAMBIGUATE } -> ResolveResult.AutoResolve(top)
             top.score > THRESHOLD_DISAMBIGUATE -> ResolveResult.Disambiguate(scored)
             else -> ResolveResult.ManualEntry
         }

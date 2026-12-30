@@ -23,6 +23,9 @@ private const val SILENT_HINT =
         "Do not read the screen to check it and do not open the clock app. For several alarms, " +
         "call this again with the next time; device_next_alarm only ever names the earliest one."
 
+/** Nothing is filled in or waits for a press after these. */
+private val OPENS_ONLY = setOf("go_home", "open_settings", "show_alarms")
+
 private const val CONFIRM_UI_HINT =
     "The app is open and filled in, but nothing is sent or saved yet: check it in the " +
         "post_action_observation block. If the user asked for it to be sent, called or saved, press " +
@@ -40,7 +43,8 @@ private const val CONFIRM_UI_HINT =
 internal fun Server.registerSystemIntentTool(bridge: SystemIntentBridge) {
     scopedTool(
         name = "system_intent",
-        description = "One call for what Android does itself, with no screen navigation. Actions: " +
+        description = "Set an alarm or timer, start a call, text, email or calendar event, share text, get directions, open settings, go home. " +
+            "One call, no screen navigation. Actions: " +
             "set_alarm (hour, minute, label) · set_timer (seconds, label) · show_alarms · dial (phone_number) · " +
             "compose_sms (body, phone_number) · compose_email (to, subject, body) · " +
             "add_calendar_event (title, start, end, location, notes) · " +
@@ -105,7 +109,7 @@ internal fun Server.registerSystemIntentTool(bridge: SystemIntentBridge) {
                         result.error?.let { put("error", it) }
                         nextAlarm?.let { put("device_next_alarm", it) }
                         if (result.success) {
-                            put("hint", if (silent) SILENT_HINT else CONFIRM_UI_HINT)
+                            if (action !in OPENS_ONLY) put("hint", if (silent) SILENT_HINT else CONFIRM_UI_HINT)
                         }
                     },
                     success = result.success,

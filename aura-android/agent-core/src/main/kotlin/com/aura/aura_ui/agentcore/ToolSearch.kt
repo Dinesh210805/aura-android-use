@@ -42,7 +42,7 @@ object ToolSearch {
 
     /** A description's first sentence, short. */
     fun hint(description: String): String =
-        description.substringBefore(". ").substringBefore('\n').take(HINT_CHARS).trim()
+        description.substringBefore('\n').split(SENTENCE_END, limit = 2).first().take(HINT_CHARS).trim()
 
     internal fun words(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 
@@ -58,6 +58,9 @@ object ToolSearch {
     }
 
     private const val HINT_CHARS = 120
+
+    /** A full stop and a space, but not the one in "e.g. ". */
+    private val SENTENCE_END = Regex("(?<!e\\.g)(?<!i\\.e)\\. ")
     private const val MIN_START = 3
     private const val MIN_STEM = 4
     private const val MAX_ENDING = 3

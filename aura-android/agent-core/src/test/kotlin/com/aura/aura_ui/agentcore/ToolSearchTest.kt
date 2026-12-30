@@ -26,6 +26,7 @@ class ToolSearchTest {
         assertEquals("gws__GMAIL_SEND_EMAIL", hits.first().spec.name)
         assertTrue(hits.size <= ToolSearch.MAX_HITS)
         assertTrue(ToolSearch.rank("", big).isEmpty())
+        assertEquals("Open an app (e.g. Maps)", ToolSearch.hint("Open an app (e.g. Maps). Then more."))
         assertEquals("Send an email to one or more recipients", ToolSearch.hint("Send an email to one or more recipients. Supports cc."))
     }
 
