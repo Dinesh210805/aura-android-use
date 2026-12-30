@@ -1,6 +1,7 @@
 package com.aura.desktop
 
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.agentcore.ApprovalCard
 import com.aura.aura_ui.agentcore.ChatState
 import com.aura.aura_ui.agentcore.UserBroker
 import com.aura.aura_ui.voice.live.AnswerResult
@@ -55,7 +56,7 @@ class PcCalls(
         following = scope.launch {
             launch { chat.finished.collect { call.tell("result", host.news(it)) } }
             launch { chat.running.collect(call::working) }
-            launch { core.broker.pending.collect { ask(call, it.firstOrNull()) } }
+            launch { chat.prompts.collect { ask(call, it.firstOrNull()) } }
             val end = call.state.first { it.phase == CallPhase.ENDED }
             if (end.trouble == null) dismiss()
         }
@@ -63,7 +64,7 @@ class PcCalls(
         return true
     }
 
-    private fun ask(call: LiveCall, card: UserBroker.Pending?) = call.question(card?.question, card?.options.orEmpty(), needsTap = card?.isConfirm == true)
+    private fun ask(call: LiveCall, card: UserBroker.Pending?) = call.question(card?.question, card?.options.orEmpty(), needsTap = card?.needsTap == true)
 
     fun micMode(mode: MicMode) = _current.value?.micMode(mode)
 
@@ -107,7 +108,7 @@ class ChatCallHost(private val chat: ChatState, scope: CoroutineScope) : CallHos
 
     override suspend fun answer(answer: String): AnswerResult = withContext(ui) {
         val card = chat.prompts.value.firstOrNull() ?: return@withContext AnswerResult.NO_QUESTION
-        if (card.isConfirm) return@withContext AnswerResult.NEEDS_TAP
+        if (card.needsTap && !ApprovalCard.isNo(answer)) return@withContext AnswerResult.NEEDS_TAP
         chat.answer(card.id, answer)
         AnswerResult.TAKEN
     }

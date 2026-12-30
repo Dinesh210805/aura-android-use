@@ -213,6 +213,12 @@ class ApprovalCard(private val judged: Judged, private val title: String, privat
     /** Everything on the card, uncut, for `wasAsked`, which refuses what is too long to read whole. */
     val facts: String = (listOf(title) + details.filter(String::isNotBlank)).joinToString("\n")
 
+    /**
+     * True when a spoken yes is not enough: money is spent or something is removed.
+     * ponytail: a step nobody could check is judged by English words; a checker that must answer would replace that.
+     */
+    val needsTap: Boolean = judged.effect == Effect.BUY || judged.effect == Effect.DELETE || (!judged.confirmed && COSTLY.containsMatchIn("${judged.line}\n$facts"))
+
     /** The yes first and the no last, so a surface that styles them by place stays right. */
     val options: List<String> = listOfNotNull(yes, all.takeIf { offersAll }, CANCEL)
 
@@ -221,7 +227,7 @@ class ApprovalCard(private val judged: Judged, private val title: String, privat
         return when {
             said.equals(yes, ignoreCase = true) || UserBroker.YES.matches(said) -> Answer.Yes
             offersAll && said.equals(all, ignoreCase = true) -> Answer.YesToAll
-            said.isEmpty() || NO.matches(said) -> Answer.No
+            said.isEmpty() || isNo(said) -> Answer.No
             else -> Answer.Change(said)
         }
     }
@@ -229,7 +235,10 @@ class ApprovalCard(private val judged: Judged, private val title: String, privat
     companion object {
         const val CANCEL = "Cancel"
         private val NO = Regex("(?i)(cancel|no|nope|deny|stop|don'?t( allow| send)?)[.! ]*")
+        private val COSTLY = Regex("(?i)(?<![a-z])(buy|pay|purchase|order|checkout|check out|book|subscribe|donate|transfer|delete|remove|erase|clear|discard|uninstall|empty|reset|format)(?![a-z])")
         private const val MAX_TEXT = 1_500
+
+        fun isNo(answer: String): Boolean = NO.matches(answer.trim())
 
         /**
          * The card for a press, a notification button or a web control in [app].

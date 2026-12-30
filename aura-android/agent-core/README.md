@@ -86,13 +86,13 @@ use too. Tests that need the phone's database run in `:app` with Robolectric.
 
 ### `voice.live`
 Gemini Live holds the conversation and never does the work: it hands a request to the agent with a tool and
-is told what came of it in a text turn that starts with `[AURA]`. Each app gives `LiveCall` a `CallAudio` (its microphone
+is told what came of it in a text turn that starts with `[AURA]`. It is given every card the agent shows, with its buttons, and a spoken answer presses one; a yes to buying or deleting needs a tap (`ApprovalCard.needsTap`). A card answered on the screen, a pause and a typed task are told without speaking (`CallWire.note`). Each app gives `LiveCall` a `CallAudio` (its microphone
 and speakers) and a `CallHost` (what carries out the work).
 
 | File | What |
 |---|---|
 | `LiveCall.kt` | One call: the link and its reconnects, playing and cutting replies, when news may be told, "stop" without the model. |
-| `CallTools.kt` | What Live is told, its tools, and `CallHost`. A tool that acts is refused unless the person has spoken since the last news; an approval is never answered by voice. |
+| `CallTools.kt` | What Live is told, its tools, and `CallHost`. A tool that acts is refused unless the person has spoken since the last news; a yes to buying or deleting is refused. |
 | `CallMic.kt` | When the microphone is open: the three modes, what mutes it by itself, holding and tapping. Pure. |
 | `CallWire.kt` | The WebSocket's messages. Pure. |
 | `CallSettings.kt`, `LiveVoices.kt` | The user's choices, and the voices to choose from. |

@@ -99,12 +99,13 @@ class VoiceLoopCallTest {
         assertEquals(VoiceLoop.Phase.OFF, loop.phase.value)
     }
 
-    @Test fun `an approval is told as one that needs a tap`() {
+    @Test fun `a card reaches the call with its buttons, and a purchase needs a tap`() {
         val line = open()
-        val asking = scope.async { AskUserBroker.shared.ask("Send to Joyboy?", listOf("Send", "Cancel"), timeoutMs = 60_000, confirm = true) }
+        val asking = scope.async { AskUserBroker.shared.ask("Buy in Shop?", listOf("Buy", "Cancel"), timeoutMs = 60_000, needsTap = true) }
         until("asked") { AskUserBroker.shared.pending.value != null }
         until("told") { line.sent.any { "clientContent" in it } }
-        assertTrue("needs a tap" in line.waitFor("clientContent"))
+        val told = line.waitFor("clientContent")
+        assertTrue(told, "Buttons: Buy; Cancel." in told && "needs a tap" in told)
         AskUserBroker.shared.answer(AskUserBroker.shared.pending.value!!.id, "Cancel")
         until("over") { asking.isCompleted }
     }

@@ -21,7 +21,7 @@ class LinkCheckTest {
         }
     }
     private val hub = ToolHub(
-        sources = { listOf(phone) }, broker = UserBroker { _, _, _, _ -> cards++; Result.success(null) },
+        sources = { listOf(phone) }, broker = UserBroker { _, _ -> cards++; Result.success(null) },
         opensWeb = { url, _ -> !url.startsWith("https://wa.me/") },
     )
 

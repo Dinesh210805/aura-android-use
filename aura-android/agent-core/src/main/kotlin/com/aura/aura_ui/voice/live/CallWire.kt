@@ -90,7 +90,12 @@ object CallWire {
     private fun realtime(body: JsonObjectBuilder.() -> Unit) = buildJsonObject { putJsonObject("realtimeInput", body) }.toString()
 
     /** One finished text turn, which the model answers aloud. */
-    fun text(text: String): String = buildJsonObject {
+    fun text(text: String): String = content(text, answered = true)
+
+    /** Something the model should know and not speak about: an unfinished turn, which it does not answer. */
+    fun note(text: String): String = content(text, answered = false)
+
+    private fun content(text: String, answered: Boolean): String = buildJsonObject {
         putJsonObject("clientContent") {
             putJsonArray("turns") {
                 add(buildJsonObject {
@@ -98,7 +103,7 @@ object CallWire {
                     putJsonArray("parts") { add(buildJsonObject { put("text", text) }) }
                 })
             }
-            put("turnComplete", true)
+            put("turnComplete", answered)
         }
     }.toString()
 

@@ -551,7 +551,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         override suspend fun answer(answer: String): AnswerResult = withContext(Dispatchers.Main) {
             val asked = AskUserBroker.shared.pending.value ?: return@withContext AnswerResult.NO_QUESTION
-            if (asked.isConfirm) return@withContext AnswerResult.NEEDS_TAP
+            if (asked.needsTap && !com.aura.aura_ui.agentcore.ApprovalCard.isNo(answer)) return@withContext AnswerResult.NEEDS_TAP
             if (answerPendingQuestion(answer)) AnswerResult.TAKEN else AnswerResult.NO_QUESTION
         }
     }

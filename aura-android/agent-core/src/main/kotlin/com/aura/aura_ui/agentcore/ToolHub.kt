@@ -379,15 +379,14 @@ class UserBroker(
     /**
      * Another surface that asks the user (the overlay, the voice companion). Returns null when it
      * does not handle this turn, else the answer wrapped in a `Result` (a null answer is "no reply").
-     * `confirm` is [Pending.isConfirm].
      */
-    private val elsewhere: suspend (TurnState, question: String, options: List<String>, confirm: Boolean) -> Result<String?>? =
-        { _, _, _, _ -> null },
+    private val elsewhere: suspend (TurnState, Pending) -> Result<String?>? = { _, _ -> null },
 ) {
 
     /**
      * - [threadId]: the chat that asks. Chats run side by side, so an answer given in another one is not for it.
      * - [isConfirm]: the question stands in front of a step, so its first option is the yes and its last the no.
+     * - [needsTap]: a spoken yes in a call does not count, see [ApprovalCard.needsTap].
      * - [canChange]: a typed answer is a change to that step, so the surface offers a text field too.
      */
     data class Pending(
@@ -397,6 +396,7 @@ class UserBroker(
         val options: List<String>,
         val isConfirm: Boolean = false,
         val canChange: Boolean = false,
+        val needsTap: Boolean = false,
     )
 
     private val waiting = ConcurrentHashMap<String, CompletableDeferred<String?>>()
@@ -405,13 +405,13 @@ class UserBroker(
     /** What the UI should be showing right now. */
     val pending: StateFlow<List<Pending>> = _pending.asStateFlow()
 
-    suspend fun ask(turn: TurnState, question: String, options: List<String>, confirm: Boolean = false, canChange: Boolean = false): String? {
+    suspend fun ask(turn: TurnState, question: String, options: List<String>, confirm: Boolean = false, canChange: Boolean = false, needsTap: Boolean = false): String? {
         if (turn.mode == RunMode.BACKGROUND) return null
-        elsewhere(turn, question, options, confirm)?.let { routed ->
-            turn.emit(AgentEvent.UserPromptRequested(UUID.randomUUID().toString(), question, options))
+        val prompt = Pending(UUID.randomUUID().toString(), turn.threadId, question, options, confirm, canChange, needsTap)
+        elsewhere(turn, prompt)?.let { routed ->
+            turn.emit(AgentEvent.UserPromptRequested(prompt.id, question, options))
             return routed.getOrNull()
         }
-        val prompt = Pending(UUID.randomUUID().toString(), turn.threadId, question, options, confirm, canChange)
         val answer = CompletableDeferred<String?>()
         waiting[prompt.id] = answer
         _pending.update { it + prompt }
@@ -432,8 +432,8 @@ class UserBroker(
      * - Contract: true only for a clear yes. A spoken or typed answer counts ("yes", "go ahead");
      *   silence, a timeout or anything unclear is a no.
      */
-    suspend fun confirm(turn: TurnState, question: String): Boolean =
-        ask(turn, question, listOf(ALLOW, DENY), confirm = true)?.trim()?.let(YES::matches) == true
+    suspend fun confirm(turn: TurnState, question: String, needsTap: Boolean = false): Boolean =
+        ask(turn, question, listOf(ALLOW, DENY), confirm = true, needsTap = needsTap)?.trim()?.let(YES::matches) == true
 
     companion object {
         const val ALLOW = "Allow"
@@ -1059,7 +1059,7 @@ class ToolHub(
         private suspend fun put(card: ApprovalCard, onAll: () -> Unit): ToolOutcome? {
             journal?.ask(turn.runId, card.text)
             val asked = System.nanoTime()
-            val answer = broker.ask(turn, card.text, card.options, confirm = true, canChange = true)
+            val answer = broker.ask(turn, card.text, card.options, confirm = true, canChange = true, needsTap = card.needsTap)
             timing[TIME_WAIT_USER] = msSince(asked)
             // Null is silence (timeout, cancel), not a no: the model must not take it as a decline.
             val read = answer?.let(card::read)

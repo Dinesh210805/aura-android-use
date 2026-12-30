@@ -19,7 +19,7 @@ class ToolHubAskTest {
     /** The checker answers [pressed] for any press, and [wanted] when asked whether the user wanted a step. */
     private fun hub(answer: String?, pressed: String? = "message", mode: ApprovalMode = ApprovalMode.ASK, wanted: String = "NO", extra: ToolSource? = null) = ToolHub(
         sources = { listOfNotNull(phone, extra) },
-        broker = UserBroker { _, question, _, confirm -> cards += question; confirms += confirm; Result.success(answer) },
+        broker = UserBroker { _, card -> cards += card.question; confirms += card.isConfirm; Result.success(answer) },
         effects = EffectCheck({ system, input ->
             asked += input
             if (system == EffectCheck.ASKED_SYSTEM) wanted else pressed?.let { """{"pressed":"$it","others":{},"depends":[1]}""" }

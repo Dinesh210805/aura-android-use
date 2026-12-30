@@ -141,11 +141,11 @@ class AgentCore private constructor(private val app: Context) : AppCore {
             setReviewedAt = { ScreenReview.setReviewedAt(app, it) },
         )
     }
-    override val broker = UserBroker { turn, question, options, confirm ->
+    override val broker = UserBroker { turn, card ->
         if (turn.threadId !in surfaceThreads) {
             null
         } else {
-            val answer = AskUserBroker.shared.ask(question, options, ASK_TIMEOUT_MS, confirm)
+            val answer = AskUserBroker.shared.ask(card.question, card.options, ASK_TIMEOUT_MS, card.needsTap)
             Result.success((answer as? AskUserAnswer.Answered)?.text)
         }
     }

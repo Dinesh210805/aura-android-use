@@ -182,7 +182,7 @@ class VoiceLoop(
             launch {
                 combine(ControlLockStore.shared.localRunning, AgentStatusRegistry.acting) { running, acting -> running && acting }.collect(call::working)
             }
-            launch { AskUserBroker.shared.pending.collect { call.question(it?.question, it?.options.orEmpty(), needsTap = it?.isConfirm == true) } }
+            launch { AskUserBroker.shared.pending.collect { call.question(it?.question, it?.options.orEmpty(), needsTap = it?.needsTap == true) } }
             val last = call.state.onEach(::follow).first { it.phase == CallPhase.ENDED }
             _level.value = 0f
             _phase.value = Phase.OFF

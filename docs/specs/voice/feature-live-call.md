@@ -105,7 +105,7 @@ screen's text; it gets the reply AgentCore wrote for the person.
 | `change_task(change)` | `AgentCore.steerRunning` |
 | `task_status()` | task name, paused or not, and the line the status strip shows |
 | `control_task(action)` | `pause`, `resume` or `cancel` |
-| `answer_question(answer)` | an ordinary `ask_user` question; refused for an approval |
+| `answer_question(answer)` | the card on the screen: the exact button the person chose, or what they want changed. A yes to buying or deleting is refused |
 | `end_call()` | hangs up after the goodbye has played |
 
 **News from AURA** (a finished task, a question, "needs a tap") goes to Live as one text turn marked
@@ -114,8 +114,12 @@ one path for all news also works after a reconnect and for a task that was typed
 queue until nobody is talking, because a text turn can cut off speech.
 
 **Safety**
-- An approval card in a call needs a **tap**. Today any spoken words answer it, and an open mic hears
-  the television too.
+- **Cards and voice are one thing** (the user's decision after the first test on their phone). Live is given each
+  card as it is on the screen: its text and its buttons. The spoken answer presses the button. A card that is
+  answered on the screen stops Live reading it out, and Live is told without speaking (`turnComplete: false`).
+- A spoken yes counts only after Live was given the card and the person spoke after that. A yes to a card that
+  **buys or deletes** needs a tap, because an open mic hears the television too; so does a step AURA could not
+  check whose words look like one. That last test knows English words only. A spoken no always works.
 - `start_task`, `change_task` and `answer_question` are refused unless the person has spoken since the
   last `[AURA]` news. Otherwise text in a web page that AURA read aloud could make Live start work.
   Limit: it does not check that the words match the request; AgentCore's approvals still guard every
@@ -209,7 +213,7 @@ Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/a
   - **Done when:** `:agent-core:test` passes `CallWireTest`, `CallMicTest`, `LiveProblemTest` and
     `LiveCallTest` (new), which runs the real `LiveCall` against a local WebSocket server that plays
     Google's part: `a task is started and its result is spoken`, `news waits until nobody talks`, `a task
-    is refused when the person has not spoken`, `an approval is not answered by voice`, `stop pauses
+    is refused when the person has not spoken`, `a card is answered by voice with its own button`, `stop pauses
     without the model`, `a closed mic lets the link go and a press brings it back`, `a refused handle
     connects fresh`, `a quota error ends the call with the reason`, `a forgotten call hangs up`.
 
@@ -264,6 +268,16 @@ Paths are relative to `aura-android/`. `C/` is `agent-core/src/main/kotlin/com/a
   - **Still open, needs a real phone:** talking to it over its own loudspeaker (echo), the spoken example
     from start to end, and remembering the talk after 3 minutes muted (shown on the PC and in step 1).
   - **Known:** Android hides every app's overlay over its own Settings pages, so Pause and Mic are not there.
+
+- [ ] **8. Cards and voice in step.**
+  - **What changes:** `C/agentcore/Approvals.kt` (`ApprovalCard.needsTap`), `ToolHub.kt` (`UserBroker.Pending.needsTap`),
+    `Memory.kt`, `C/voice/live/LiveCall.kt`, `CallTools.kt`, `CallWire.kt` (`note`), `D/PcCalls.kt`,
+    `P/agent/hitl/AskUserBroker.kt`, `P/voice/VoiceLoop.kt`, `P/overlay/AuraOverlayService.kt`.
+  - **Logic:** see "Safety". Live is also told, without speaking, when a task starts, is paused or goes on, so it
+    never says the agent is working while the person has paused it. `task_status` names the waiting card.
+  - **Done when:** `LiveCallTest`, `ApprovalsTest`, `PcCallsTest` and `VoiceLoopCallTest` pass with: a spoken yes
+    presses "Send"; a spoken yes to "Buy" does nothing and a spoken no closes it; a yes before the card was told
+    does nothing; a tap stops the reading and is told silently. **On the phone:** a card is allowed by voice.
 
 ## Left out on purpose
 - Separate switches for "always open" and "push to talk": they could contradict each other.

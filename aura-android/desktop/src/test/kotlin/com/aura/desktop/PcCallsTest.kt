@@ -59,19 +59,18 @@ class PcCallsTest : DeskTest() {
         rule.onNode(talkButton).assertExists()
     }
 
-    @Test fun `an approval is told aloud but only a click answers it`() {
+    @Test fun `a card is told with its buttons and allowed by voice`() {
         val line = talk()
-        provider.calls("schedule_task", """{"prompt":"Tell me the top story","daily_at":"08:00"}""").says("Okay, I won't.")
+        provider.calls("schedule_task", """{"prompt":"Tell me the top story","daily_at":"08:00"}""").says("It is set.")
         line.heard("Every day at 8 tell me the top story")
         line.calls("start_task", "request" to "Every day at 8 tell me the top story")
-        assertTrue("needs a tap" in line.waitFor("clientContent"))
+        assertTrue("Buttons: Allow; Cancel." in line.waitFor("clientContent"))
+        assertTrue(runBlocking { core.jobs.list() }.isEmpty())
         line.heard("Yes, allow it")
         line.calls("answer_question", "answer" to "Allow")
-        assertTrue("needs a tap" in line.waitFor("needs a tap"))
-        assertTrue(runBlocking { core.jobs.list() }.isEmpty())
-        rule.onNodeWithText("Cancel").performClick()
-        assertTrue("Okay, I won't." in line.waitFor("clientContent"))
-        assertTrue(runBlocking { core.jobs.list() }.isEmpty())
+        assertTrue("has the answer" in line.waitFor("has the answer"))
+        assertTrue("It is set." in line.waitFor("It is set."))
+        assertEquals(1, runBlocking { core.jobs.list() }.size)
     }
 
     @Test fun `cancel stops the task, and pause is refused`() {

@@ -27,8 +27,8 @@ its screen makes AURA ask before each press.
 ## Talk with AURA
 The round AURA button in the message box starts a voice call with Gemini Live. It needs a Gemini key, whichever
 provider the agent uses. Requests go to the open chat, and AURA says the result aloud. A click on the mic mutes it;
-Ctrl+Space does the same, and is the button to hold in push to talk. An approval is answered with a click, never by
-voice. Settings > Voice calls has the microphone, the Live model and the voice. The sound goes through the system's
+Ctrl+Space does the same, and is the button to hold in push to talk. A card is answered by voice or with a click;
+a yes to buying or deleting needs the click. Settings > Voice calls has the microphone, the Live model and the voice. The sound goes through the system's
 default microphone and speakers.
 
 ## Where data is kept

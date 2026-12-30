@@ -145,6 +145,15 @@ class LiveCall(
     private var lastSignOfLife = now()
     private var toolsRunning = 0
     private var questionWaiting = false
+
+    /** The card on the screen, as Live is told it. */
+    private var card: String? = null
+    private var answeredHere = false
+
+    /** What changed on the screen that Live should know and not speak about. */
+    private val notes = LinkedHashMap<String, String>()
+    private var task: CallTask? = null
+    private var startedHere = false
     private var stopWord: Job? = null
     private var endAfterReply = false
 
@@ -172,6 +181,7 @@ class LiveCall(
         scope.launch(Dispatchers.IO) { playSounds() }
         while (!ended) {
             delay(times.tick)
+            followTask()
             if (now() - lastSignOfLife > times.forgotten && host.task() == null && !questionWaiting) end(null) else sayNews()
         }
     }
@@ -212,17 +222,35 @@ class LiveCall(
         lastSignOfLife = now()
     }
 
-    /** The agent waits for the person: a question to answer, or a step to approve. Null when it no longer does. */
-    fun question(text: String?, options: List<String>, needsTap: Boolean) {
-        post { questionWaiting = text != null; setMic(mic.question(text != null)) }
-        tell(
-            QUESTION,
-            when {
-                text == null -> ""
-                needsTap -> "The agent needs a tap on the screen before it goes on: $text"
-                else -> "The agent asks the person: $text" + if (options.isEmpty()) "" else " Suggested answers: ${options.joinToString("; ")}. Another answer is fine too."
-            },
-        )
+    /** The card the agent shows: a question to answer, or a step to approve. Null when it is gone. */
+    fun question(text: String?, options: List<String>, needsTap: Boolean) = post {
+        val told = card != null && QUESTION !in news
+        // Answered on the screen while Live reads it out: there is nothing left to ask.
+        if (told && !answeredHere) {
+            if (!personSpoke) hushNow()
+            notes[QUESTION] = "The card is gone: the person answered it on the screen, or it ran out of time."
+        }
+        answeredHere = false
+        news.remove(QUESTION)
+        card = text?.let {
+            "\"${it.take(MAX_CARD)}\"" + (if (options.isEmpty()) "" else " Buttons: ${options.joinToString("; ")}.") +
+                if (needsTap) " It buys or deletes something, so a yes needs a tap on the card. A no can be spoken." else ""
+        }
+        card?.let { news[QUESTION] = "The agent waits for the person. The card on the screen says: $it" }
+        questionWaiting = text != null
+        setMic(mic.question(text != null))
+        lastSignOfLife = now()
+    }
+
+    /** Notes a task that was started elsewhere (typed), was paused or goes on, so Live does not say it is working when it is not. */
+    private fun followTask() {
+        val next = host.task()
+        val before = task
+        task = next
+        if (next == null) { notes.remove(TASK); return }
+        if (before == null && startedHere && !next.paused) { startedHere = false; return }
+        if (before?.paused == next.paused) return
+        notes[TASK] = "The agent's task \"${next.request.take(MAX_CARD)}\" is ${if (next.paused) "paused by the person. It goes on when they resume it" else "running"}."
     }
 
     /** Stops what AURA is saying. */
@@ -357,7 +385,9 @@ class LiveCall(
             try {
                 val deadline = now() + times.transcript
                 while (call.name in CallTools.NEEDS_THE_PERSON && !personSpoke && now() < deadline) delay(POLL)
-                val result = CallTools.run(call, host, personSpoke)
+                val result = CallTools.run(call, host, personSpoke, card, cardTold = QUESTION !in news)
+                if (call.name == CallTools.ANSWER && result.routine) answeredHere = card != null
+                if (call.name == CallTools.START && result.routine && personSpoke) startedHere = true
                 AuraLog.i(TAG, "${call.name}: ${result.text.substringBefore('.')}")
                 if (call.name == CallTools.END) endAfterReply = true
                 val turnOver = now() + times.answer
@@ -423,6 +453,11 @@ class LiveCall(
             link = null
             if (needsLink()) connect()
             return
+        }
+        // Not worth a connection: they wait for one.
+        link?.takeIf { it.ready && notes.isNotEmpty() }?.socket?.let { socket ->
+            socket.send(CallWire.note(notes.values.joinToString("\n") { "${CallTools.NEWS} $it Say nothing about this." }))
+            notes.clear()
         }
         if (news.isEmpty()) return
         val socket = link?.also { if (!it.ready) return }?.socket ?: return connect()
@@ -512,6 +547,8 @@ class LiveCall(
         private const val TAG = "LiveCall"
         private const val GREETING = "greeting"
         private const val QUESTION = "question"
+        private const val TASK = "task"
+        private const val MAX_CARD = 1_500
         private const val NORMAL = 1000
         private const val MAX_LOSSES = 5
         private const val MAX_NEWS = 4_000

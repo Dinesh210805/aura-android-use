@@ -9,14 +9,14 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One in-flight question the agent is waiting on. [options] are tap-to-answer
- * chips (0–4); the UI always adds an "Other…" free-text affordance on top. [isConfirm] marks an
- * approval of a step, which a voice call never answers by voice: an open mic hears the television too.
+ * chips (0–4); the UI always adds an "Other…" free-text affordance on top. [needsTap] marks a
+ * step a voice call may refuse but not approve: an open mic hears the television too.
  */
 data class PendingQuestion(
     val id: String,
     val question: String,
     val options: List<String>,
-    val isConfirm: Boolean = false,
+    val needsTap: Boolean = false,
 )
 
 sealed interface AskUserAnswer {
@@ -60,9 +60,9 @@ class AskUserBroker {
     var isLocked: () -> Boolean = { false }
     private val seq = AtomicLong(0)
 
-    suspend fun ask(question: String, options: List<String>, timeoutMs: Long, confirm: Boolean = false): AskUserAnswer {
+    suspend fun ask(question: String, options: List<String>, timeoutMs: Long, needsTap: Boolean = false): AskUserAnswer {
         val d = CompletableDeferred<AskUserAnswer>()
-        val q = PendingQuestion("q${seq.incrementAndGet()}", question, options, confirm)
+        val q = PendingQuestion("q${seq.incrementAndGet()}", question, options, needsTap)
         synchronized(this) {
             if (deferred != null) return AskUserAnswer.Busy
             deferred = d

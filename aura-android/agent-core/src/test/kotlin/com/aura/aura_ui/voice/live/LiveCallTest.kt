@@ -86,7 +86,7 @@ class LiveCallTest {
         line.heard("Play jazz")
         line.calls("start_task", "request" to "Play jazz")
         line.socket.send("""{"serverContent":{"turnComplete":true}}""")
-        until("told why") { line.sent.any { "a question on the screen waits" in it } }
+        until("told why") { line.sent.any { "a card on the screen waits" in it } }
         assertTrue(host.done.isEmpty())
     }
 
@@ -135,15 +135,70 @@ class LiveCallTest {
         assertTrue(host.done.isEmpty())
     }
 
-    @Test fun `an approval is not answered by voice`() {
+    @Test fun `a card is answered by voice with its own button`() {
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        call.question("Send to Joyboy?", listOf("Send", "Cancel"), needsTap = false)
+        assertTrue("Buttons: Send; Cancel." in line.waitFor("clientContent"))
+        line.heard("yes, send it")
+        line.calls("answer_question", "answer" to "Send")
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        assertTrue("has the answer" in line.waitFor("toolResponse"))
+        assertEquals(listOf("answer Send"), host.done)
+        call.question(null, emptyList(), needsTap = false)
+        Thread.sleep(400)
+        assertFalse("its own answer is no news", line.sent.any { "card is gone" in it })
+    }
+
+    @Test fun `a yes from before the card was told does not count`() {
+        val line = google.line()
+        val call = call(times = times.copy(answer = 1_500))
+        until("open") { audio.mic != null }
+        line.heard("yes")
+        until("heard") { call.state.value.byPerson }
+        call.question("Send to Joyboy?", listOf("Send", "Cancel"), needsTap = false)
+        line.calls("answer_question", "answer" to "Send")
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        assertTrue("just come up" in line.waitFor("toolResponse"))
+        assertTrue(host.done.isEmpty())
+        assertTrue("Send to Joyboy?" in line.waitFor("clientContent"))
+    }
+
+    @Test fun `a card answered on the screen is no longer read out, and Live knows without speaking`() {
+        val line = google.line()
+        val call = call()
+        until("open") { audio.mic != null }
+        call.question("Send to Joyboy?", listOf("Send", "Cancel"), needsTap = false)
+        line.waitFor("clientContent")
+        line.says("It asks whether to send this to", ends = false)
+        until("reading") { call.state.value.speaking }
+        call.question(null, emptyList(), needsTap = false)
+        until("silent") { !call.state.value.speaking }
+        line.socket.send("""{"serverContent":{"turnComplete":true}}""")
+        val note = line.waitFor("card is gone")
+        assertTrue(note, "\"turnComplete\":false" in note)
+    }
+
+    @Test fun `Live is told without speaking that the task is paused`() {
+        host.running = CallTask("Order a pizza")
+        val line = google.line()
+        call()
+        assertTrue("running" in line.waitFor("Order a pizza"))
+        host.running = CallTask("Order a pizza", paused = true)
+        val note = line.waitFor("paused by the person")
+        assertTrue(note, "\"turnComplete\":false" in note)
+    }
+
+    @Test fun `a yes to buying is not taken by voice`() {
         host.approval = true
         val line = google.line()
         val call = call()
         until("open") { audio.mic != null }
-        call.question("Send to Joyboy?", listOf("Send", "Cancel"), needsTap = true)
+        call.question("Buy in Shop?", listOf("Buy", "Cancel"), needsTap = true)
         assertTrue("needs a tap" in line.waitFor("clientContent"))
         line.heard("yes")
-        line.calls("answer_question", "answer" to "Send")
+        line.calls("answer_question", "answer" to "Buy")
         assertTrue("needs a tap" in line.waitFor("toolResponse"))
         assertTrue(host.done.isEmpty())
     }

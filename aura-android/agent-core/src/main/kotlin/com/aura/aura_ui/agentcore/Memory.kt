@@ -199,7 +199,7 @@ class MemoryStore(
 fun memoryTools(
     memory: MemoryStore,
     threads: ThreadStore,
-    confirm: suspend (TurnState, String) -> Boolean,
+    confirm: suspend (TurnState, String, needsTap: Boolean) -> Boolean,
 ): List<NativeTool> {
     fun spec(descriptor: ToolDescriptor, risk: ToolRisk, resultOrigin: Origin? = null) =
         ToolSpec(descriptor, risk, ToolOrigin.NATIVE, ToolHub.CORE, resultOrigin)
@@ -237,7 +237,7 @@ fun memoryTools(
         suspend fun mayChange(): Boolean {
             if (!tainted) return true
             if (turn.mode != RunMode.FOREGROUND) return false
-            return asked ?: confirm(turn, "Change saved memory?\n" + ops.joinToString("\n") { describe(it) }).also { asked = it }
+            return asked ?: confirm(turn, "Change saved memory?\n" + ops.joinToString("\n") { describe(it) }, ops.any { it.string("action") == "remove" }).also { asked = it }
         }
         val lines = ops.map { o ->
             val text = o.string("text")

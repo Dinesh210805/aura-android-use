@@ -128,6 +128,16 @@ class ApprovalsTest {
     }
 
     @Test
+    fun `a yes to buying or deleting needs a tap, also when nobody could check the step`() {
+        fun tap(effect: Effect, confirmed: Boolean = true, line: String = "Timer") = ApprovalCard.forPress(Judged(effect, confirmed, line), "App", null, null).needsTap
+        assertTrue(tap(Effect.BUY) && tap(Effect.DELETE))
+        assertFalse(tap(Effect.MESSAGE) || tap(Effect.POST) || tap(Effect.CHANGE))
+        assertFalse(tap(Effect.NONE, confirmed = false))
+        assertTrue(tap(Effect.NONE, confirmed = false, line = "Place order") && tap(Effect.NONE, confirmed = false, line = "GMAIL_DELETE_EMAIL"))
+        assertTrue(ApprovalCard.isNo("Cancel") && ApprovalCard.isNo("no.") && !ApprovalCard.isNo("yes"))
+    }
+
+    @Test
     fun `an unconfirmed press says so and offers no send all`() {
         val card = ApprovalCard.forPress(press(Effect.NONE, confirmed = false), "Chess", null, null)
         assertEquals("Press \"Send\" in Chess?\n\nAURA couldn't check what this does.", card.text)
