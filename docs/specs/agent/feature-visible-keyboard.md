@@ -19,13 +19,13 @@ Today:
 ## End product
 The user says: "In my note, change Monday to Friday, add 'bring the keys' at the end, and copy it all."
 AURA's keyboard slides up. "Monday" is selected in the note, then the keys F-r-i-d-a-y light up one by one.
-The new line is typed the same way. `Select all` and `Copy` light up, and the strip shows the copied text.
+The new line is typed the same way. `Copy` lights up, and the strip shows the copied text.
 AURA answers with the text it read back. Then the user's own keyboard is the active one again.
 
 ```
 [ Pause ]            [ Mic ] [ End ]     Mic and End only during a voice call
 Copied: "Meet on Friday, bring the k…"   hidden for passwords, card numbers and codes
-Select all   Copy   Cut   Paste   Undo   lights up when AURA does it
+Select   Copy   Cut   Paste   Undo       lights up when AURA does it
  q  w  e  r  t  y  u  i  o  p            the pressed key lights up
   a  s  d  f  g  h  j  k  l
  ⇧  z  x  c  v  b  n  m  ⌫
@@ -124,7 +124,7 @@ covers a crash, a restart, and picking it by hand.
     copy and read back, cut and paste, ambiguous phrase, undo, password, card number on the clipboard, one-line
     field, a look closes the keyboard) and `ToolDescriptionBudgetTest`; `:agent-core:test` passes with a test that
     `paste` in a browser is refused and `insert` asks like `type_text`.
-- [ ] **3. The keyboard**
+- [x] **3. The keyboard**
   - **What changes:** `ime/AuraKeyboardService.kt`; `ime/AuraKeyboardView.kt`, `ime/KeyMap.kt`,
     `ime/TypingPace.kt`, `ime/KeyboardSession.kt`, `ime/ImeTextField.kt`, `ime/NodeTextField.kt` (all new);
     `AppDeviceBridge`; `typeViaIme` in `AuraAccessibilityService` is deleted. The permission text, manifest and
@@ -136,7 +136,7 @@ covers a crash, a restart, and picking it by hand.
   - **Done when:** `:app:testDebugUnitTest` passes with `TypingPaceTest`, `KeyMapTest` and `AuraKeyboardViewTest`
     (new, Robolectric): every ASCII letter, digit and the common signs has a key; the planned pauses for 500 characters add up to at most 4 s; pieces join
     to the text and never split an emoji.
-- [ ] **4. Pause, Mic and End on the keyboard**
+- [x] **4. Pause, Mic and End on the keyboard**
   - **What changes:** `ime/KeyboardControls.kt` (new); `AuraOverlayService` gives it the handlers the floating
     buttons use, and `VoiceLoop.end` for End; `PausePillOverlay` hides while the keyboard is shown; a touch
     inside the keyboard's bounds is dropped where `AuraAccessibilityService` hands `TouchWatchOverlay` touches to

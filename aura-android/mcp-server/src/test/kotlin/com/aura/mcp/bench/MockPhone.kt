@@ -169,7 +169,8 @@ internal class MockPhone(val width: Int = 1080, val height: Int = 2400) : Device
 
     fun screenBox(n: MockNode): BBox {
         var dx = 0
-        var dy = 0
+        // An app pans up to keep the field in sight.
+        var dy = if (keyboardUp) -KEYBOARD_PAN else 0
         var p = n.parent
         while (p != null) {
             dx -= p.scrollX
@@ -428,12 +429,12 @@ internal class MockPhone(val width: Int = 1080, val height: Int = 2400) : Device
         val node = at?.takeIf { it.editable && !it.ignoresSetText } ?: return null
         if (focused !== node) selection = node.text.length to node.text.length
         focused = node
-        keyboardUp = true
+        if (!keyboardUp) { keyboardUp = true; changed("keyboard up") }
         return MockField(node)
     }
 
     override suspend fun closeKeyboard() {
-        keyboardUp = false
+        if (keyboardUp) { keyboardUp = false; changed("keyboard down") }
     }
 
     private var selection = 0 to 0
@@ -522,5 +523,9 @@ internal class MockPhone(val width: Int = 1080, val height: Int = 2400) : Device
     override suspend fun drainEvents(timeoutMs: Long, maxEvents: Int): List<DeviceEvent> {
         if (events.isEmpty()) delay(minOf(timeoutMs, 40))
         return generateSequence { events.poll() }.take(maxEvents).toList()
+    }
+
+    private companion object {
+        const val KEYBOARD_PAN = 300
     }
 }

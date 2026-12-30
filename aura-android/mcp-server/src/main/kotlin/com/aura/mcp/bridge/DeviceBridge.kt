@@ -82,7 +82,8 @@ interface DeviceBridge {
     /**
      * The text field at ([x], [y]), focused first if it is not, or the focused one without a point.
      *
-     * - Contract: with AURA's keyboard on, this shows it; it stays up until [closeKeyboard].
+     * - Contract: with AURA's keyboard on, this shows it; it stays up until [closeKeyboard]. The point is where the
+     *   field is on the screen now, keyboard included, not where a look before the keyboard saw it.
      * - Fails: null when no field took the focus. [typeTextAt] may still reach it.
      */
     suspend fun openTextField(x: Int? = null, y: Int? = null): TextField? = null

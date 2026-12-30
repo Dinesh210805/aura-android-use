@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AURA keyboard IME metadata. Used only as a programmatic text-injection conduit for
-     apps that expose no editable accessibility node (React Native / Flutter / canvas). -->
+<!-- AURA's keyboard: shown while AURA types and edits text, never used by the person.
+     Its keys and behaviour are in AuraKeyboardService. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype

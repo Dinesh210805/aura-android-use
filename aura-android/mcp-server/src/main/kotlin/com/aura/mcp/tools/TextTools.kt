@@ -111,7 +111,7 @@ internal fun Server.registerTextTools(bridge: DeviceBridge, perceptionCache: Per
             val wrote = field.write(put, asKeys)
             val now = field.read()
             if (wrote != WriteResult.DONE) return@scopedTool notWritten(wrote, now)
-            undo.remember(before, now)
+            if (action == TextAction.UNDO) undo.forget() else undo.remember(before, now)
         }
         val expected = edit.applyTo(before)
         report(action, settled(field, expected), expected, if (copies || action == TextAction.PASTE) clipOf(bridge) else null)
@@ -123,12 +123,21 @@ internal fun Server.registerTextTools(bridge: DeviceBridge, perceptionCache: Per
  *
  * - Contract: null when no field took the focus or it refused the text; the caller then tries [DeviceBridge.typeTextAt].
  */
-internal suspend fun typeWhole(bridge: DeviceBridge, text: String, x: Int?, y: Int?): WriteResult? {
+internal suspend fun typeWhole(bridge: DeviceBridge, text: String, x: Int?, y: Int?): Typed? {
     val field = bridge.openTextField(x, y) ?: return null
+    field.show(TextAction.REPLACE)
     // A game or terminal does not tell what it holds: there the text goes in at the cursor.
     field.read()?.let { if (!field.select(0, it.text.length)) return null }
-    return field.write(text).takeIf { it != WriteResult.FAILED }
+    val wrote = field.write(text)
+    if (wrote == WriteResult.FAILED) return null
+    return Typed(wrote, if (field.password) null else settled(field, TextState(text))?.text)
 }
+
+/**
+ * What [typeWhole] did. [holds] is what the field itself says it holds now, or null when it does not tell.
+ * - Why not a look at the screen: the keyboard moved the app about, so the field is no longer where the last look saw it.
+ */
+internal class Typed(val result: WriteResult, val holds: String?)
 
 /** What the model is told when the user pauses AURA in the middle of typing. */
 internal fun notWritten(result: WriteResult, now: TextState?): CallToolResult = errorResult(
@@ -144,6 +153,10 @@ private class LastEdit {
     fun remember(before: TextState, after: TextState?) {
         this.before = before
         this.after = after?.text
+    }
+
+    fun forget() {
+        before = null
     }
 
     fun of(now: TextState): TextState? = before.takeIf { after == now.text }

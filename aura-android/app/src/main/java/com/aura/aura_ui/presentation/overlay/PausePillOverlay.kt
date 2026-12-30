@@ -1,25 +1,17 @@
 package com.aura.aura_ui.presentation.overlay
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
-import androidx.core.view.ViewCompat
-import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.aura.aura_ui.R
-import com.aura.aura_ui.presentation.components.micState
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.services.OverlayEvasion
 import com.aura.aura_ui.services.PausePillBehavior
@@ -113,18 +105,26 @@ class PausePillOverlay(
         val button = mic ?: return
         button.visibility = if (look == null) View.GONE else View.VISIBLE
         if (look == null) return
-        val open = look == MicLook.OPEN
-        button.setImageResource(if (open || look == MicLook.HOLD_TO_TALK) R.drawable.ic_mic else R.drawable.ic_mic_off)
-        button.imageAlpha = if (open) 255 else 150
-        (button.background as GradientDrawable).setStroke((if (open) 2 else 1).dp(), Color.parseColor(if (open) "#F2FFFFFF" else "#33FFFFFF"))
-        val (says, does) = micState(look)
-        ViewCompat.setStateDescription(button, says)
-        ViewCompat.replaceAccessibilityAction(button, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, does, null)
+        ControlButtons.showMic(button, look)
     }
 
     /** Take the controls off the glass so they stay out of the agent's own screenshots. */
     fun setHiddenForCapture(hidden: Boolean) {
-        root?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        capturing = hidden
+        applyHidden()
+    }
+
+    /** AURA's keyboard is up: Android draws it above these buttons, and it has its own. */
+    fun setHiddenForKeyboard(hidden: Boolean) {
+        behindKeyboard = hidden
+        applyHidden()
+    }
+
+    private var capturing = false
+    private var behindKeyboard = false
+
+    private fun applyHidden() {
+        root?.visibility = if (capturing || behindKeyboard) View.INVISIBLE else View.VISIBLE
     }
 
     /**
@@ -178,15 +178,14 @@ class PausePillOverlay(
                 return
             }
         root = view
+        applyHidden()
         setMic(micLook)
     }
 
     // ── view ───────────────────────────────────────────────────────────
 
-    // The mic's touches are not clicks: a hold matters too. A screen reader still clicks it.
-    @SuppressLint("ClickableViewAccessibility")
     private fun buildView(): LinearLayout {
-        val pauseBtn = circleButton(R.drawable.ic_pause, "Pause", INK) {
+        val pauseBtn = ControlButtons.round(context, R.drawable.ic_pause, "Pause", ControlButtons.INK, BUTTON_DP) {
             // One tap, one meaning. The old two-tap dance existed because the control could
             // shrink to an ambiguous dot; nothing shrinks now.
             val lock = ControlLockStore.shared
@@ -194,7 +193,7 @@ class PausePillOverlay(
         }
         primary = pauseBtn
 
-        val cancelBtn = circleButton(R.drawable.ic_close, "Cancel run", BLOOD) {
+        val cancelBtn = ControlButtons.round(context, R.drawable.ic_close, "Cancel run", ControlButtons.BLOOD, BUTTON_DP) {
             context.startService(
                 Intent(context, com.aura.aura_ui.overlay.AuraOverlayService::class.java)
                     .apply { action = ACTION_CANCEL_TASK },
@@ -202,16 +201,7 @@ class PausePillOverlay(
         }.apply { visibility = View.GONE }
         cancel = cancelBtn
 
-        mic = circleButton(R.drawable.ic_mic, "Microphone", INK) { onMicTap() }.apply {
-            setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onMicPress() }
-                    MotionEvent.ACTION_UP -> onMicRelease(false)
-                    MotionEvent.ACTION_CANCEL -> onMicRelease(true)
-                }
-                true
-            }
-        }
+        mic = ControlButtons.mic(context, BUTTON_DP, onMicPress, onMicRelease, onMicTap)
 
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -220,33 +210,6 @@ class PausePillOverlay(
             addView(mic)
             addView(cancelBtn)
         }
-    }
-
-    /**
-     * A [BUTTON_DP] circle — the same size as the overlay's mic button, which is the
-     * control this one sits beside in the user's head.
-     */
-    private fun circleButton(
-        icon: Int,
-        label: String,
-        fill: Int,
-        onClick: () -> Unit,
-    ): ImageView = ImageView(context).apply {
-        setImageResource(icon)
-        setColorFilter(Color.WHITE)
-        scaleType = ImageView.ScaleType.CENTER_INSIDE
-        contentDescription = label
-        setPadding(GLYPH_INSET_DP.dp(), GLYPH_INSET_DP.dp(), GLYPH_INSET_DP.dp(), GLYPH_INSET_DP.dp())
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(fill)
-            setStroke(1.dp(), Color.parseColor("#33FFFFFF"))
-        }
-        layoutParams = LinearLayout.LayoutParams(BUTTON_DP.dp(), BUTTON_DP.dp()).apply {
-            marginStart = GAP_DP.dp()
-            marginEnd = GAP_DP.dp()
-        }
-        setOnClickListener { onClick() }
     }
 
     private fun layoutParams(): WindowManager.LayoutParams {
@@ -298,15 +261,8 @@ class PausePillOverlay(
          * full-size card above these buttons.
          */
         const val BUTTON_DP = 64
-        private const val GLYPH_INSET_DP = 18
-        private const val GAP_DP = 8
         const val MIN_BOTTOM_MARGIN_DP = 48
 
         private const val ACTION_CANCEL_TASK = "com.aura.CANCEL_TASK"
-
-        private val INK: Int = Color.parseColor("#E6101010")
-
-        /** Mono's blood red — reserved for destructive actions, which cancelling a run is. */
-        private val BLOOD: Int = Color.parseColor("#E6A31621")
     }
 }

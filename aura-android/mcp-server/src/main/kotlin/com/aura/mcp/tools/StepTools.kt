@@ -74,14 +74,16 @@ private fun Server.registerSetValue(bridge: DeviceBridge, perceptionCache: Perce
             ?: return@scopedTool errorResult("set_value requires a numeric 'som_id' from the latest screen")
         val value = request.arguments?.stringArg("value")
             ?: return@scopedTool errorResult("set_value requires 'value'")
-        val coords = when (val res = perceptionCache.resolveForGesture(somId)) {
-            is SomResolveOutcome.Error -> return@scopedTool res.result
-            is SomResolveOutcome.Coords -> res
-        }
         val seen = perceptionCache.previous().first
         val element = seen.firstOrNull { it.somId == somId }
             ?: return@scopedTool errorResult("som_id $somId is not on your latest look. Call read_screen again.")
         val toggle = toggleFor(element, seen)
+        // Before its place is worked out: the app moves when the keyboard goes.
+        if (toggle != null) bridge.closeKeyboard()
+        val coords = when (val res = perceptionCache.resolveForGesture(somId)) {
+            is SomResolveOutcome.Error -> return@scopedTool res.result
+            is SomResolveOutcome.Coords -> res
+        }
         when {
             toggle != null -> setToggle(bridge, uiTreeBridge, somId, coords, toggle, value)
             element.editable -> setText(bridge, uiTreeBridge, somId, coords, element.bbox, value)
@@ -125,7 +127,6 @@ private suspend fun setToggle(
     if (current == want) {
         return jsonOk(true, mapOf("action" to "set_value", "som_id" to "$somId", "value" to word, "changed" to "false"))
     }
-    bridge.closeKeyboard()
     if (!bridge.performTap(at.x, at.y)) return errorResult("The tap on som_id $somId did not land.")
     var now: Boolean? = null
     repeat(VERIFY_POLLS) { i ->
@@ -152,12 +153,10 @@ private suspend fun setText(
     box: BBox,
     value: String,
 ): CallToolResult {
-    when (typeWhole(bridge, value, at.x, at.y)) {
-        WriteResult.DONE -> Unit
-        WriteResult.STOPPED -> return notWritten(WriteResult.STOPPED, null)
-        else -> if (!bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
-    }
-    val now = LiveScreen.fieldText(uiTreeBridge, box, value)
+    val typed = typeWhole(bridge, value, at.x, at.y)
+    if (typed?.result == WriteResult.STOPPED) return notWritten(WriteResult.STOPPED, null)
+    if (typed == null && !bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
+    val now = typed?.holds ?: LiveScreen.fieldText(uiTreeBridge, box, value)
     return when {
         now == value || (now != null && LiveScreen.masked(now)) ->
             jsonOk(true, mapOf("action" to "set_value", "som_id" to "$somId", "value" to value))

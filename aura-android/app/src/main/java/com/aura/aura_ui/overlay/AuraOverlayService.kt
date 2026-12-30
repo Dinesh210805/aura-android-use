@@ -1222,8 +1222,18 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             loop.call.flatMapLatest { it?.state ?: flowOf(null) }
                 .map { state -> state?.takeIf { it.phase != CallPhase.ENDED }?.mic }
                 .distinctUntilChanged()
-                .collect(pausePill::setMic)
+                .collect { look ->
+                    pausePill.setMic(look)
+                    com.aura.aura_ui.ime.KeyboardControls.mic.value = look
+                }
         }
+        com.aura.aura_ui.ime.KeyboardControls.apply {
+            onMicPress = { voiceLoop.call.value?.press() }
+            onMicRelease = { cancelled -> voiceLoop.releaseMic(cancelled) }
+            onMicTap = { voiceLoop.call.value?.tap() }
+            onEnd = { voiceLoop.end() }
+        }
+        serviceScope.launch { com.aura.aura_ui.ime.AuraKeyboardService.shown.collect(pausePill::setHiddenForKeyboard) }
         serviceScope.launch {
             com.aura.aura_ui.services.ControlLockStore.shared.pausedByHuman.collect { paused ->
                 if (paused && loop.active && !loop.inCall) {
@@ -1536,6 +1546,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // A window left attached after the service dies leaks and can strand a control the
         // user can no longer act on.
         pausePill.hide()
+        com.aura.aura_ui.ime.KeyboardControls.mic.value = null
         reportCard.hide()
         questionCard.hide()
         statusStrip.setEnabled(false)

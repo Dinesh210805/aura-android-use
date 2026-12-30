@@ -50,7 +50,8 @@ see `aura-mcp-connect/README.md`.
 ## Documentation rules
 - **Folder READMEs are the map.** Before editing a folder, read its `README.md` if it has one.
   Current ones, under `aura-android/app/src/main/java/com/aura/aura_ui/`: `agentcore/` (the
-  Android side of the agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`.
+  Android side of the agent behind the chat, the overlay and voice; `agent/` holds an older loop and code it still uses), `presentation/`, `remote/`,
+  `ime/` (the keyboard AURA types on).
   Also `aura-android/agent-core/` (the agent itself), `aura-android/desktop/` (AURA on the PC), `aura-android/shared-ui/` (the screens both share) and `benchmark/` (the AndroidWorld benchmark).
 - **Update the README in the same commit** when you add, remove, rename or repurpose anything it
   describes, then bump its **Last reviewed** date.

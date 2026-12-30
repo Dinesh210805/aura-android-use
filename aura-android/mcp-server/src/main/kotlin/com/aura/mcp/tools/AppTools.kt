@@ -214,11 +214,9 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
                     is SomResolveOutcome.Coords -> res
                 }
             }
-            val ok = when (typeWhole(bridge, text, at?.x, at?.y)) {
-                WriteResult.DONE -> true
-                WriteResult.STOPPED -> return@scopedTool notWritten(WriteResult.STOPPED, null)
-                else -> if (at != null) bridge.typeTextAt(text, at.x, at.y) else bridge.typeText(text)
-            }
+            val typed = typeWhole(bridge, text, at?.x, at?.y)
+            if (typed?.result == WriteResult.STOPPED) return@scopedTool notWritten(WriteResult.STOPPED, null)
+            val ok = typed != null || (if (at != null) bridge.typeTextAt(text, at.x, at.y) else bridge.typeText(text))
             // Decision-time reinforcement (logged Gmail run: typed the recipient,
             // then re-tapped fields instead of committing the suggestion): the
             // hint rides the result the model reads while deciding its next call.
@@ -227,7 +225,7 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
             // text that was never typed.
             // Read back what the field holds: a PIN box that keeps 4 digits, a phone field that
             // reformats, or a keyboard that appended to old text all "typed fine" otherwise.
-            val now = if (ok && uiTreeBridge != null) {
+            val now = typed?.holds ?: if (ok && uiTreeBridge != null) {
                 LiveScreen.fieldText(uiTreeBridge, somId?.let { perceptionCache.boundsFor(it) }, text)
             } else {
                 null

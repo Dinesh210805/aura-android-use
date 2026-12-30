@@ -708,6 +708,30 @@ internal object Scenarios {
             read()
             check("gone for the look", !phone.keyboardUp)
         },
+        Scenario("E12", "edit", "A form of fields that never say they are focused: each is confirmed by its own text") {
+            form()
+            val a = call("set_value", mapOf("som_id" to som("first"), "value" to "Ada"))
+            check("the first holds it, and is not mixed up with the one that moved there", !a.isError && a.str("confirmed") == null, a.text)
+            read()
+            val b = call("type_text", mapOf("som_id" to som("last"), "text" to "Lovelace"))
+            check("the last holds it", b.str("field_text") == "Lovelace" && b.str("mismatch") == null, b.text)
+        },
+        Scenario("E13", "edit", "Two fields of a form in one batch, though the keyboard moves the page between them") {
+            form()
+            val r = call("run_steps", mapOf("steps" to listOf(
+                mapOf("tool" to "type_text", "args" to mapOf("som_id" to som("first"), "text" to "Ada")),
+                mapOf("tool" to "type_text", "args" to mapOf("som_id" to som("last"), "text" to "Lovelace")),
+            )))
+            check("both ran", !r.isError && r.str("completed") == "2", r.text.take(400))
+            check("each in its field", phone.node("first").text == "Ada" && phone.node("last").text == "Lovelace")
+        },
+        Scenario("E14", "edit", "Undo twice does not bring the edit back") {
+            note("keep me")
+            call("edit_text", mapOf("action" to "delete", "som_id" to som("note")))
+            call("edit_text", mapOf("action" to "undo"))
+            check("refused", call("edit_text", mapOf("action" to "undo")).isError)
+            check("still there", phone.node("note").text == "keep me")
+        },
         Scenario("E11", "edit", "Pause in the middle of typing keeps what is there and says so") {
             note("")
             phone.pauseAfter = 3
