@@ -65,12 +65,16 @@ object LiveUpdateNotificationHelper {
      * Build the working chip for `startForeground()`. Android 16 promotes only a notification
      * that carries the FOREGROUND_SERVICE flag, which `notify()` does not set.
      */
-    fun buildNotification(context: Context, status: AuraStatus): Notification {
+    fun buildNotification(
+        context: Context,
+        status: AuraStatus,
+        actions: List<Pair<String, PendingIntent>> = emptyList(),
+    ): Notification {
         ensureChannel(context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
         return if (supportsPromotedChip) {
-            buildPromotedNotification(context, status.verb)
+            buildPromotedNotification(context, status.verb, actions)
         } else {
-            buildCompatNotification(context, status.verb)
+            buildCompatNotification(context, status.verb, actions)
         }
     }
 
@@ -119,7 +123,11 @@ object LiveUpdateNotificationHelper {
      * produce the Promoted Ongoing chip in the status bar.
      */
     @androidx.annotation.RequiresApi(36)
-    private fun buildPromotedNotification(context: Context, verb: String): Notification {
+    private fun buildPromotedNotification(
+        context: Context,
+        verb: String,
+        actions: List<Pair<String, PendingIntent>>,
+    ): Notification {
         val openPi = PendingIntent.getActivity(
             context, 0,
             Intent(context, MainActivity::class.java),
@@ -136,7 +144,8 @@ object LiveUpdateNotificationHelper {
 
         // Same recipe as AuraOverlayService.promoteIfSupported, which is known to promote on
         // OxygenOS / Android 16: white color, no setColorized(), FOREGROUND_SERVICE_DEFAULT.
-        val openAction = Notification.Action.Builder(null, "Open", openPi).build()
+        // Callers pass the computer's actions while a computer is linked; otherwise the chip opens the app.
+        val chipActions = actions.ifEmpty { listOf("Open" to openPi) }
 
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setContentTitle("AURA")
@@ -151,7 +160,9 @@ object LiveUpdateNotificationHelper {
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_DEFAULT)
             .setStyle(progressStyle)
             .setShortCriticalText(verb)
-            .addAction(openAction)
+        chipActions.forEach { (label, intent) ->
+            builder.addAction(ComputerNoticeNotifier.button(label, intent))
+        }
 
         // Belt + suspenders: the framework recognises this extras key directly.
         builder.addExtras(Bundle().apply {
@@ -168,8 +179,12 @@ object LiveUpdateNotificationHelper {
     }
 
     /** Pre-Android-16 fallback — plain ongoing notification in the shade. */
-    private fun buildCompatNotification(context: Context, verb: String): Notification {
-        return NotificationCompat.Builder(context, activeChannelId)
+    private fun buildCompatNotification(
+        context: Context,
+        verb: String,
+        actions: List<Pair<String, PendingIntent>>,
+    ): Notification {
+        val builder = NotificationCompat.Builder(context, activeChannelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("AURA")
             .setContentText(verb)
@@ -185,7 +200,8 @@ object LiveUpdateNotificationHelper {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        actions.forEach { (label, intent) -> builder.addAction(0, label, intent) }
+        return builder.build()
     }
 
     /**

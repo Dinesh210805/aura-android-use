@@ -39,9 +39,15 @@ import com.aura.aura_ui.mcp.bridge.AppWebSearchBridge
 import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
 import com.aura.aura_ui.network.ConnectionManager
 import com.aura.mcp.McpServerController
+import com.aura.mcp.McpServerHealth
+import com.aura.aura_ui.mcp.McpConnectionRegistry
 import com.aura.aura_ui.network.ConnectionState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.aura.aura_ui.compat.ForegroundServiceCompat
 import com.aura.aura_ui.compat.ForegroundServiceCompat.startForegroundSafely
 import com.aura.aura_ui.remote.RemoteGateManager
@@ -209,6 +215,9 @@ class AssistantForegroundService : LifecycleService() {
     // foreground services in the same package, so notification IDs must not collide
     // or they'll overwrite each other.
     private val notificationId = 7001
+
+    /** Names the computers linked over MCP, for the quiet notice on [notificationId] and the "Disconnected" notice. */
+    private val computerNotice = ComputerNotice()
 
     /**
      * Receives ACTION_USER_PRESENT (screen unlocked) to trigger reconnection.
@@ -658,19 +667,33 @@ class AssistantForegroundService : LifecycleService() {
         // on every MCP tool dispatch (started / completed / errored). When
         // the agent goes quiet, the sink drops the status back to Idle.
         //
+        // The chip shows only while an MCP client is making the phone do something, and never
+        // while the overlay's own automation chip is up. Otherwise the notification is the quiet
+        // "Connected to …" line while a computer is linked, or an IMPORTANCE_MIN placeholder.
+        // Links are compared by name, so a registry touch does not re-post the notification.
+        //
         // startForeground() (re)applies the FOREGROUND_SERVICE notification
         // flag the system needs to honour the Promoted Ongoing chip request
         // on Android 16+; calling it repeatedly on the same id updates the
         // notification in place — no flicker, no duplicate posts.
         lifecycleScope.launch {
-            // The chip shows only while an MCP client is making the phone do something, and
-            // never while the overlay's own automation chip is up. Otherwise the service stays
-            // alive behind an IMPORTANCE_MIN placeholder.
+            val linked = McpConnectionRegistry.clients
+                .map { clients ->
+                    LinkedComputers(
+                        names = clients.map { ComputerNotice.nameOf(it.host, it.agentLabel) },
+                        sessionKey = clients.firstOrNull()?.sessionKey,
+                    )
+                }
+                .distinctUntilChanged()
+            // Links and the computer's run go in as one input: combine() takes at most four flows.
+            val computerRun: Flow<Pair<LinkedComputers, Boolean>> =
+                combine(linked, RemoteRun.shared.active) { computers, runActive -> Pair(computers, runActive) }
             combine(
                 mcpServerController.health,
                 statusController.state,
                 AutomationPillRegistry.active,
-            ) { health, toolStatus, automation ->
+                computerRun,
+            ) { health, toolStatus, automation, computerRunNow ->
                 // Server health has its own alert; only a crash alerts, and Listening clears it.
                 McpHealthNotifier.onHealth(this@AssistantForegroundService, health)
                 val status = ChipStatusPolicy.decide(
@@ -678,19 +701,13 @@ class AssistantForegroundService : LifecycleService() {
                     toolStatus,
                     pausedByHuman = ControlLockStore.shared.isPausedByHuman,
                 )
-                status.takeIf { ChipVisibilityPolicy.decide(automation, it) == ChipVisibilityPolicy.Mode.CHIP }
-            }.collect { status ->
-                val notification = if (status != null) {
-                    LiveUpdateNotificationHelper.buildNotification(this@AssistantForegroundService, status)
-                } else {
-                    LiveUpdateNotificationHelper.buildSilentNotification(this@AssistantForegroundService)
-                }
-                startForegroundSafely(
-                    notificationId,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                ServiceNotice(
+                    chip = status.takeIf { ChipVisibilityPolicy.decide(automation, it) == ChipVisibilityPolicy.Mode.CHIP },
+                    computers = computerRunNow.first,
+                    runActive = computerRunNow.second,
+                    serverStopped = health is McpServerHealth.Stopped,
                 )
-            }
+            }.collectLatest { renderNotice(it) }
         }
 
         // Remote kill switch / blocklist / version floor: refresh on service start and
@@ -702,6 +719,37 @@ class AssistantForegroundService : LifecycleService() {
                 remoteGateManager.refresh()
                 delay(GATE_RECHECK_INTERVAL_MS)
             }
+        }
+    }
+
+    /**
+     * Posts the notification for [state] (id [notificationId]). Runs again after the grace of a computer
+     * drop, so a computer that stays gone is announced even when nothing else changes.
+     */
+    private suspend fun renderNotice(state: ServiceNotice) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val shown = computerNotice.observe(state.computers.names, state.serverStopped, now)
+            if (shown is ComputerNotice.Shown.Gone) {
+                ComputerNoticeNotifier.showGone(this, shown.text, shown.offerStart)
+            } else if (shown is ComputerNotice.Shown.Connected) {
+                ComputerNoticeNotifier.cancelGone(this)
+            }
+            val actions = if (state.computers.names.isEmpty()) emptyList() else computerNotice.actions(state.runActive)
+            val pairs = ComputerNoticeNotifier.actionPairs(this, actions, state.computers.sessionKey)
+            val notification = when {
+                state.chip != null -> LiveUpdateNotificationHelper.buildNotification(this, state.chip, pairs)
+                shown is ComputerNotice.Shown.Connected ->
+                    ComputerNoticeNotifier.linkNotification(this, shown.text, pairs)
+                else -> LiveUpdateNotificationHelper.buildSilentNotification(this)
+            }
+            startForegroundSafely(
+                notificationId,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
+            val wait = computerNotice.waitMs(now) ?: return
+            delay(wait)
         }
     }
 
@@ -819,6 +867,7 @@ class AssistantForegroundService : LifecycleService() {
             ACTION_START_CONNECTION_ONLY -> handleStartConnectionOnly()
             ACTION_MCP_START_WEBRTC -> {
                 Log.i("AssistantService", "ACTION_MCP_START_WEBRTC")
+                ComputerNoticeNotifier.cancelGone(this)
                 if (RemoteGateManager.isBlocked()) {
                     com.aura.aura_ui.remote.GateEnforcer.openBlockScreen(this@AssistantForegroundService)
                 } else {
@@ -842,6 +891,8 @@ class AssistantForegroundService : LifecycleService() {
                 // stopSelf(). Unconditional here preserves that exact behaviour.
                 // See REVIEW_LOG OV2 before "fixing" this: checking the right object
                 // is a behaviour change, not a cleanup.
+                // stopSelf() ends the grace timer, so a linked computer is announced as gone here.
+                computerNotice.stopping()?.let { ComputerNoticeNotifier.showGone(this, it.text, it.offerStart) }
                 Log.i("AssistantService", "MCP stopped — no remaining reason to stay foreground; stopping service")
                 stopSelf()
             }
@@ -859,6 +910,11 @@ class AssistantForegroundService : LifecycleService() {
                 val key = intent.getStringExtra(EXTRA_SESSION_KEY)
                 Log.i("AssistantService", "ACTION_MCP_DISCONNECT key=$key")
                 if (!key.isNullOrEmpty()) {
+                    // The computer's run ends with its link. Same lock hand-back as Stop task.
+                    if (RemoteRun.shared.active.value) {
+                        RemoteRun.shared.stopByUser()
+                        ControlLockStore.shared.resume()
+                    }
                     mcpServerController.disconnectSession(key)
                     // The intercept's finally{} will call onDisconnect → registry
                     // remove(), but do a defensive remove here too so the UI
@@ -981,3 +1037,14 @@ class AssistantForegroundService : LifecycleService() {
         getSharedPreferences(SETTINGS_PREFS_NAME, Context.MODE_PRIVATE)
             .getString("server_url", DEFAULT_SERVER_URL) ?: DEFAULT_SERVER_URL
 }
+
+/** The computers linked over MCP, compared by value so a registry touch does not re-post the notification. */
+private data class LinkedComputers(val names: List<String>, val sessionKey: String?)
+
+/** Everything the service's notification is made from, collected in one place. */
+private data class ServiceNotice(
+    val chip: AuraStatus?,
+    val computers: LinkedComputers,
+    val runActive: Boolean,
+    val serverStopped: Boolean,
+)
