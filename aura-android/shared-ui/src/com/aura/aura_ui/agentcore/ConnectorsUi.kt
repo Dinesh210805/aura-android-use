@@ -87,8 +87,8 @@ fun ConnectorsPage(pages: PagesState) {
 }
 
 /**
- * [count] of a connector's tools changed since the user approved them, so AURA hides them; Allow
- * approves them as they are now.
+ * [count] of a connector's tools are new or changed since the user approved them; Allow approves them
+ * as they are now. Until then AURA keeps to what was approved (`ConnectorDefinitions`).
  * - Why it asks: a connector changing what its tools say is how a server could slip new
  *   instructions to the agent, so the change waits for the user.
  */
@@ -99,7 +99,7 @@ private fun ChangedTools(count: Int, name: String = "Composio", onAllow: () -> U
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("$name updated ${if (count == 1) "a tool" else "$count tools"}", style = AuraType.headline, color = aura.label)
-                Text("AURA can't use ${if (count == 1) "it" else "them"} until you allow the new version.", style = AuraType.footnote, color = aura.secondary)
+                Text("Until you allow ${if (count == 1) "it" else "them"}, AURA keeps to what you approved, and some may not work.", style = AuraType.footnote, color = aura.secondary)
             }
             Spacer(Modifier.width(12.dp))
             AuraButton("Allow", onAllow, primary = false)

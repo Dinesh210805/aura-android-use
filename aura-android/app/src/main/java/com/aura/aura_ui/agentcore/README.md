@@ -202,7 +202,8 @@ overlays do not hide it, and after 10 s a notification with its options as butto
 
 The phone server's own `SensitivePolicy` and `ActionGuard` still run after the gate, and no model is
 consulted there. A connector's tools are pinned to the definitions the user approved when adding it
-(`ConnectorPins`); a tool that changes later is hidden until the user allows it on the Connectors page.
+(`ConnectorPins`). A tool the server only rewords later keeps its approved text; one whose inputs or
+write marks change is hidden until the user allows it on the Connectors page, and the agent is told so.
 
 ## Borrowed from the current agent
 

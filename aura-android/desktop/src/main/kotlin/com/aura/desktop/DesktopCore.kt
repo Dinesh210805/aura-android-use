@@ -121,7 +121,7 @@ class DesktopCore(
         hiddenApp = { phone.frontApp?.let { SensitivePolicy.screenPackage(it.packageName) is SensitivePolicy.Decision.Block } == true },
         opensWeb = { url, _ -> url.substringBefore(':').lowercase() !in APP_SCHEMES },
         settings = { SafetySettings(approvalMode, choices.deniedApps, choices.deniedContacts) },
-        toolsetNote = connectors::toolsetNote,
+        toolsetApps = connectors::appNames,
     )
 
     override val engine = AgentEngine(

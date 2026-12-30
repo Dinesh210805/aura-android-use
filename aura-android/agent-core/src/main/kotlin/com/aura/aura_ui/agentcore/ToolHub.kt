@@ -106,6 +106,12 @@ interface ToolSource {
     suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult
 
     suspend fun close() {}
+
+    /** The name a person knows it by. */
+    val label: String get() = id
+
+    /** What keeps some or all of it from being used now, for the agent and the user, or null. As of the last [list]. */
+    val trouble: String? get() = null
 }
 
 /** A tool implemented in Kotlin inside the app. */
@@ -113,6 +119,8 @@ class NativeTool(val spec: ToolSpec, val run: suspend (JsonObject, TurnState) ->
 
 class NativeToolSource(override val id: String, private val tools: List<NativeTool>) : ToolSource {
     override suspend fun list(): List<ToolSpec> = tools.map { it.spec }
+
+    fun tools(): List<String> = tools.map { it.spec.name }
 
     override suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult =
         tools.firstOrNull { it.spec.name == name }?.run?.invoke(args, turn)
@@ -478,8 +486,8 @@ class ToolHub(
     private val elementLabel: (somId: Int) -> String? = { null },
     /** Hears each `do_steps` chain: the skill it came from and whether every step ran. */
     private val onChain: suspend (skill: String?, ok: Boolean) -> Unit = { _, _ -> },
-    /** A few words after a toolset's menu line (a connector's signed-in apps), or null. */
-    private val toolsetNote: (toolset: String) -> String? = { null },
+    /** The apps a toolset reaches because the user signed in to them there, by name. */
+    private val toolsetApps: (toolset: String) -> List<String> = { emptyList() },
     /** True when the app in front is kept out of logs; its screens are journalled without text. */
     private val hiddenApp: suspend () -> Boolean = { false },
     /**
@@ -565,6 +573,10 @@ class ToolHub(
     @Volatile
     private var catalog: Map<String, Pair<ToolSpec, ToolSource>> = emptyMap()
 
+    /** Every source of the last [refresh], also one that listed nothing. */
+    @Volatile
+    private var asked: List<ToolSource> = emptyList()
+
     /**
      * Re-read every source's tool list.
      * - Contract: call once before a turn. The first source to claim a name keeps it, so a
@@ -574,10 +586,12 @@ class ToolHub(
      */
     suspend fun refresh() {
         val merged = LinkedHashMap<String, Pair<ToolSpec, ToolSource>>()
+        val all = listOf(control) + sources()
         coroutineScope {
-            (listOf(control) + sources()).map { source -> async { source to specsOf(source) } }.awaitAll()
+            all.map { source -> async { source to specsOf(source) } }.awaitAll()
         }.forEach { (source, specs) -> specs.forEach { spec -> merged.putIfAbsent(spec.name, spec to source) } }
         val phone = merged.values.any { (spec) -> spec.origin == ToolOrigin.PHONE }
+        asked = all
         catalog = if (phone) merged else merged.filterValues { (spec, source) -> source !== control || spec.toolset != SCREEN }
     }
 
@@ -640,15 +654,21 @@ class ToolHub(
     }
 
     /** One line per unloaded toolset, for the system prompt. Stable while the tool set is. */
-    fun toolsetMenu(): String = catalog.values.map { it.first }
-        .filter { it.toolset != CORE }
-        .groupBy { it.toolset }
-        .map { (toolset, specs) ->
-            val line = if (specs.size > BIG_TOOLSET) "$toolset: ${specs.size} tools; search them with find_tools" else "$toolset: ${specs.joinToString(", ") { it.name }}"
-            toolsetNote(toolset)?.let { "$line ($it)" } ?: line
+    fun toolsetMenu(): String = Abilities.menu(groups().filter { it.id != CORE })
+
+    /** What the agent can do, for the voice in a call: the same tools and services in everyday order. */
+    fun abilities(): String = Abilities.forVoice(groups())
+
+    /** The catalog by toolset, with what is known about each; a connector that listed nothing is kept. */
+    private fun groups(): List<Abilities.Group> {
+        val own = control.tools().toSet()
+        val listed = catalog.values.map { it.first }.groupBy { it.toolset }
+        val silent = asked.filter { it.trouble != null && it.id !in listed }.associate { it.id to emptyList<ToolSpec>() }
+        return (listed + silent).map { (id, specs) ->
+            val source = asked.firstOrNull { it.id == id }
+            Abilities.Group(id, source?.label ?: id, specs, toolsetApps(id), source?.trouble, internal = own)
         }
-        .sorted()
-        .joinToString("\n")
+    }
 
     private fun toolsetNames(): List<String> = catalog.values.map { it.first.toolset }.distinct().filter { it != CORE }
 
@@ -685,7 +705,7 @@ class ToolHub(
     private fun findToolsTool() = NativeTool(
         ToolSpec(
             descriptor = ToolDescriptor(
-                name = "find_tools",
+                name = FIND_TOOLS,
                 description = FIND_TOOLS_DESCRIPTION,
                 requiredParameters = listOf(ToolParameterDescriptor("query", "What the tool should do, in a few words.", ToolParameterType.String)),
                 optionalParameters = emptyList(),
@@ -696,13 +716,35 @@ class ToolHub(
             resultOrigin = null,
         ),
     ) { args, turn ->
-        val hits = ToolSearch.rank(args["query"]?.jsonPrimitive?.contentOrNull.orEmpty(), catalog.values.map { it.first }.filter { it.toolset != CORE })
-        if (hits.isEmpty()) {
-            SourceResult("No tool matches. Try other words, or one of the toolsets: ${toolsetNames().joinToString()}.")
-        } else {
-            SourceResult(hits.joinToString("\n") { "${it.name}: ${ToolSearch.hint(it.descriptor.description)}" } + "\nCall load_tools with the names you need.")
-        }
+        val query = args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val specs = catalog.values.map { it.first }
+        val hits = ToolSearch.rank(query, specs.filterNot { it.name in FINDERS }).map { it.spec }
+        // Named an app the user signed in to: that service's own search and run tools are the way in.
+        val gateways = specs.filter { it.origin == ToolOrigin.CONNECTOR }.groupBy { it.toolset }
+            .filterKeys { ToolSearch.names(query, toolsetApps(it)) }.values.flatMap(::gatewayOf)
+        val ready = hits.filter { isLoaded(turn, it) }
+        val load = (gateways + hits.filter { it.toolset != SCREEN && it !in ready }).distinct().take(maxOf(MAX_FOUND, gateways.size))
+        load.forEach { turn.loadTool(it.name) }
+        SourceResult(
+            listOfNotNull(
+                section("Already callable:", ready),
+                section("Loaded, callable now:", load),
+                section("For working an app's screen, load_toolset(\"$SCREEN\"):", hits.filter { it.toolset == SCREEN && it !in ready }),
+                "No tool matches these words.".takeIf { ready.isEmpty() && load.isEmpty() && hits.isEmpty() },
+                "All groups:\n${toolsetMenu()}".takeIf { load.isEmpty() },
+            ).joinToString("\n"),
+        )
     }
+
+    private fun isLoaded(turn: TurnState, spec: ToolSpec) = spec.toolset in turn.loaded() || "tool:${spec.name}" in turn.loadOrder()
+
+    private fun section(title: String, specs: List<ToolSpec>): String? = specs.takeIf { it.isNotEmpty() }
+        ?.joinToString("\n", prefix = "$title\n") { "${it.name}: ${ToolSearch.hint(it.descriptor.description)}" }
+
+    /** The tools a service's other actions are found and run with, or all of a small service that has none. */
+    private fun gatewayOf(specs: List<ToolSpec>): List<ToolSpec> = specs
+        .filter { it.name.substringAfter("__").let { tool -> ConnectorRisk.isCatalog(tool) || ConnectorRisk.isMeta(tool) } }
+        .ifEmpty { specs.takeIf { it.size <= MAX_FOUND }.orEmpty() }
 
     private fun loadToolsTool() = NativeTool(
         ToolSpec(
@@ -869,7 +911,7 @@ class ToolHub(
         suspend fun run(json: JsonObject): ToolOutcome {
             val callId = UUID.randomUUID().toString()
             val started = System.nanoTime()
-            turn.emit(AgentEvent.ToolStarted(callId, spec.name, SecretPatterns.redact(json.toString()).take(PREVIEW_CHARS)))
+            turn.emit(AgentEvent.ToolStarted(callId, spec.name, SecretPatterns.redact(json.toString()).take(PREVIEW_CHARS), ToolFace.of(spec.name, json)))
             val outcome = gated(json)
             val tookMs = (System.nanoTime() - started) / 1_000_000
             journal?.tool(turn.runId, spec.name, json.toString(), outcome.text, !outcome.isError, tookMs, shot, timing.toMap())
@@ -1271,6 +1313,13 @@ class ToolHub(
         private const val READ_SCREEN = "read_screen"
         private const val LOAD_TOOLSET = "load_toolset"
         private const val LOAD_TOOLS = "load_tools"
+        private const val FIND_TOOLS = "find_tools"
+
+        /** Never an answer to a search for a tool. */
+        private val FINDERS = setOf(LOAD_TOOLSET, LOAD_TOOLS, FIND_TOOLS)
+
+        /** How many tools one search loads: enough for a pair that works together, cheap when wrong. */
+        private const val MAX_FOUND = 5
         private const val CHANGES_ONLY = "changes_only"
         private const val MAX_LEDGER_ARGS = 80
         internal const val PHONE_BUSY = "Another AURA task is using the phone's screen right now. Do any part that needs no screen, " +
@@ -1295,16 +1344,16 @@ class ToolHub(
         const val BIG_TOOLSET = 20
         private const val MAX_LOAD_TOOLS = 10
         private const val FIND_TOOLS_DESCRIPTION =
-            "Search the tools that are not loaded yet, on the phone and in connected services, by what they do. " +
-                "query: the job in a few words, e.g. \"send an email\". Returns tool names with a one-line hint each. " +
-                "None is callable until you pass its name to load_tools."
+            "Find a tool by what it does, on the phone and in connected services, and load the best matches so you can call " +
+                "them at once. query: the job in a few words, with the app or service if there is one, e.g. \"send an email gmail\". " +
+                "Use it before you decide that something cannot be done."
         private const val LOAD_TOOLS_DESCRIPTION =
-            "Make specific tools callable. names: exact tool names as find_tools returned them, prefix included, " +
+            "Make specific tools callable. names: exact tool names, prefix included, " +
                 "e.g. \"composio__COMPOSIO_MULTI_EXECUTE_TOOL\". Load only what the task needs."
         private val TYPING = setOf("type_text", "set_value")
 
         /** Reads that still run one at a time: they wait on the user or change the turn's tools. */
-        private val SEQUENTIAL = setOf("ask_user", LOAD_TOOLSET, LOAD_TOOLS, "update_plan")
+        private val SEQUENTIAL = setOf("ask_user", LOAD_TOOLSET, LOAD_TOOLS, FIND_TOOLS, "update_plan")
         private const val MAX_RESULT_CHARS = 12_000
         private const val PREVIEW_CHARS = 240
         private const val MAX_OPTIONS = 4

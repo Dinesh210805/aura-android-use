@@ -7,6 +7,9 @@ import com.aura.aura_ui.agent.mcpbridge.McpToolSchemaParser
 import com.aura.mcp.bridge.McpScope
 import com.aura.mcp.server.McpToolScopes
 import io.modelcontextprotocol.kotlin.sdk.types.Tool
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * What the agent knows about the phone's tools, wherever they are called from: inside the app
@@ -112,6 +115,31 @@ object PhoneTools {
             ),
         ),
     )
+
+    /** Gestures and typing: the tools a cursor stands for. A read, a connector or an unknown name is none. */
+    private val DRIVING = setOf(
+        "tap", "type_text", "set_value", "scroll", "swipe", "press_key", "press_enter", "browser_act", "browser_upload",
+    )
+
+    /** Calls that put another app or page in front of the user without pressing anything. */
+    private val OPENING = setOf("launch_app", "open_deeplink", "open_file", "browser_open", "browser_handoff")
+
+    /**
+     * The `system_intent` actions that show nothing.
+     * - Change together: `SystemIntentPlanner.SILENT_ACTIONS`; `SilentIntentsTest` holds them equal.
+     */
+    val SILENT_INTENTS = setOf("set_alarm", "set_timer")
+
+    /**
+     * True when [tool] works the screen the way a finger would, so the cursor belongs on it.
+     * - Why a list and not `McpToolScopes`: that is a security gate and takes an unknown name for a
+     *   write; a connector's tool is unknown there and touches no screen.
+     */
+    fun drivesScreen(tool: String): Boolean = tool in DRIVING
+
+    /** True when the screen changes under the user: [drivesScreen], or the call opens something. */
+    fun takesScreen(tool: String, args: JsonObject): Boolean = drivesScreen(tool) || tool in OPENING ||
+        (tool == "system_intent" && (args["action"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() !in SILENT_INTENTS)
 
     fun riskOf(tool: String): ToolRisk = when {
         tool in COMMIT_TOOLS -> ToolRisk.COMMIT

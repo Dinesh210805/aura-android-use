@@ -154,6 +154,25 @@ class AgentEngine(
 
     /** True when no turn is running in any thread. */
     fun isIdle(): Boolean = running.isEmpty()
+
+    /**
+     * What the agent can do right now, in words, for the voice in a call: its tools, the connected
+     * services, the saved skills, and what the user has not allowed.
+     * - Contract: made from the live tools at each call, so it changes when they do and is otherwise
+     *   the same text. While a turn runs it is that turn's tools: they do not change under it.
+     * - Fails: a service that does not answer is named as such, after at most
+     *   [ConnectorToolSource.LIST_TIMEOUT_MS] the first time.
+     */
+    suspend fun abilities(): String {
+        if (isIdle()) hub.refresh()
+        val missing = device().notAllowed
+        val skills = skillIndex().trim()
+        return listOfNotNull(
+            hub.abilities(),
+            skills.takeIf { it.isNotEmpty() }?.let { "Saved skills:\n$it" },
+            missing.takeIf { it.isNotEmpty() }?.let { "The user has not allowed: ${it.joinToString()}. AURA's Permissions page turns these on." },
+        ).joinToString("\n")
+    }
     private val journal = telemetry?.journal
 
     /**

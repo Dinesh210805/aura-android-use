@@ -195,6 +195,8 @@ data class DeviceSnapshot(
     val online: Boolean = true,
     /** Notifications a person is waiting on. */
     val waitingNotifications: Int = 0,
+    /** Permissions AURA lacks, by the name its Permissions page shows. */
+    val notAllowed: List<String> = emptyList(),
 )
 
 /**
@@ -221,6 +223,7 @@ object DeviceContext {
             s.batteryPercent?.takeIf { it <= LOW_BATTERY && !s.charging }?.let { add("battery: $it%, not charging") }
             if (!s.online) add("network: offline")
             if (s.waitingNotifications > 0) add("notifications waiting: ${s.waitingNotifications}")
+            if (s.notAllowed.isNotEmpty()) add("not allowed yet (the user can allow it on AURA's Permissions page; say so only when the task needs it): ${s.notAllowed.joinToString()}")
         }
         return "<device_context>\n" + lines.joinToString("\n") + "\n</device_context>"
     }

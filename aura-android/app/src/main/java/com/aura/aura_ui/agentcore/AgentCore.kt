@@ -19,6 +19,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.aura.aura_ui.presentation.permissions.PermissionRegistry
 import com.aura.aura_ui.BuildConfig
 import com.aura.aura_ui.agent.AgentStreamEvent
 import com.aura.aura_ui.agent.AppLinksPreamble
@@ -187,7 +188,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         glideTotalMs = { com.aura.aura_ui.accessibility.AuraAccessibilityService.GLIDE_MS.get() },
         onPhoneClaimed = phone::startTask,
         onChain = { skill, ok -> skill?.let { withContext(Dispatchers.IO) { skills.noteChain(it, ok) } } },
-        toolsetNote = { id -> connectors.toolsetNote(id) },
+        toolsetApps = connectors::appNames,
     )
 
     /**
@@ -397,9 +398,9 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         try {
             engine.runTurn(threadId, text, continuesHandOff = fromChat != null).collect { event ->
                 when (event) {
-                    is AgentEvent.ToolStarted -> onEvent(AgentStreamEvent.ToolStarting(event.tool, event.argsPreview))
+                    is AgentEvent.ToolStarted -> onEvent(AgentStreamEvent.ToolStarting(event.tool, event.argsPreview, event.callId, event.face))
                         .also {
-                            if (drivesPhone(event.tool)) {
+                            if (PhoneTools.drivesScreen(event.tool)) {
                                 actions++
                                 // The task is acting now: "Thinking…" leaves the status strip.
                                 com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
@@ -407,11 +408,11 @@ class AgentCore private constructor(private val app: Context) : AppCore {
                         }
                     is AgentEvent.ToolFinished -> onEvent(
                         if (event.ok) {
-                            AgentStreamEvent.ToolCompleted(event.tool, event.resultPreview)
+                            AgentStreamEvent.ToolCompleted(event.tool, event.resultPreview, event.callId)
                         } else {
-                            AgentStreamEvent.ToolFailed(event.tool, event.resultPreview)
+                            AgentStreamEvent.ToolFailed(event.tool, event.resultPreview, event.callId)
                         },
-                    ).also { if (!event.ok && drivesPhone(event.tool)) failedActions++ }
+                    ).also { if (!event.ok && PhoneTools.drivesScreen(event.tool)) failedActions++ }
                     is AgentEvent.TurnEnded -> {
                         answer = event.message
                         outOfTime = event.end == TurnEnd.LIMIT
@@ -449,9 +450,6 @@ class AgentCore private constructor(private val app: Context) : AppCore {
      *   can say so instead of a second task driving the phone alongside the first.
      */
     suspend fun steerRunning(text: String): Boolean = surfaceThreads.toList().any { engine.steer(it, text) }
-
-    private fun drivesPhone(tool: String) =
-        com.aura.mcp.server.McpToolScopes.requiredScopeFor(tool) == com.aura.mcp.bridge.McpScope.WRITE
 
     /**
      * The report of a run the chat handed to the overlay, as a card in that chat.
@@ -623,6 +621,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
                     ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             }.getOrDefault(true),
             waitingNotifications = AuraNotificationListenerService.current?.snapshots()?.count { !it.isOngoing } ?: 0,
+            notAllowed = PermissionRegistry.all.filterNot { runCatching { it.isGranted(app) }.getOrDefault(true) }.map { it.title },
         )
     }
 

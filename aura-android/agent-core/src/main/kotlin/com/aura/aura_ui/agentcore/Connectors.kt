@@ -11,6 +11,7 @@ import io.modelcontextprotocol.kotlin.sdk.client.StreamableHttpError
 import io.modelcontextprotocol.kotlin.sdk.client.mcpStreamableHttpTransport
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import io.modelcontextprotocol.kotlin.sdk.types.Tool
 import java.security.MessageDigest
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -33,6 +34,8 @@ data class ConnectorConfig(
     val url: String,
     /** Tool name to the [ConnectorPins.fingerprint] the user approved. */
     val approvedTools: Map<String, String> = emptyMap(),
+    /** Tool name to its approved definition as JSON; see [ConnectorDefinitions]. */
+    val definitions: Map<String, String> = emptyMap(),
     /**
      * The header the secret goes in, for servers keyed by header (`x-consumer-api-key` for
      * Composio); null sends it as `Authorization: Bearer`.
@@ -94,8 +97,8 @@ internal class Reconnecting<C : Any>(
 /**
  * A remote MCP server as a tool source.
  *
- * - Contract: only tools whose current definition matches what the user approved are listed
- *   ([ConnectorPins]); the rest stay hidden until re-approved in Settings. Tool names are
+ * - Contract: only tools the user approved are listed, in the words they approved
+ *   ([ConnectorDefinitions]); the rest stay hidden until allowed in Settings, and [trouble] says so. Tool names are
  *   prefixed with the connector id, so two connectors cannot collide.
  * - Fails: [list] throws when the server is unreachable, rejects the token or takes longer than
  *   [LIST_TIMEOUT_MS]; `ToolHub.refresh` treats that as no tools. It is then left alone for
@@ -111,6 +114,8 @@ class ConnectorToolSource(
     private val turnedOff: () -> Set<String> = { emptySet() },
     /** Hears apps a call of the model's found signed in, so the Connectors page shows them on. */
     private val onActive: (Set<String>) -> Unit = {},
+    /** Hears definitions that match an approval made before they were stored. */
+    private val onLearned: (Map<String, String>) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) : ToolSource {
 
@@ -131,9 +136,20 @@ class ConnectorToolSource(
     @Volatile
     private var retryAtMs = 0L
 
-    /** Every tool the server lists now, name to fingerprint. Throws when it cannot be reached. */
-    suspend fun fingerprints(): Map<String, String> = connected { it.listTools() }?.tools.orEmpty()
-        .associate { it.name to ConnectorPins.fingerprint(it.name, it.description.orEmpty(), it.inputSchema.toString()) }
+    @Volatile
+    private var waiting = 0
+
+    override val label: String = config.displayName
+
+    override val trouble: String?
+        get() = when {
+            retryAtMs > 0 && specs == null -> "not answering now; AURA tries again by itself"
+            waiting > 0 -> "$waiting ${if (waiting == 1) "tool" else "tools"} changed and cannot be used until the user taps Allow on AURA's Connectors page"
+            else -> null
+        }
+
+    /** Every tool the server lists now. Throws when it cannot be reached. */
+    suspend fun offered(): List<Tool> = connected { it.listTools() }?.tools.orEmpty()
 
     /**
      * - Contract: asks the server once per process and keeps the answer. A server that failed is asked
@@ -158,10 +174,10 @@ class ConnectorToolSource(
 
     private suspend fun fetch(): List<ToolSpec> {
         require(config.url.startsWith("https://")) { "Connector ${config.id} must use https." }
-        val tools = connected { it.listTools() }?.tools.orEmpty()
-        val current = tools.associate { it.name to ConnectorPins.fingerprint(it.name, it.description.orEmpty(), it.inputSchema.toString()) }
-        val approved = ConnectorPins.approved(current, config.approvedTools)
-        return tools.filter { it.name in approved && it.name !in ConnectorRisk.HIDDEN }.map { tool ->
+        val usable = ConnectorDefinitions.usable(offered(), config)
+        waiting = usable.waiting
+        if (usable.learned.isNotEmpty()) onLearned(usable.learned)
+        return usable.tools.map { tool ->
             val parsed = McpToolSchemaParser.parse(tool)
             ToolSpec(
                 descriptor = ai.koog.agents.core.tools.ToolDescriptor(
@@ -186,7 +202,7 @@ class ConnectorToolSource(
         val apps = ComposioAccounts.appsIn(tool, args)
         ComposioAccounts.blockedApp(tool, args, turnedOff())?.let { app ->
             val why = if (ComposioAccounts.unnamedExecute(tool, args)) {
-                "Each tool in this call needs its tool_slug (from COMPOSIO_SEARCH_TOOLS), so AURA can check it against the apps the user turned off. Call again with the slugs."
+                "Each tool in this call needs its tool_slug, so AURA can check it against the apps the user turned off. Call again with the slugs."
             } else {
                 "The user turned $app off for AURA on the Connectors page. Tell them; it can be turned back on there."
             }
@@ -246,10 +262,12 @@ class ConnectorToolSource(
  * Pins a connector's tool definitions to what the user approved.
  *
  * - Why: a server can change a tool's description after approval and so put new instructions in
- *   front of the model. A changed fingerprint hides the tool until the user looks again.
+ *   front of the model. A changed fingerprint means the live text must not reach it.
  * - Contract: pure.
  */
 object ConnectorPins {
+    fun fingerprint(tool: Tool): String = fingerprint(tool.name, tool.description.orEmpty(), tool.inputSchema.toString())
+
     fun fingerprint(name: String, description: String, schema: String): String =
         MessageDigest.getInstance("SHA-256").digest("$name\n$description\n$schema".toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -267,8 +285,7 @@ object ConnectorPins {
  * The connectors the user added, and the live tool sources built from them.
  *
  * - Contract: [add] connects once and pins every tool the server lists at that moment; that is
- *   the user's approval. A tool that is new or changed afterwards stays hidden until the
- *   connector is added again.
+ *   the user's approval. What a later change means for a tool is [ConnectorDefinitions]'s rule.
  * - Reads/Writes: key [KEY] in the prefs file passed in (a JSON list of [ConnectorConfig]);
  *   `connector_apps_<id>` there, the apps signed in through a connector, and
  *   `connector_apps_off_<id>`, the apps the user turned off (string sets);
@@ -299,15 +316,15 @@ class ConnectorStore(
         val header = keyHeader?.trim()?.takeIf { it.isNotEmpty() }
         require(header == null || header.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "A header name is letters, digits and hyphens." }
         val probe = ConnectorToolSource(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), token = { if (oauth) oauthToken(id) else token })
-        val pins = try {
-            probe.fingerprints()
+        val offered = try {
+            probe.offered()
         } finally {
             probe.close()
         }
-        require(pins.isNotEmpty()) { "The server listed no tools. Check the address and the token." }
+        require(offered.isNotEmpty()) { "The server listed no tools. Check the address and the token." }
         if (token.isNullOrBlank()) keys.clearKey(keyFor(id)) else keys.setKey(keyFor(id), token)
-        save(configs().filterNot { it.id == id } + ConnectorConfig(id, name.trim(), url.trim(), pins, header, oauth))
-        Result.success(pins.size)
+        save(configs().filterNot { it.id == id } + approving(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), offered))
+        Result.success(offered.size)
     } catch (e: Exception) {
         rethrowIfCancelled(e)
         Result.failure(e)
@@ -320,7 +337,7 @@ class ConnectorStore(
     suspend fun changedTools(id: String): Int {
         val config = configs().firstOrNull { it.id == id } ?: return 0
         return try {
-            ConnectorPins.needsReview(fingerprintsOf(config), config.approvedTools).size
+            ConnectorPins.needsReview(offeredBy(config).associate { it.name to ConnectorPins.fingerprint(it) }, config.approvedTools).size
         } catch (e: Exception) {
             rethrowIfCancelled(e)
             0
@@ -333,15 +350,25 @@ class ConnectorStore(
      */
     suspend fun approveCurrent(id: String) {
         val config = configs().firstOrNull { it.id == id } ?: return
-        val pins = fingerprintsOf(config)
-        if (pins.isEmpty()) return
-        save(configs().map { if (it.id == id) it.copy(approvedTools = pins) else it })
+        val offered = offeredBy(config)
+        if (offered.isEmpty()) return
+        save(configs().map { if (it.id == id) approving(it, offered) else it })
     }
 
-    private suspend fun fingerprintsOf(config: ConnectorConfig): Map<String, String> {
+    private fun approving(config: ConnectorConfig, offered: List<Tool>) = config.copy(
+        approvedTools = offered.associate { it.name to ConnectorPins.fingerprint(it) },
+        definitions = offered.associate { it.name to ConnectorDefinitions.of(it) },
+    )
+
+    /** Stores definitions beside the approval they match. The live source has them already. */
+    private fun learn(id: String, found: Map<String, String>) = synchronized(this) {
+        write(configs().map { if (it.id == id) it.copy(definitions = it.definitions + found) else it })
+    }
+
+    private suspend fun offeredBy(config: ConnectorConfig): List<Tool> {
         val probe = source(config)
         return try {
-            probe.fingerprints()
+            probe.offered()
         } finally {
             probe.close()
         }
@@ -371,26 +398,28 @@ class ConnectorStore(
         prefs.edit().putStringSet(offKey(id), apps.toSet()).apply()
     }
 
-    /** "signed in: Gmail, Notion" for connector [id]'s menu line, or null; `ToolHub`'s `toolsetNote`. */
-    fun toolsetNote(id: String): String? = signedInApps(id).sorted().takeIf { it.isNotEmpty() }
-        ?.joinToString(", ", prefix = "signed in: ") { slug -> COMPOSIO_APPS.firstOrNull { it.slug == slug }?.name ?: slug }
+    /** The apps signed in through connector [id] and not turned off, by name; `ToolHub`'s `toolsetApps`. */
+    fun appNames(id: String): List<String> = (signedInApps(id) - offApps(id)).sorted().map(ToolFace::serviceName)
 
     private fun appsKey(id: String) = "connector_apps_$id"
 
     private fun offKey(id: String) = "connector_apps_off_$id"
 
     private suspend fun save(configs: List<ConnectorConfig>) {
-        prefs.edit().putString(KEY, Json.encodeToString(serializer, configs)).apply()
+        write(configs)
         val old = live
         live = configs.map(::source)
         old.forEach { it.close() }
     }
+
+    private fun write(configs: List<ConnectorConfig>) = prefs.edit().putString(KEY, Json.encodeToString(serializer, configs)).apply()
 
     private fun source(config: ConnectorConfig) = ConnectorToolSource(
         config,
         token = { if (config.oauth) oauthToken(config.id) else keys.getKey(keyFor(config.id)) },
         turnedOff = { offApps(config.id) },
         onActive = { found -> setSignedInApps(config.id, signedInApps(config.id) + (found - offApps(config.id))) },
+        onLearned = { learn(config.id, it) },
     )
 
     private fun keyFor(id: String) = "connector_$id"

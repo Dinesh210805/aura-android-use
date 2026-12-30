@@ -164,7 +164,13 @@ sealed interface AgentEvent {
     /** A complete assistant message. [final] is false for text the model wrote before a tool call. */
     data class AssistantText(val text: String, val final: Boolean) : AgentEvent
 
-    data class ToolStarted(val callId: String, val tool: String, val argsPreview: String) : AgentEvent
+    /** [face] is what to show the user for it; [argsPreview] is cut, so it may not parse. */
+    data class ToolStarted(
+        val callId: String,
+        val tool: String,
+        val argsPreview: String,
+        val face: ToolFace = ToolFace.of(tool, argsPreview),
+    ) : AgentEvent
 
     data class ToolFinished(
         val callId: String,
