@@ -725,6 +725,26 @@ internal object Scenarios {
             check("both ran", !r.isError && r.str("completed") == "2", r.text.take(400))
             check("each in its field", phone.node("first").text == "Ada" && phone.node("last").text == "Lovelace")
         },
+        Scenario("E15", "edit", "Seen on a phone: type a line, press Enter, type the next; both stay") {
+            note("")
+            call("type_text", mapOf("text" to "Meet on Monday", "som_id" to som("note")))
+            call("press_enter")
+            val r = call("type_text", mapOf("text" to "Bring the charger"))
+            check("two lines", phone.node("note").text == "Meet on Monday\nBring the charger", phone.node("note").text)
+            check("no false mismatch", r.str("mismatch") == null && r.str("replaced") == null, r.text)
+        },
+        Scenario("E16", "edit", "Typing over old text says what is gone") {
+            note("old words")
+            val r = call("type_text", mapOf("text" to "new", "som_id" to som("note")))
+            check("replaced and told", phone.node("note").text == "new" && r.str("replaced") == "old words", r.text)
+        },
+        Scenario("E17", "edit", "Seen on a phone: a long press meant to pick words points to edit_text") {
+            note("Meet on Friday\nBring the charger")
+            val r = call("tap", mapOf("som_id" to som("note"), "style" to "long"))
+            check("told how to select", "edit_text" in r.str("hint").orEmpty(), r.text)
+            val one = call("edit_text", mapOf("action" to "copy", "find" to "Bring the charger", "som_id" to som("note")))
+            check("one line copied", phone.clipboard == "Bring the charger", one.text)
+        },
         Scenario("E14", "edit", "Undo twice does not bring the edit back") {
             note("keep me")
             call("edit_text", mapOf("action" to "delete", "som_id" to som("note")))
