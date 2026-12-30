@@ -1,5 +1,6 @@
 package com.aura.mcp.tools
 
+import com.aura.mcp.bridge.SettingsPage
 import com.aura.mcp.bridge.SystemIntentSpec
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -151,5 +152,34 @@ class SystemIntentPlannerTest {
         assertEquals(SystemIntentSpec.Navigate("Chennai Central", "transit"), spec)
         assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("navigate", "destination" to "X", "mode" to "teleport"))
         assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("navigate"))
+    }
+
+    // ── compose_email / open_settings / go_home ──────────────────────────────
+
+    private fun spec(action: String, vararg args: Pair<String, String?>) =
+        assertIs<SystemIntentPlanner.Outcome.Plan>(plan(action, *args)).spec
+
+    @Test
+    fun `an email needs something to fill in and a real address`() {
+        assertEquals(SystemIntentSpec.ComposeEmail("a@b.co", "Hi", null), spec("compose_email", "to" to "a@b.co", "subject" to "Hi"))
+        assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("compose_email"))
+        assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("compose_email", "to" to "Mom"))
+        assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("compose_email", "to" to "a@b.co,c@d.co"))
+    }
+
+    @Test
+    fun `settings pages are named the way people say them`() {
+        assertEquals(SystemIntentSpec.OpenSettings(SettingsPage.WIFI), spec("open_settings", "page" to "WiFi"))
+        assertEquals(SystemIntentSpec.OpenSettings(SettingsPage.WIFI), spec("open_settings", "page" to "Wi-Fi"))
+        assertEquals(SystemIntentSpec.OpenSettings(SettingsPage.DATE_TIME), spec("open_settings", "page" to "date & time"))
+        assertEquals(SystemIntentSpec.OpenSettings(SettingsPage.MAIN), spec("open_settings"))
+        assertEquals(SystemIntentSpec.OpenSettings(SettingsPage.MAIN, "Maps"), spec("open_settings", "app_name" to "Maps"))
+        assertTrue("bluetooth" in assertIs<SystemIntentPlanner.Outcome.Invalid>(plan("open_settings", "page" to "teleport")).message)
+    }
+
+    @Test
+    fun `text can go straight into one app, and home is one call`() {
+        assertEquals(SystemIntentSpec.ShareText("poem", null, "Notes"), spec("share_text", "text" to "poem", "app_name" to "Notes"))
+        assertEquals(SystemIntentSpec.GoHome, spec("go_home"))
     }
 }

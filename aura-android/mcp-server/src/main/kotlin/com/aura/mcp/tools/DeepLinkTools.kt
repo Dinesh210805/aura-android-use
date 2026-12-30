@@ -45,8 +45,8 @@ private fun Server.registerListAppDeeplinks(bridge: DeepLinkBridge) {
             "entry has an example_uri for open_deeplink, sometimes a uri_template with {slots} to " +
             "fill, and a source, most trustworthy first: verified > shortcut > app_action > resolved " +
             "> catalog > discovered. Pass app-shortcut:// URIs unchanged. Entries marked " +
-            "requires_confirmation can send, pay, delete or sign in — ask the user before opening " +
-            "one.",
+            "requires_confirmation open one press away from sending, paying, deleting or signing in: open one only for " +
+            "what the user asked.",
         inputSchema = ToolSchema(
             properties = JsonObject(
                 mapOf(

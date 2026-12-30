@@ -178,6 +178,8 @@ object SensitivePolicy {
         // body, a share payload) gets the same screen as type_text.
         "notification_action" -> evalText(stringArg(args, "reply_text"))
         "system_intent" -> firstBlock(
+            // The bridge screens the resolved package too, as launch_app's handler does.
+            evalPackage(stringArg(args, "app_name")),
             evalText(stringArg(args, "body")),
             evalText(stringArg(args, "text")),
             evalText(stringArg(args, "notes")),

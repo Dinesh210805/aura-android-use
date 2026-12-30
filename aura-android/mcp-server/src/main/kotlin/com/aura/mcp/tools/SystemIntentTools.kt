@@ -40,37 +40,36 @@ private const val CONFIRM_UI_HINT =
 internal fun Server.registerSystemIntentTool(bridge: SystemIntentBridge) {
     scopedTool(
         name = "system_intent",
-        description = "Fire a standard Android system verb WITHOUT any screen navigation. " +
-            "PREFER THIS over launching apps and tapping whenever the goal matches an action: " +
-            "set_alarm (hour, minute?, label?) · set_timer (seconds, label?) · " +
-            "dial (phone_number — opens the dialer pre-filled) · " +
-            "compose_sms (body, phone_number? — opens the composer pre-filled) · " +
-            "add_calendar_event (title, start?, end? as ISO local datetime like 2026-07-10T15:00, location?, notes?) · " +
-            "share_text (text, subject? — opens the share sheet) · " +
-            "navigate (destination, mode? drive/walk/bike/transit — opens maps). " +
-            "Alarms/timers are set directly; every other verb only opens the app with the fields filled in. " +
+        description = "One call for what Android does itself, with no screen navigation. Actions: " +
+            "set_alarm (hour, minute, label) · set_timer (seconds, label) · show_alarms · dial (phone_number) · " +
+            "compose_sms (body, phone_number) · compose_email (to, subject, body) · " +
+            "add_calendar_event (title, start, end, location, notes) · " +
+            "share_text (text, subject, app_name: puts the text straight into that app, such as a notes app; without it the share sheet opens) · " +
+            "navigate (destination, mode) · open_settings (page, or app_name for one app) · go_home. " +
+            "Alarms and timers are set directly; the others open the app with the fields filled in. " +
             "Nothing is sent, called or saved until its own button is pressed: press it when the user asked for that.",
         inputSchema = ToolSchema(
             properties = JsonObject(
                 mapOf(
-                    "action" to stringSchema(
-                        "One of: ${SystemIntentPlanner.SUPPORTED_ACTIONS.joinToString(", ")}",
-                    ),
-                    "hour" to numberSchema("set_alarm: hour 0-23"),
-                    "minute" to numberSchema("set_alarm: minute 0-59 (default 0)"),
-                    "seconds" to numberSchema("set_timer: length in seconds (1-86400)"),
-                    "label" to stringSchema("set_alarm/set_timer: optional label"),
-                    "phone_number" to stringSchema("dial/compose_sms: digits, may include +, spaces, dashes"),
-                    "body" to stringSchema("compose_sms: message text to pre-fill"),
-                    "title" to stringSchema("add_calendar_event: event title"),
-                    "start" to stringSchema("add_calendar_event: ISO local datetime, e.g. 2026-07-10T15:00"),
-                    "end" to stringSchema("add_calendar_event: ISO local datetime"),
-                    "location" to stringSchema("add_calendar_event: optional location"),
-                    "notes" to stringSchema("add_calendar_event: optional description"),
-                    "text" to stringSchema("share_text: content to share"),
-                    "subject" to stringSchema("share_text: optional subject"),
-                    "destination" to stringSchema("navigate: place name or address"),
-                    "mode" to stringSchema("navigate: drive, walk, bike, or transit"),
+                    "action" to stringSchema("The action's name."),
+                    "hour" to numberSchema("0-23"),
+                    "minute" to numberSchema("0-59, default 0"),
+                    "seconds" to numberSchema("1-86400"),
+                    "label" to stringSchema("optional"),
+                    "phone_number" to stringSchema("digits, may start with +"),
+                    "to" to stringSchema("email address"),
+                    "body" to stringSchema("the message"),
+                    "title" to stringSchema("event title"),
+                    "start" to stringSchema("ISO local datetime, e.g. 2026-07-10T15:00"),
+                    "end" to stringSchema("like start"),
+                    "location" to stringSchema("optional"),
+                    "notes" to stringSchema("optional"),
+                    "text" to stringSchema("text to share"),
+                    "subject" to stringSchema("optional"),
+                    "app_name" to stringSchema("an installed app"),
+                    "destination" to stringSchema("place or address"),
+                    "mode" to stringSchema("drive, walk, bike or transit"),
+                    "page" to stringSchema("wifi, bluetooth, display, sound, battery, apps, ..."),
                 ),
             ),
             required = listOf("action"),
@@ -79,7 +78,7 @@ internal fun Server.registerSystemIntentTool(bridge: SystemIntentBridge) {
         val args = request.arguments
         val argMap = listOf(
             "hour", "minute", "seconds", "label", "phone_number", "body", "title",
-            "start", "end", "location", "notes", "text", "subject", "destination", "mode",
+            "start", "end", "location", "notes", "text", "subject", "destination", "mode", "to", "app_name", "page",
         ).associateWith { args?.stringArg(it) }
 
         when (val outcome = SystemIntentPlanner.plan(args?.stringArg("action"), argMap)) {

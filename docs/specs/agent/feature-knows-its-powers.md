@@ -102,7 +102,7 @@ while a computer is connected.
   - **Done when:** `SystemIntentPlannerTest` and `ContactToolsTest` (new) pass, `ToolDescriptionBudgetTest`
     passes, and on the phone a saved number gives its name.
 
-- [ ] **5. The routes in the prompt say what is true.**
+- [x] **5. The routes in the prompt say what is true.**
   - **What changes:** `SystemPrompt.PHONE_ROUTES`, `NO_PHONE_ROUTES`, `BEFORE_ROUTES` in `ContextAssembler.kt`.
   - **Logic:** connected services come first when one covers the app; then a direct call; then a link; the
     screen last. New general rules: a person given by name or number goes through `resolve_contact`, and a

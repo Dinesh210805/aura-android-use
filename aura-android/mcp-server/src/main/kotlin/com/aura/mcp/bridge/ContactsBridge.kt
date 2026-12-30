@@ -23,6 +23,13 @@ interface ContactsBridge {
      * problems surface as [ContactResolution.status] = `permission_denied`.
      */
     suspend fun resolveContact(name: String): ContactResolution
+
+    /**
+     * Who [number] is saved as. Never throws. [ContactResolution.number] is always set, so a number
+     * nobody is saved under, or that may not be looked up, can still be used.
+     */
+    suspend fun resolveNumber(number: String): ContactResolution =
+        ContactResolution(ContactResolution.STATUS_NONE, emptyList(), number)
 }
 
 /**
@@ -37,6 +44,8 @@ interface ContactsBridge {
 data class ContactResolution(
     val status: String,
     val candidates: List<ContactCandidate>,
+    /** The number that was asked about, in international form where the phone could tell it; null for a name. */
+    val number: String? = null,
 ) {
     companion object {
         const val STATUS_AUTO = "auto"
@@ -51,7 +60,7 @@ data class ContactResolution(
  *
  * @param contactId stable device contact id (opaque to the agent)
  * @param displayName full display name as stored on the device
- * @param phoneNumber primary phone number, ready for `system_intent` /
+ * @param phoneNumber primary phone number, international where the phone could tell it, ready for `system_intent` /
  *   `wa.me` templates
  * @param score resolver confidence, 0.0–1.0
  */

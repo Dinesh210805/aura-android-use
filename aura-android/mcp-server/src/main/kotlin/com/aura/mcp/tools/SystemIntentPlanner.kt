@@ -1,5 +1,6 @@
 package com.aura.mcp.tools
 
+import com.aura.mcp.bridge.SettingsPage
 import com.aura.mcp.bridge.SystemIntentSpec
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -18,8 +19,8 @@ object SystemIntentPlanner {
     }
 
     val SUPPORTED_ACTIONS: List<String> = listOf(
-        "set_alarm", "set_timer", "show_alarms", "dial", "compose_sms",
-        "add_calendar_event", "share_text", "navigate",
+        "set_alarm", "set_timer", "show_alarms", "dial", "compose_sms", "compose_email",
+        "add_calendar_event", "share_text", "navigate", "open_settings", "go_home",
     )
 
     /**
@@ -40,6 +41,8 @@ object SystemIntentPlanner {
 
     private val NAV_MODES = setOf("drive", "walk", "bike", "transit")
 
+    private val EMAIL_REGEX = Regex("""^[^\s@,]+@[^\s@,]+\.[^\s@,]+$""")
+
     /** Digits with the usual separators — deliberately loose, but no letters. */
     private val PHONE_REGEX = Regex("""^\+?[0-9()\-\s.]{3,20}$""")
 
@@ -53,9 +56,12 @@ object SystemIntentPlanner {
         "show_alarms" -> Outcome.Plan(SystemIntentSpec.ShowAlarms)
         "dial" -> planDial(args)
         "compose_sms" -> planComposeSms(args)
+        "compose_email" -> planComposeEmail(args)
         "add_calendar_event" -> planCalendarEvent(args, zone)
         "share_text" -> planShareText(args)
         "navigate" -> planNavigate(args)
+        "open_settings" -> planSettings(args)
+        "go_home" -> Outcome.Plan(SystemIntentSpec.GoHome)
         else -> Outcome.Invalid(
             "Unknown or missing 'action'. Supported actions: ${SUPPORTED_ACTIONS.joinToString(", ")}.",
         )
@@ -96,6 +102,27 @@ object SystemIntentPlanner {
         return Outcome.Plan(SystemIntentSpec.ComposeSms(number, body))
     }
 
+    private fun planComposeEmail(args: Map<String, String?>): Outcome {
+        val to = args.text("to")
+        if (to != null && !EMAIL_REGEX.matches(to)) {
+            return Outcome.Invalid("'$to' is not an email address. Find the address first, or leave 'to' out so the user can fill it in.")
+        }
+        val subject = args.text("subject")
+        val body = args.text("body")
+        if (to == null && subject == null && body == null) return Outcome.Invalid("compose_email requires at least one of 'to', 'subject', 'body'.")
+        return Outcome.Plan(SystemIntentSpec.ComposeEmail(to, subject, body))
+    }
+
+    private fun planSettings(args: Map<String, String?>): Outcome {
+        val app = args.text("app_name")
+        if (app != null) return Outcome.Plan(SystemIntentSpec.OpenSettings(SettingsPage.MAIN, app))
+        val name = args.text("page") ?: return Outcome.Plan(SystemIntentSpec.OpenSettings(SettingsPage.MAIN))
+        fun plain(text: String) = text.lowercase().filter(Char::isLetter)
+        val page = SettingsPage.entries.firstOrNull { plain(it.name) == plain(name) }
+            ?: return Outcome.Invalid("open_settings has no page '$name'. Pages: ${SettingsPage.entries.joinToString { it.name.lowercase() }}. Or pass 'app_name' for one app's settings.")
+        return Outcome.Plan(SystemIntentSpec.OpenSettings(page))
+    }
+
     private fun planCalendarEvent(args: Map<String, String?>, zone: ZoneId): Outcome {
         val title = args.text("title")
             ?: return Outcome.Invalid("add_calendar_event requires 'title'; optional 'start'/'end' (ISO local datetime like 2026-07-10T15:00), 'location', 'notes'.")
@@ -111,8 +138,8 @@ object SystemIntentPlanner {
 
     private fun planShareText(args: Map<String, String?>): Outcome {
         val text = args.text("text")
-            ?: return Outcome.Invalid("share_text requires non-empty 'text'; optional 'subject'.")
-        return Outcome.Plan(SystemIntentSpec.ShareText(text, args.text("subject")))
+            ?: return Outcome.Invalid("share_text requires non-empty 'text'; optional 'subject', 'app_name'.")
+        return Outcome.Plan(SystemIntentSpec.ShareText(text, args.text("subject"), args.text("app_name")))
     }
 
     private fun planNavigate(args: Map<String, String?>): Outcome {

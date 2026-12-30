@@ -72,7 +72,7 @@ object McpToolCatalog {
         "notification_action" to "Act on a notification (e.g. direct reply)",
         "dismiss_notification" to "Dismiss a notification",
         "media_control" to "Play, pause or skip media",
-        "system_intent" to "Alarms, timers, calls, SMS, calendar, share, navigation",
+        "system_intent" to "Alarms, timers, calls, SMS, email, calendar, share, navigation, settings, home",
         "open_file" to "Open a file in its app",
     )
 

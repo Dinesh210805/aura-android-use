@@ -53,6 +53,16 @@ class SensitivePolicyNewToolsTest {
     }
 
     @Test
+    fun `text is not handed to a payment app`() {
+        assertIs<SensitivePolicy.Decision.Block>(
+            SensitivePolicy.evaluate("system_intent", args("action" to "share_text", "text" to "hi", "app_name" to "net.one97.paytm")),
+        )
+        assertIs<SensitivePolicy.Decision.Allow>(
+            SensitivePolicy.evaluate("system_intent", args("action" to "share_text", "text" to "hi", "app_name" to "Notes")),
+        )
+    }
+
+    @Test
     fun `benign system intents are allowed`() {
         val decision = SensitivePolicy.evaluate(
             "system_intent",

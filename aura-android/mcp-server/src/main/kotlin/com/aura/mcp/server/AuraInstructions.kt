@@ -266,8 +266,8 @@ internal object AuraInstructions {
         near-deterministic — route through them whenever they cover the goal:
 
           • system_intent — set_alarm / set_timer (applied directly),
-            dial / compose_sms / add_calendar_event / share_text / navigate
-            (open the target app PRE-FILLED; the USER taps the final button —
+            dial / compose_sms / compose_email / add_calendar_event / share_text /
+            navigate / open_settings / go_home (open the target app PRE-FILLED; the USER taps the final button —
             never tap it for them unless they explicitly asked).
           • media_control — play/pause/next/previous/stop for ANY app's
             playback. get_media_sessions lists what is playing where.
@@ -387,8 +387,8 @@ internal object AuraInstructions {
         STOP and ask the user when two checks in a row surprise you, scrolling finds nothing, or before anything irreversible.
 
         PICK THE TOOL FIRST:
-        - Alarm, timer, call, SMS, calendar, share, navigate -> system_intent (opens pre-filled; the user taps send).
-        - Person by name -> resolve_contact; if ambiguous ask by name, never read numbers aloud.
+        - Alarm, timer, call, SMS, email, calendar, share, navigate, settings, home -> system_intent (opens pre-filled; the user taps send).
+        - Person by name or number -> resolve_contact; if ambiguous ask by name, never read numbers aloud.
         - Music -> media_control. Messages -> read_notifications, then notification_action to reply.
         - File -> find_files, open_file. Screen inside an app -> list_app_deeplinks, open_deeplink; else launch_app(app_name). Its learned hints are past routes; the live screen wins.
         - Unfamiliar flow -> web_search("how to <task> in <app>") first.
