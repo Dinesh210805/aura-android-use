@@ -180,7 +180,7 @@ class VoiceLoop(
             launch { call.level.collect { _level.value = it } }
             launch { mediaPlaying(context).collect(call::mediaPlaying) }
             launch {
-                combine(ControlLockStore.shared.localRunning, AgentStatusRegistry.acting) { running, acting -> running && acting }.collect(call::working)
+                combine(ControlLockStore.shared.localRunning, ControlLockStore.shared.screenDriven) { running, driven -> running && driven }.collect(call::working)
             }
             launch { AskUserBroker.shared.pending.collect { call.question(it?.question, it?.options.orEmpty(), needsTap = it?.needsTap == true) } }
             val last = call.state.onEach(::follow).first { it.phase == CallPhase.ENDED }

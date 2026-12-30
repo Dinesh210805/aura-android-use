@@ -16,17 +16,6 @@ class CallToolsTest {
         assertNull(abilitiesChange("a", " a. \n"))
     }
 
-    @Test fun `a phone number in an answer is not read out unless the question asks for the number`() {
-        val answer = "Call Anna on +44 7911 123456 tomorrow."
-        assertTrue("a phone number" in answerNews("When is Anna free?", answer))
-        assertFalse("7911" in answerNews("When is Anna free?", answer))
-        assertTrue("7911 123456" in answerNews("What is Anna's number?", answer))
-    }
-
-    @Test fun `a date is not taken for a phone number`() {
-        assertTrue("2026-12-30" in answerNews("What date?", "It is 2026-12-30."))
-    }
-
     @Test fun `an answer that was not found says so`() {
         assertTrue("could not find out" in answerNews("Who?", null))
     }

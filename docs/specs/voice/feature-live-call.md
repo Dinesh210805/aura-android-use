@@ -106,6 +106,7 @@ screen's text; it gets the reply AgentCore wrote for the person.
 | `task_status()` | task name, paused or not, and the line the status strip shows |
 | `control_task(action)` | `pause`, `resume` or `cancel` |
 | `answer_question(answer)` | the card on the screen: the exact button the person chose, or what they want changed. A yes to buying or deleting is refused |
+| `ask_agent(question)` | a quick read-only question to the agent, beside a running task; the answer comes as `[AURA]` news (`docs/specs/agent/feature-knows-its-powers.md`) |
 | `end_call()` | hangs up after the goodbye has played |
 
 **News from AURA** (a finished task, a question, "needs a tap") goes to Live as one text turn marked

@@ -165,12 +165,12 @@ interface AgentDao {
     @Upsert
     suspend fun upsertThread(row: ThreadRow)
 
-    /** The chat list. Each chat's working history is left out: it is large, and this runs after every step. */
+    /** The chat list, without the hidden chats ([ThreadStore.createHidden]). Each chat's working history is left out: it is large, and this runs after every step. */
     @Query(
         "SELECT id, title, updatedAtMs, undo IS NOT NULL AS canUndo, pinned, voice, " +
             "EXISTS (SELECT 1 FROM items WHERE threadId = threads.id AND kind = 'RUN') AS hasRun, " +
             "(SELECT tool FROM items WHERE threadId = threads.id AND kind = 'RUN' ORDER BY atMs DESC, rowid DESC LIMIT 1) AS lastEnd " +
-            "FROM threads ORDER BY pinned DESC, updatedAtMs DESC",
+            "FROM threads WHERE id NOT LIKE 'hidden-%' ORDER BY pinned DESC, updatedAtMs DESC",
     )
     fun threads(): Flow<List<ThreadHead>>
 
@@ -327,6 +327,12 @@ class ThreadStore(
         val time = now()
         val by = if (title == null) TitleBy.NONE else TitleBy.MODEL
         return ThreadRow(UUID.randomUUID().toString(), title ?: DEFAULT_TITLE, time, time, titleBy = by.name, voice = voice).also { dao.upsertThread(it) }
+    }
+
+    /** A chat for work the person does not see as a chat, such as a question asked in a call. The caller deletes it. */
+    suspend fun createHidden(): ThreadRow {
+        val time = now()
+        return ThreadRow(HIDDEN + UUID.randomUUID(), DEFAULT_TITLE, time, time, titleBy = TitleBy.MODEL.name).also { dao.upsertThread(it) }
     }
 
     suspend fun thread(threadId: String): ThreadRow? = dao.thread(threadId)
@@ -505,6 +511,8 @@ class ThreadStore(
         private const val AROUND_MAX = 8
         private const val LAST_FEW = 12
         const val DEFAULT_TITLE = "New chat"
+        /** Starts a hidden chat's id. Change together: the query of [AgentDao.threads]. */
+        private const val HIDDEN = "hidden-"
         private const val MAX_TITLE = 60
 
         /** Messages a chat search looks through, newest first. */

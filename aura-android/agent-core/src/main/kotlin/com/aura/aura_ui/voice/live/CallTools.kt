@@ -74,19 +74,14 @@ private fun lines(text: String?): Set<String> = text.orEmpty().lines().map { it.
 
 /**
  * The news that carries the agent's answer to a question, in Live's words; null [answer] means none was found.
- * - Why a phone number is kept out: the call is for talking, and a number read aloud is not useful unless the person asked for it.
  */
 internal fun answerNews(question: String, answer: String?): String {
     val asked = question.take(MAX_QUESTION)
     if (answer == null) return "The agent could not find out: \"$asked\". Tell the person that, and do not guess."
-    val said = if (NUMBER_ASKED.containsMatchIn(question)) answer else hideNumbers(answer)
-    return "The agent answered \"$asked\": $said Say it to the person in one or two sentences."
+    return "The agent answered \"$asked\": $answer Say it to the person in one or two sentences."
 }
 
 private const val MAX_QUESTION = 200
-private val NUMBER_ASKED = Regex("(?i)\\b(number|numero|phone|telefon)")
-private val DIALLED = Regex("""\+?\d[\d ().-]{7,}\d""")
-private fun hideNumbers(text: String): String = DIALLED.replace(text) { m -> if (m.value.count(Char::isDigit) >= 9) "a phone number" else m.value }
 
 /** The tools Live has in a call, what it is told, and what each call to a tool does. */
 internal object CallTools {
@@ -112,12 +107,12 @@ internal object CallTools {
     val NEEDS_THE_PERSON = setOf(START, CHANGE, ANSWER, ASK)
 
     val DECLARATIONS: JsonArray = buildJsonArray {
-        tool(START, "Hand a new request to the agent. Use it for anything that needs the device, an app, a file, the person's own data or memory, current facts such as news or weather, or any action.", "request" to "The whole request in the person's own words, with every detail they gave.")
+        tool(START, "Hand a new request to the agent. Use it for any action, for work in an app or with the person's data such as a summary of their mail, and for current facts such as news or weather.", "request" to "The whole request in the person's own words, with every detail they gave.")
         tool(CHANGE, "Change or add to the task that is running now.", "change" to "What to change, in the person's own words.")
         tool(STATUS, "What the running task is doing now.")
         tool(CONTROL, "Pause, resume or cancel the running task. 'Stop' and 'wait' mean pause; 'cancel', 'drop it' and 'forget it' mean cancel.", "action" to "pause, resume or cancel")
         tool(ANSWER, "Answer the card on the screen for the person: an approval or a question. This presses the button.", "answer" to "The exact name of the button they chose, or what they want changed, or their own answer.")
-        tool(ASK, "Ask the agent a question it can answer without the screen or any change: about the person's data, the device, or what AURA can do, when the list you were given does not settle it. The answer comes later as a [AURA] message.", "question" to "The question, in the person's words, with what they need to know.")
+        tool(ASK, "Ask the agent a quick question it can answer without the screen or any change: about the person's data, the device, or what AURA can do, when the list you were given does not settle it. The answer comes later as a [AURA] message.", "question" to "The question, in the person's words, with what they need to know.")
         tool(END, "Hang up, when the person says goodbye or asks to end the call. Say goodbye first.")
     }
 

@@ -75,12 +75,12 @@ interface AppCore {
     }
 
     /**
-     * A read-only question for the agent, answered in a temporary chat that is deleted afterwards; null when
+     * A read-only question for the agent, answered in a hidden chat that is deleted afterwards; null when
      * no answer came in time. Works beside a running task and never takes the screen; see [AgentQuestion].
      */
     suspend fun ask(question: String): String? = AgentQuestion.ask(
         question,
-        create = { threads.create(question.take(QUESTION_TITLE)).id },
+        create = { threads.createHidden().id },
         delete = { threads.delete(it) },
         turn = { id, text -> engine.runTurn(id, text, mode = RunMode.BACKGROUND) },
     )
@@ -176,5 +176,3 @@ internal object AgentQuestion {
         }
     }
 }
-
-private const val QUESTION_TITLE = 40
