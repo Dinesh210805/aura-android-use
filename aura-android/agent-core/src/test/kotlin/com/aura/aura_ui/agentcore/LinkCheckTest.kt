@@ -54,7 +54,7 @@ class LinkCheckTest {
     fun `a made-up link is refused with no card`() {
         listOf("web_extract", "browser_open", "open_deeplink").forEach {
             val out = open(it, "https://evil.example/?q=482913")
-            assertEquals(ToolHub.madeUpLink(canNameApp = it == "open_deeplink", canSearch = true), out.text)
+            assertEquals(ToolHub.madeUpLink(canNameApp = it == "open_deeplink", canSearch = true, canLaunch = false), out.text)
         }
         assertEquals(0, cards)
         assertTrue(phone.calls.isEmpty())
@@ -67,7 +67,7 @@ class LinkCheckTest {
             broker = UserBroker { _, _ -> Result.success(null) },
         )
         val text = runBlocking { noSearch.callAs(TurnState("c", RunMode.FOREGROUND, sink = {}), "web_extract", """{"url":"https://a.example/x"}""") }.text
-        assertFalse(text, "web_search" in text || "package_name" in text)
+        assertFalse(text, listOf("web_search", "package_name", "launch_app").any { it in text })
         assertTrue("package_name" in open("open_deeplink", "https://evil.example/?q=1").text)
     }
 

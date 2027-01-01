@@ -973,7 +973,7 @@ class ToolHub(
             val limits = settings()
             val request = requestFor(args, argsText, limits)
             Approvals.refusal(request, turn.mode, limits)?.let { return refused(request, it) }
-            if (!linkAllowed(args)) return refused(request, madeUpLink(spec.name == OPEN_DEEPLINK && pinnedPackage(args, packageFor) == null, canSearch = WEB_SEARCH in catalog)).also { turn.noteFailure(callKey(args)) }
+            if (!linkAllowed(args)) return refused(request, madeUpLink(spec.name == OPEN_DEEPLINK && pinnedPackage(args, packageFor) == null, canSearch = WEB_SEARCH in catalog, canLaunch = LAUNCH_APP in catalog && turn.mode != RunMode.BACKGROUND)).also { turn.noteFailure(callKey(args)) }
             turn.seenLinks.call(argsText)
             // Bypass needs no answer, except to keep a send away from a blocked person, and to hold a
             // background run to reading.
@@ -1394,16 +1394,18 @@ class ToolHub(
             "$failed call${if (failed == 1) "" else "s"} failed since you last ticked off a step. If a retry or another route then got the real result, " +
                 "the step is done; do not repeat it. If you made up what an app or a person was to give you, it is not done: get it from there, or tell the user plainly."
 
+        private const val LAUNCH_APP = "launch_app"
         private const val WEB_SEARCH = "web_search"
 
         /** Why a link nobody gave was not opened, and the ways on that exist in this turn. */
-        internal fun madeUpLink(canNameApp: Boolean, canSearch: Boolean): String = listOfNotNull(
+        internal fun madeUpLink(canNameApp: Boolean, canSearch: Boolean, canLaunch: Boolean): String = listOfNotNull(
             "Nobody gave you this link, so it was not opened.",
             "If it is an app's own link, such as a chat, call this again with that app as package_name.".takeIf { canNameApp },
+            "If the user named an app for this, open that app with launch_app.".takeIf { canLaunch },
             if (canSearch) {
                 "Find the page with web_search."
             } else {
-                "There is no web search here, so another address you write yourself is refused too. Take a route that needs no web page, or tell the user."
+                "There is no web search here, so another address you write yourself is refused too. If no other route is left, tell the user."
             },
         ).joinToString(" ")
         private const val NOTIFICATION_ACTION = "notification_action"

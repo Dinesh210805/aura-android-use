@@ -43,8 +43,9 @@ internal object LaunchAppResolution {
                 Outcome.Ambiguous(appName, result.candidates)
             } else {
                 Outcome.Invalid(
-                    "No installed app matches '$appName'." +
-                        (result.error?.let { " ($it)" } ?: ""),
+                    "No installed app matches '$appName'. " +
+                        "If the user gave this app a part to do and no other route reaches it, that part cannot be done: " +
+                        "your answer must start by saying so, and anything you write in its place must be called your own.",
                 )
             }
         }

@@ -33,6 +33,19 @@ object AppLinksPreamble {
             }
     }.getOrDefault(emptyList())
 
+    /**
+     * The installed apps a request names, so the model opens them instead of guessing at websites.
+     * - Why the labels are cleaned: an app's label is written by its maker, and this note is not fenced.
+     */
+    fun installed(labels: List<String>): String? {
+        val names = labels.map { it.replace(Regex("[<>\\s]+"), " ").trim().take(MAX_LABEL) }.filter(String::isNotEmpty).distinct()
+        if (names.isEmpty()) return null
+        return "Installed apps with a name from this request: ${names.joinToString()}. launch_app opens one. " +
+            "For any other app the request names, try launch_app before you say it is missing."
+    }
+
+    private const val MAX_LABEL = 40
+
     fun forApp(appLabel: String, entries: List<Pair<String, String>>): String? {
         if (entries.isEmpty()) return null
         return "Direct links for $appLabel (AURA's link catalog). If one fits the goal, fill in its " +

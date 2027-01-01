@@ -522,19 +522,22 @@ class AgentCore private constructor(private val app: Context) : AppCore {
     }
 
     /**
-     * What the app itself knows that saves the model a step: the direct links AURA's catalog has
-     * for the app the request names, and the pages already open in AURA's browser.
-     * - Contract: trusted text only. Catalog entries ship in the APK (`deeplink_catalog.json`);
+     * What the app itself knows that saves the model a step: which apps the request names are
+     * installed, the direct links AURA's catalog has for them, and the pages already open in AURA's browser.
+     * - Contract: trusted text only; an app's label is cleaned and cut. Catalog entries ship in the APK (`deeplink_catalog.json`);
      *   of a tab only its address is given, never its title, which the page controls.
      * - Fails: returns null on anything.
      */
     private suspend fun preamble(request: String): String? = withContext(Dispatchers.IO) {
-        val target = runCatching { ResearchText.matchApp(request, TaskResearch.launcherApps(app)) }.getOrNull()
+        val named = runCatching { ResearchText.matchApps(request, TaskResearch.launcherApps(app).filter { it.packageName != app.packageName }) }
+            .getOrDefault(emptyList())
+        val target = named.firstOrNull()
+        val installed = AppLinksPreamble.installed(named.map { it.label })
         val links = runCatching {
-            target?.let {
-                val catalog = app.assets.open(AppDeepLinkBridge.CATALOG_ASSET).bufferedReader().use { it.readText() }
-                AppLinksPreamble.forApp(it.label, AppLinksPreamble.catalogEntries(catalog, it.packageName))
-            }
+            if (named.isEmpty()) return@runCatching null
+            val catalog = app.assets.open(AppDeepLinkBridge.CATALOG_ASSET).bufferedReader().use { it.readText() }
+            named.take(MAX_LINKED_APPS).mapNotNull { AppLinksPreamble.forApp(it.label, AppLinksPreamble.catalogEntries(catalog, it.packageName)) }
+                .joinToString("\n\n").ifEmpty { null }
         }.getOrNull()
         // Only a pointer: the map itself costs nothing until the agent asks for it.
         val map = target?.takeIf { runCatching { appMaps.render(it.packageName) }.getOrNull() != null }
@@ -544,7 +547,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
             .joinToString("\n") { (_, url, active) -> "- " + url.take(MAX_URL).replace(Regex("[<>\\s]"), "") + if (active) " (in front)" else "" }
             .takeIf { it.isNotBlank() }
             ?.let { "Pages already open in AURA's browser. Use one of these instead of opening it again:\n$it" }
-        listOfNotNull(links, map, tabs).joinToString("\n\n").takeIf { it.isNotBlank() }
+        listOfNotNull(installed, links, map, tabs).joinToString("\n\n").takeIf { it.isNotBlank() }
     }
 
     /** A digest becomes a chat holding one card, and a notification that opens it. */
@@ -669,6 +672,8 @@ class AgentCore private constructor(private val app: Context) : AppCore {
          * routes are in the system prompt, and `aura-skill` because it describes the other agent's tools.
          */
         private val BUNDLED_SKILLS = listOf("send-email", "whatsapp-message", "text-entry", "research-the-web")
+        /** Apps of one request whose links are worth their tokens. */
+        private const val MAX_LINKED_APPS = 4
         private const val MAX_TABS = 6
         private const val MAX_URL = 120
         private const val EXTRA_THREAD = "agentcore_thread"

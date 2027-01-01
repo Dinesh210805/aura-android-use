@@ -35,14 +35,18 @@ internal object ResearchText {
      * old longest-label rule chose. Labels under three characters are ignored — they match inside
      * ordinary words.
      */
-    fun matchApp(goal: String, apps: Collection<InstalledApp>): InstalledApp? =
+    fun matchApp(goal: String, apps: Collection<InstalledApp>): InstalledApp? = matchApps(goal, apps).firstOrNull()
+
+    /** Every installed app whose label is in [goal] as whole words, best match first (see [matchApp]). */
+    fun matchApps(goal: String, apps: Collection<InstalledApp>): List<InstalledApp> =
         apps.asSequence()
             .filter { it.label.trim().length >= 3 }
             .filter { Regex("""(?i)(?<![\p{L}\p{N}])${Regex.escape(it.label.trim())}(?![\p{L}\p{N}])""").containsMatchIn(goal) }
-            .maxWithOrNull(
-                compareBy<InstalledApp> { AppNameMatch.wordsCovered(goal, it.label, it.packageName) }
-                    .thenBy { it.label.length },
+            .sortedWith(
+                compareByDescending<InstalledApp> { AppNameMatch.wordsCovered(goal, it.label, it.packageName) }
+                    .thenByDescending { it.label.length },
             )
+            .toList()
 
     /**
      * "26.38.02.123456" → "26.38". Help pages and answers talk in major.minor; the full build

@@ -182,7 +182,8 @@ while a computer is connected.
   - **Also fixed here:** a part the user gave to a named app ("ask X") is done in that app or reported as not
     done: the routes say so, and `update_plan` asks whether a step really happened when calls failed before it
     was ticked off (`RunLedger.plan`). A refused link names only ways on that exist (`ToolHub.madeUpLink`).
-    The typed overlay shows an answer that came without phone actions (`OnDeviceReport.forTurn`).
+    Each request comes with the installed apps it names (`AppLinksPreamble.installed`), all of them, not only the
+    best match. The typed overlay shows an answer that came without phone actions (`OnDeviceReport.forTurn`).
   - **Done when:** the contact by number, the email summary, and the poem to WhatsApp (stopped before Send)
     each finish by the short route in the run log, and in a call the voice knows a connector that was just
     added.

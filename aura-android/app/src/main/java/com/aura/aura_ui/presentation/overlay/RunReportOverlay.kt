@@ -150,8 +150,9 @@ private val Amber = Color(0xFFE0A43A)
 /** [dot] null means the theme's neutral ink, resolved where it is drawn. */
 private data class Status(val title: String, val badge: String, val dot: Color?)
 
-private fun statusOf(outcome: Outcome): Status = when (outcome) {
-    Outcome.DONE -> Status("Task complete", "Done", Mono.ToggleGreen)
+private fun statusOf(report: RemoteRun.Report): Status = when (report.outcome) {
+    // With no screen step there is nothing to judge "done" by: the words below say how it went.
+    Outcome.DONE -> if (report.onDevice && report.steps == 0) Status("AURA's answer", "Reply", null) else Status("Task complete", "Done", Mono.ToggleGreen)
     Outcome.PARTIAL -> Status("Partly done", "Partial", Amber)
     Outcome.FAILED -> Status("Couldn't finish", "Failed", Mono.Blood)
     Outcome.STOPPED -> Status("Stopped", "Stopped", Mono.Blood)
@@ -161,7 +162,7 @@ private fun statusOf(outcome: Outcome): Status = when (outcome) {
 
 @Composable
 internal fun RunReportCard(report: RemoteRun.Report, onClose: () -> Unit) {
-    val status = statusOf(report.outcome)
+    val status = statusOf(report)
     val blocks = remember(report.markdown) { report.markdown?.let(ReportMarkdown::parse).orEmpty() }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
     val enter = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -217,7 +218,7 @@ internal fun footnoteFor(report: RemoteRun.Report): String? = when {
  * - Change together: [RunReportCard], which draws the same parts in the same order.
  */
 internal fun reportText(report: RemoteRun.Report): String = listOfNotNull(
-    (listOf(statusOf(report.outcome).title) + metaParts(report)).joinToString(" · "),
+    (listOf(statusOf(report).title) + metaParts(report)).joinToString(" · "),
     report.summary,
     report.markdown ?: report.recent.takeIf { it.isNotEmpty() }?.joinToString("\n") { "- $it" },
 ).joinToString("\n\n")

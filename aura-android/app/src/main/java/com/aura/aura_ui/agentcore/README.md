@@ -87,7 +87,7 @@ folder are there.
 
 | File | What it holds |
 |---|---|
-| `AgentCore.kt` | Composition root; an `AppCore` (`:agent-core`) to the shared screens. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (catalog deep links for the named app, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
+| `AgentCore.kt` | Composition root; an `AppCore` (`:agent-core`) to the shared screens. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (which apps the request names are installed, their catalog deep links, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
 | `AgentCoreDatabase.kt` | The Room database over the agent's tables (declared in `ThreadStore.kt`, `Scheduler.kt`) and its migrations. |
 | `AndroidAgentPrefs.kt` | The log and screen-review settings, and loading `ui_words.txt`. |
 | `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |
@@ -188,7 +188,7 @@ is refused there, because only the phone knows what it would put in. Not seen: a
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
 made-up link could carry private text to a site nobody chose. The refusal names only ways on that exist:
-`package_name` for an app's own link, and `web_search` when that tool is there. A target that is not on the last look
+`package_name` for an app's own link, and `launch_app` and `web_search` when those tools are there. A target that is not on the last look
 is refused with "read it again", because there is nothing to check.
 
 The mode (`ApprovalMode`) is picked on the agent page and stored in `AgentCore.approvalMode`. Ask is
