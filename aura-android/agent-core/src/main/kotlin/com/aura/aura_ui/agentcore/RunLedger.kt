@@ -21,11 +21,22 @@ class RunLedger {
     var planDone: Int = 0
         private set
 
+    /** Calls that failed or were refused since steps were last ticked off. */
+    private var failed = 0
+
+    /** Saves the plan. Returns how many calls failed since steps were last ticked off, or 0 when this ticks off none. */
     @Synchronized
-    fun plan(steps: List<String>, done: Int) {
+    fun plan(steps: List<String>, done: Int): Int {
+        val ticked = done > this.done
         this.steps = steps
         this.done = done
         planDone = done
+        return if (ticked) failed.also { failed = 0 } else 0
+    }
+
+    @Synchronized
+    fun failure() {
+        failed++
     }
 
     /** One finished action, e.g. `tap {"som_id":12} -> ok`. */

@@ -877,7 +877,7 @@ class ToolHub(
                         "Every step in order, each a short action.",
                         ToolParameterType.List(itemsType = ToolParameterType.String),
                     ),
-                    ToolParameterDescriptor("done", "How many steps, from the first, are finished.", ToolParameterType.Integer),
+                    ToolParameterDescriptor("done", "How many steps, from the first, really happened the way they are written.", ToolParameterType.Integer),
                 ),
                 optionalParameters = emptyList(),
             ),
@@ -890,8 +890,9 @@ class ToolHub(
         val steps = runCatching { args["steps"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } }.getOrNull().orEmpty()
         val done = (args["done"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0).coerceIn(0, steps.size)
         turn.emit(AgentEvent.PlanUpdated(steps, done))
-        turn.ledger.plan(steps, done)
-        SourceResult(if (done >= steps.size) "Plan complete." else "Plan saved. Next: ${steps[done]}")
+        val failed = turn.ledger.plan(steps, done)
+        val state = if (done >= steps.size) "Plan complete." else "Plan saved. Next: ${steps[done]}"
+        SourceResult(if (failed == 0) state else "$state\n${unproven(failed)}")
     }
 
     /** The Koog tool that wraps one [ToolSpec]. See the file header for its contract. */
@@ -919,6 +920,7 @@ class ToolHub(
             val started = System.nanoTime()
             turn.emit(AgentEvent.ToolStarted(callId, spec.name, SecretPatterns.redact(json.toString()).take(PREVIEW_CHARS), ToolFace.of(spec.name, json)))
             val outcome = gated(json)
+            if (outcome.isError) turn.ledger.failure()
             val tookMs = (System.nanoTime() - started) / 1_000_000
             journal?.tool(turn.runId, spec.name, json.toString(), outcome.text, !outcome.isError, tookMs, shot, timing.toMap())
             turn.emit(
@@ -971,7 +973,7 @@ class ToolHub(
             val limits = settings()
             val request = requestFor(args, argsText, limits)
             Approvals.refusal(request, turn.mode, limits)?.let { return refused(request, it) }
-            if (!linkAllowed(args)) return refused(request, MADE_UP_LINK).also { turn.noteFailure(callKey(args)) }
+            if (!linkAllowed(args)) return refused(request, madeUpLink(spec.name == OPEN_DEEPLINK && pinnedPackage(args, packageFor) == null, canSearch = WEB_SEARCH in catalog)).also { turn.noteFailure(callKey(args)) }
             turn.seenLinks.call(argsText)
             // Bypass needs no answer, except to keep a send away from a blocked person, and to hold a
             // background run to reading.
@@ -1387,7 +1389,23 @@ class ToolHub(
         private const val CHANGE_REQUESTED =
             "The user typed this instead of approving: \u201C{text}\u201D. Nothing was sent. If it changes the step, make the change " +
                 "and press again. If it is a question or a different request, answer it first."
-        internal const val MADE_UP_LINK = "Nobody gave you this link. Find the page with web_search."
+        /** Said when steps are ticked off after calls that failed: the moment a skipped step gets reported as done. */
+        internal fun unproven(failed: Int): String =
+            "$failed call${if (failed == 1) "" else "s"} failed since you last ticked off a step. If a retry or another route then got the real result, " +
+                "the step is done; do not repeat it. If you made up what an app or a person was to give you, it is not done: get it from there, or tell the user plainly."
+
+        private const val WEB_SEARCH = "web_search"
+
+        /** Why a link nobody gave was not opened, and the ways on that exist in this turn. */
+        internal fun madeUpLink(canNameApp: Boolean, canSearch: Boolean): String = listOfNotNull(
+            "Nobody gave you this link, so it was not opened.",
+            "If it is an app's own link, such as a chat, call this again with that app as package_name.".takeIf { canNameApp },
+            if (canSearch) {
+                "Find the page with web_search."
+            } else {
+                "There is no web search here, so another address you write yourself is refused too. Take a route that needs no web page, or tell the user."
+            },
+        ).joinToString(" ")
         private const val NOTIFICATION_ACTION = "notification_action"
         private const val READ_NOTIFICATIONS = "read_notifications"
         private const val BROWSER_ACT = "browser_act"

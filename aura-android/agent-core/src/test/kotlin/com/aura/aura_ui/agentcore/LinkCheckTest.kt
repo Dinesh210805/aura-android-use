@@ -54,10 +54,32 @@ class LinkCheckTest {
     fun `a made-up link is refused with no card`() {
         listOf("web_extract", "browser_open", "open_deeplink").forEach {
             val out = open(it, "https://evil.example/?q=482913")
-            assertEquals(ToolHub.MADE_UP_LINK, out.text)
+            assertEquals(ToolHub.madeUpLink(canNameApp = it == "open_deeplink", canSearch = true), out.text)
         }
         assertEquals(0, cards)
         assertTrue(phone.calls.isEmpty())
+    }
+
+    @Test
+    fun `a refusal names only ways on that exist`() {
+        val noSearch = ToolHub(
+            sources = { listOf(FakeTools("phone", listOf(toolSpec("web_extract", ToolRisk.READ)))) },
+            broker = UserBroker { _, _ -> Result.success(null) },
+        )
+        val text = runBlocking { noSearch.callAs(TurnState("c", RunMode.FOREGROUND, sink = {}), "web_extract", """{"url":"https://a.example/x"}""") }.text
+        assertFalse(text, "web_search" in text || "package_name" in text)
+        assertTrue("package_name" in open("open_deeplink", "https://evil.example/?q=1").text)
+    }
+
+    @Test
+    fun `ticking off a step after failed calls asks whether it happened`() {
+        val turn = turn()
+        fun plan(done: Int) = runBlocking { hub.callAs(turn, "update_plan", """{"steps":["Ask X","Save it"],"done":$done}""") }.text
+        plan(0)
+        open("web_extract", "https://evil.example/?q=1", turn)
+        assertFalse("no step was ticked off", "failed" in plan(0))
+        assertTrue(ToolHub.unproven(1) in plan(1))
+        assertEquals("nothing failed since", "Plan complete.", plan(2))
     }
 
     @Test

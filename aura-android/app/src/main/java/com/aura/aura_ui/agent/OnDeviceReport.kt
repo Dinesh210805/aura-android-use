@@ -45,9 +45,11 @@ object OnDeviceReport {
 
     /**
      * The card for a run of the chat agent (`AgentCore.runTask`), which has no end_session verdict.
-     * - Contract: null when no phone action ran: a spoken or typed answer needs no card.
+     * - Contract: null when the run drove nothing, did not fail and [answerShown].
      * - Why the reply is the lead and not the body: it is the agent's own one-paragraph account,
      *   and the steps beneath it, in the words the cursor showed, are the evidence.
+     * @param answerShown the user hears the answer, or reads it in the chat. The typed overlay does
+     *   neither, so there even an answer alone gets a card.
      * @param trail the cursor lines of this run (`StepPill.trail`), oldest first.
      */
     fun forTurn(
@@ -59,8 +61,9 @@ object OnDeviceReport {
         actions: Int,
         failedActions: Int,
         trail: List<String>,
+        answerShown: Boolean,
     ): RemoteRun.Report? {
-        if (actions == 0 && !failed) return null
+        if (actions == 0 && !failed && answerShown) return null
         val outcome = when {
             cancelled -> Outcome.STOPPED
             paused -> Outcome.PAUSED

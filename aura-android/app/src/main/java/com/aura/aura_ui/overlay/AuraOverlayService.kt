@@ -816,7 +816,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Counts only, for the `agent_task` analytics event; the events' text stays here.
         var steps = 0
         var toolFailures = 0
-        // Only steps that drove the phone make a report card; an answer alone needs none.
+        // Steps that drove the phone; see [OnDeviceReport.forTurn] for when a card is shown.
         var phoneActions = 0
         var failedPhoneActions = 0
         // A turn that failed still returns normally, with the reason as its reply.
@@ -882,6 +882,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             actions = phoneActions,
             failedActions = failedPhoneActions,
             trail = com.aura.aura_ui.services.StepPill.trail(),
+            answerShown = voiceOn,
         )
         finishRun(text, reply, card)
     }
@@ -890,7 +891,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * End of a run: show how it went, say it if this is a voice conversation, and stop listening
      * after phone work.
      * - Contract: the prompt box comes back; a run that drove the phone shows its report card on
-     *   it, and the mic closes. An answer alone gets a short follow-up window. Typed work is never
+     *   it, and the mic closes. An answer alone is spoken and gets a short follow-up window, or is
+     *   shown on a card when nobody is listening. Typed work is never
      *   spoken.
      * - Why `external` runs too (the chat's hand-off, the eval cockpit, the voice companion): each
      *   leaves the user on whatever screen the agent stopped at, where the overlay is the only

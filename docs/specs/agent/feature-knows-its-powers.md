@@ -179,6 +179,10 @@ while a computer is connected.
 - [ ] **11. The user's own failures, again, on the phone.**
   - **What changes:** nothing new; what this finds is fixed in the step it belongs to.
   - **Logic:** each request is spoken or typed to the installed build, then its run log is read.
+  - **Also fixed here:** a part the user gave to a named app ("ask X") is done in that app or reported as not
+    done: the routes say so, and `update_plan` asks whether a step really happened when calls failed before it
+    was ticked off (`RunLedger.plan`). A refused link names only ways on that exist (`ToolHub.madeUpLink`).
+    The typed overlay shows an answer that came without phone actions (`OnDeviceReport.forTurn`).
   - **Done when:** the contact by number, the email summary, and the poem to WhatsApp (stopped before Send)
     each finish by the short route in the run log, and in a call the voice knows a connector that was just
     added.

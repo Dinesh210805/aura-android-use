@@ -187,7 +187,8 @@ task; a browser app has no such button, because the site is not known there. `ed
 is refused there, because only the phone knows what it would put in. Not seen: a paste by long press, a web page inside an app that is not a browser.
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
-made-up link could carry private text to a site nobody chose. A target that is not on the last look
+made-up link could carry private text to a site nobody chose. The refusal names only ways on that exist:
+`package_name` for an app's own link, and `web_search` when that tool is there. A target that is not on the last look
 is refused with "read it again", because there is nothing to check.
 
 The mode (`ApprovalMode`) is picked on the agent page and stored in `AgentCore.approvalMode`. Ask is

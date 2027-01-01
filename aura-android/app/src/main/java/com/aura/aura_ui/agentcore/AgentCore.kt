@@ -438,7 +438,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
             com.aura.aura_ui.agent.OnDeviceReport.forTurn(
                 reply, failed = failed || answer == null, cancelled = false, paused = false,
                 durationMs = System.currentTimeMillis() - startedAtMs, actions = actions, failedActions = failedActions,
-                trail = com.aura.aura_ui.services.StepPill.trail(),
+                trail = com.aura.aura_ui.services.StepPill.trail(), answerShown = true,
             )?.let { runCatching { threads.append(fromChat, ItemKind.CARD, reportCard(it).encode()) } }
         }
         return reply.also { onEvent(AgentStreamEvent.Finished(it, failed)) }
