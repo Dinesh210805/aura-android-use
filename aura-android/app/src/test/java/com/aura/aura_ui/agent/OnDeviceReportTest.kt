@@ -19,6 +19,11 @@ class OnDeviceReportTest {
     }
 
     @Test
+    fun `a turn that failed before any phone action still says so`() {
+        assertEquals(Outcome.FAILED, turn(actions = 0, failed = true)?.outcome)
+    }
+
+    @Test
     fun `a chat turn reads done, partial or failed from its actions`() {
         assertEquals(Outcome.DONE, turn(actions = 3)?.outcome)
         assertEquals(Outcome.PARTIAL, turn(actions = 3, failedActions = 1)?.outcome)

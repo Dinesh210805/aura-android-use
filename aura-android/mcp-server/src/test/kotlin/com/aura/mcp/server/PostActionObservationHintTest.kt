@@ -33,6 +33,15 @@ class PostActionObservationHintTest {
         assertTrue(hint.contains("Verify the action from this"))
     }
 
+    @Test
+    fun `an unread screen is not called settled, and no tool is told to verify from it`() {
+        for (tool in PostActionObservation.OBSERVED_TOOLS) {
+            val hint = PostActionObservation.hintFor(tool, unread = true)
+            assertTrue("could not be read" in hint && "perceive_screen" in hint, hint)
+            assertFalse("Verify the action from this" in hint, hint)
+        }
+    }
+
     /**
      * Both branches must steer the cheap way first. Naming only perceive_screen here
      * would undo the demotion at the one position that outranks every other prompt

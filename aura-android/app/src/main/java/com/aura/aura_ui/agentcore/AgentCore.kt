@@ -396,6 +396,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         lock.noteLocalRunStarted()
         var answer: String? = null
         var outOfTime = false
+        var failed = false
         var actions = 0
         var failedActions = 0
         val startedAtMs = System.currentTimeMillis()
@@ -414,6 +415,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
                     is AgentEvent.TurnEnded -> {
                         answer = event.message
                         outOfTime = event.end == TurnEnd.LIMIT
+                        failed = event.end == TurnEnd.FAILED
                     }
                     is AgentEvent.AssistantText -> if (!event.final) onEvent(AgentStreamEvent.Narration(event.text))
                     is AgentEvent.PlanUpdated -> onEvent(AgentStreamEvent.Plan(event.steps, event.done))
@@ -434,12 +436,12 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         val reply = (answer ?: "I couldn't finish that.") + if (outOfTime) KEEP_GOING_HINT else ""
         if (fromChat != null) {
             com.aura.aura_ui.agent.OnDeviceReport.forTurn(
-                reply, failed = answer == null, cancelled = false, paused = false,
+                reply, failed = failed || answer == null, cancelled = false, paused = false,
                 durationMs = System.currentTimeMillis() - startedAtMs, actions = actions, failedActions = failedActions,
                 trail = com.aura.aura_ui.services.StepPill.trail(),
             )?.let { runCatching { threads.append(fromChat, ItemKind.CARD, reportCard(it).encode()) } }
         }
-        return reply.also { onEvent(AgentStreamEvent.Finished(it)) }
+        return reply.also { onEvent(AgentStreamEvent.Finished(it, failed)) }
     }
 
     /**

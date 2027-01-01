@@ -118,6 +118,14 @@ class AgentEngineTest {
     }
 
     @Test
+    fun `a provider's error page is told as a sentence, not as its JSON`() = runBlocking {
+        val chat = threads.create("chat").id
+        val engine = engine { throw IllegalStateException("Error from client: X\nStatus code: 400\nError body:\n[{\"error\":{\"code\":400}}]") }
+        val said = (engine.runTurn(chat, "Open Maps").toList().last() as AgentEvent.TurnEnded).message.orEmpty()
+        assertTrue(said, "error 400" in said && "{" !in said)
+    }
+
+    @Test
     fun `an action cut off by Stop is saved as one that may have happened`() = runBlocking {
         val chat = threads.create("chat").id
         val tapping = CompletableDeferred<Unit>()

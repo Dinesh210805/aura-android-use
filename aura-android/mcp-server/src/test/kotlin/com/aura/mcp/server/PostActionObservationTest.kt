@@ -109,6 +109,15 @@ class PostActionObservationTest {
     }
 
     @Test
+    fun `a screen that could not be read is not reported as settled`() = runBlocking<Unit> {
+        val clock = FakeClock()
+        val bridge = ScriptedBridge(clock)
+        bridge.treeJson = """{"validation_failed":true,"elements_count":2,"package_name":"com.example.game"}"""
+        val block = PostActionObservation.observer(bridge, config, clock::now).observe("tap").toString()
+        assertTrue("\"settled\":false" in block && "could not be read" in block, block)
+    }
+
+    @Test
     fun `observer marks screen_changed when events were seen`() = runBlocking<Unit> {
         val clock = FakeClock()
         val bridge = ScriptedBridge(

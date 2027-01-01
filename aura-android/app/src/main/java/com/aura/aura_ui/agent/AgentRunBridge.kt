@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.first
  */
 object AgentRunBridge {
 
-    /** What one finished run produced. [error] is set when the run threw rather than replied. */
+    /** What one finished run produced. [error] is set when the run failed rather than replied. */
     data class Outcome(
         val goal: String,
         val reply: String,

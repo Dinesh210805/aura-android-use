@@ -1012,9 +1012,8 @@ class AuraAgent(private val context: Context) {
     private fun savedCredentials(): SavedRunConfig {
         val store = ProviderKeyStore(context)
         val id = store.getSelectedEndpointId()
-        val endpoint = LlmEndpointCatalog.builtinById(id)
-            ?: CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
-                .allEndpoints().firstOrNull { it.id == id }
+        val endpoint = CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
+            .allEndpoints().firstOrNull { it.id == id }
             ?: LlmEndpointCatalog.BUILTINS.first()
         val apiKey = if (endpoint.requiresKey) {
             store.getKey(id)

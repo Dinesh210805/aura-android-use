@@ -82,15 +82,27 @@ class GeminiThoughtSignatureRelayTest {
     }
 
     @Test
-    fun `inject returns null when no tool call id matches`() {
+    fun `a call another model made gets the documented placeholder, so a switch to Gemini mid-turn works`() {
         val sigs = GeminiThoughtSignatureRelay.extractToolCallSignatures(responseWithSignature)
-        // Request replays a DIFFERENT id → nothing to inject.
-        assertNull(GeminiThoughtSignatureRelay.injectToolCallSignatures(assistantReplayRequest("call_other"), sigs))
+        for (known in listOf(sigs, emptyMap())) {
+            val out = GeminiThoughtSignatureRelay.injectToolCallSignatures(assistantReplayRequest("call_other"), known)
+            assertTrue(out.orEmpty(), "skip_thought_signature_validator" in out.orEmpty())
+        }
     }
 
     @Test
-    fun `inject returns null when there are no signatures`() {
-        assertNull(GeminiThoughtSignatureRelay.injectToolCallSignatures(assistantReplayRequest("call_abc"), emptyMap()))
+    fun `of parallel calls only the first gets the placeholder, and none when one is signed`() {
+        fun request(extra: String) = """{"messages":[{"role":"assistant","tool_calls":[{"id":"a"$extra},{"id":"b"}]}]}"""
+        val out = GeminiThoughtSignatureRelay.injectToolCallSignatures(request(""), emptyMap()).orEmpty()
+        assertEquals(out, 1, Regex("skip_thought_signature_validator").findAll(out).count())
+        assertTrue(out, out.indexOf("skip_thought") < out.indexOf("\"b\""))
+        val signed = ""","extra_content":{"google":{"thought_signature":"S"}}"""
+        assertNull(GeminiThoughtSignatureRelay.injectToolCallSignatures(request(signed), emptyMap()))
+    }
+
+    @Test
+    fun `a request with no tool call is left alone`() {
+        assertNull(GeminiThoughtSignatureRelay.injectToolCallSignatures("""{"messages":[{"role":"user","content":"hi"}]}""", emptyMap()))
     }
 
     @Test

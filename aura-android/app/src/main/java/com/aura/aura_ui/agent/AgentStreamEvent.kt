@@ -39,6 +39,6 @@ sealed interface AgentStreamEvent {
     /** The model's plan: [steps] in order, the first [done] of them finished. */
     data class Plan(val steps: List<String>, val done: Int) : AgentStreamEvent
 
-    /** The agent produced its final natural-language [result]; the run is over. */
-    data class Finished(val result: String) : AgentStreamEvent
+    /** The run is over. [result] is the final answer or, when [failed], the sentence that says why there is none. */
+    data class Finished(val result: String, val failed: Boolean = false) : AgentStreamEvent
 }

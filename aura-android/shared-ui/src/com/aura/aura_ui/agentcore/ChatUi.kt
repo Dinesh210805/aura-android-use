@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -656,6 +657,9 @@ private fun Composer(
     val aura = LocalAura.current
     var attached by remember { mutableStateOf(emptyList<Attachment>()) }
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    // The message just sent, until the field is used again. A closing keyboard finishes its half-typed word
+    // by writing the whole old text back; that echo must not refill the composer.
+    var echo by remember { mutableStateOf<String?>(null) }
     val commands = SlashCommands.matching(text, available)
     // MODEL and STOP reuse what the composer already has: the model chip's sheet and the Stop button.
     val runCommand = { command: SlashCommand ->
@@ -684,6 +688,7 @@ private fun Composer(
             onText("")
             attached = emptyList()
             if (!enterSends) {
+                echo = text
                 keyboard?.hide()
                 focusManager.clearFocus()
             }
@@ -716,10 +721,12 @@ private fun Composer(
                 // Text set from outside (the / menu, dictation, a sent message) puts the cursor at its end.
                 value = if (field.text == text) field else TextFieldValue(text, TextRange(text.length)),
                 onValueChange = {
-                    field = it
-                    onText(it.text)
+                    if (it.text != echo) {
+                        field = it
+                        onText(it.text)
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Message" }.onPreviewKeyEvent { event ->
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { state -> if (state.isFocused) echo = null }.semantics { contentDescription = "Message" }.onPreviewKeyEvent { event ->
                     // Enter also ends a word being composed (Japanese, Chinese); that one is not for sending.
                     val sends = enterSends && (event.key == Key.Enter || event.key == Key.NumPadEnter) && !event.isShiftPressed && field.composition == null
                     if (sends && event.type == KeyEventType.KeyDown) submit()

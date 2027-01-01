@@ -692,7 +692,9 @@ class AgentEngine(
             QUOTA_ERROR.containsMatchIn(detail) ->
                 "The model provider is rate limiting or out of quota. Try again in a minute, or switch model in Settings."
             NETWORK_ERROR.containsMatchIn(detail) -> "I couldn't reach the model provider. Check the connection and try again."
-            else -> "I couldn't finish that: ${e.message ?: e::class.simpleName}."
+            // The provider's own error is a page of JSON; the run log has it in full.
+            else -> HTTP_STATUS.find(detail)?.let { "I couldn't finish that: the model provider answered with error ${it.groupValues[1]}. Try again, or switch model in Settings." }
+                ?: "I couldn't finish that: ${e.message ?: e::class.simpleName}."
         }
     }
 
@@ -1024,6 +1026,7 @@ Output exactly that one line and nothing else."""
         const val MAX_CAUSES = 4
         val AUTH_ERROR = Regex("\\b(401|403)\\b|(?i)unauthori[sz]ed|invalid api key|permission denied")
         val QUOTA_ERROR = Regex("\\b429\\b|(?i)rate limit|quota|resource_exhausted")
+        val HTTP_STATUS = Regex("Status code: (\\d{3})")
         val NETWORK_ERROR = Regex("(?i)UnknownHost|ConnectException|SocketTimeout|timed? ?out|unable to resolve host|SSLException")
         const val MAX_FILE_CHARS = 20_000
         const val MORE_TEXT = "[You saw characters 1 to {shown} of {total} of \"{name}\". If the question needs a later part, call " +

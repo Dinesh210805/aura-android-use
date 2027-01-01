@@ -23,8 +23,15 @@ class CustomEndpointStore(private val store: EncryptedJsonStore) {
 
     fun remove(id: String) = store.write(KEY, list().filter { it.id != id }, serializer)
 
-    /** Built-ins first (stable order), then custom endpoints — the picker's display order. */
-    fun allEndpoints(): List<LlmEndpoint> = LlmEndpointCatalog.BUILTINS + list()
+    /**
+     * Built-ins first (stable order), then custom endpoints — the picker's display order.
+     * - Contract: ids are unique. A saved endpoint with a built-in's id takes its place: that is how the
+     *   address of the user's own Ollama server is kept. It still counts as built-in, so it cannot be removed. Look an endpoint up here, not in [LlmEndpointCatalog].
+     */
+    fun allEndpoints(): List<LlmEndpoint> {
+        val saved = list().associateBy { it.id }
+        return LlmEndpointCatalog.BUILTINS.map { saved[it.id]?.copy(isBuiltIn = true) ?: it } + (saved - LlmEndpointCatalog.BUILTINS.map { it.id }.toSet()).values
+    }
 
     companion object {
         const val STORE_NAME = "aura_custom_endpoints"

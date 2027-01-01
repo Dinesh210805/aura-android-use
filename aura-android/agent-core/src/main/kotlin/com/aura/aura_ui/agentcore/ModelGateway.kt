@@ -141,9 +141,7 @@ class SavedSettingsModelProvider(
         )
     }
 
-    private fun endpointFor(id: String): LlmEndpoint? =
-        LlmEndpointCatalog.builtinById(id)
-            ?: endpoints().firstOrNull { it.id == id }
+    private fun endpointFor(id: String): LlmEndpoint? = endpoints().firstOrNull { it.id == id }
 }
 
 /** Provider [endpointId] was down at [atMs]. It is asked again [RETRY_MS] after the last turn saw it down. */

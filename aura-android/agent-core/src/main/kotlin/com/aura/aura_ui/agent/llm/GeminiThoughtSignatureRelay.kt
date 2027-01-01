@@ -32,6 +32,11 @@ import okio.Buffer
  * Keying by tool-call `id` is exact: the OpenAI wire round-trips that id (the `tool`
  * result message references it via `tool_call_id`), and Gemini's ids are unique per call.
  *
+ * A call with no signature on record came from another model: AURA switches provider in the middle of a
+ * turn when the main one is down, and a restart empties the map. [FOREIGN_CALL] is the value Google
+ * documents for such history; without it the switch itself fails the turn. It goes on the first call of a
+ * message only, because Gemini signs just the first of parallel calls.
+ *
  * Gemini-only by nature — Groq/OpenRouter never emit `extra_content`, so for them the
  * capture map stays empty and injection is a no-op. The [interceptor] still gates on the
  * Gemini host to skip parsing other providers' bodies. Both transforms **fail open**.
@@ -45,6 +50,11 @@ internal object GeminiThoughtSignatureRelay {
     private const val TAG = "AuraAgentHttp"
     private const val GEMINI_HOST = "generativelanguage.googleapis.com"
     private const val MAX_ENTRIES = 128
+
+    /** `extra_content` for a call Gemini did not make itself. */
+    private val FOREIGN_CALL = JsonObject(
+        mapOf("google" to JsonObject(mapOf("thought_signature" to JsonPrimitive("skip_thought_signature_validator")))),
+    )
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -89,7 +99,7 @@ internal object GeminiThoughtSignatureRelay {
 
     /** Re-injects stored signatures into [requestBody]; null when nothing changes. */
     fun injectIntoRequest(requestBody: String): String? {
-        val snapshot = synchronized(signatures) { if (signatures.isEmpty()) return null else HashMap(signatures) }
+        val snapshot = synchronized(signatures) { HashMap(signatures) }
         return injectToolCallSignatures(requestBody, snapshot)?.also {
             if (AuraLog.debug) AuraLog.i(TAG, "Re-injected Gemini thought-signature(s)")
         }
@@ -130,11 +140,11 @@ internal object GeminiThoughtSignatureRelay {
 
     /**
      * Adds the stored `extra_content` to each assistant tool-call in [requestBody] whose
-     * `id` is in [sigs] and that does not already carry one. Returns the rewritten body,
-     * or null when nothing matched (so the caller leaves the request untouched).
+     * `id` is in [sigs] and that does not already carry one, and [FOREIGN_CALL] to the first call of a
+     * message that then has none. Returns the rewritten body, or null when nothing changed (so the caller
+     * leaves the request untouched).
      */
     fun injectToolCallSignatures(requestBody: String, sigs: Map<String, JsonElement>): String? {
-        if (sigs.isEmpty()) return null
         if ("tool_calls" !in requestBody) return null
         val root = runCatching { json.parseToJsonElement(requestBody) as? JsonObject }.getOrNull() ?: return null
         val messages = root["messages"] as? JsonArray ?: return null
@@ -144,17 +154,22 @@ internal object GeminiThoughtSignatureRelay {
             messages.map { message ->
                 val msg = message as? JsonObject ?: return@map message
                 val calls = msg["tool_calls"] as? JsonArray ?: return@map message
-                val newCalls = JsonArray(
-                    calls.map { call ->
-                        val c = call as? JsonObject ?: return@map call
-                        if (c["extra_content"] != null) return@map call
-                        val id = (c["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@map call
-                        val sig = sigs[id] ?: return@map call
-                        changed = true
-                        JsonObject(c + ("extra_content" to sig))
-                    },
-                )
-                JsonObject(msg + ("tool_calls" to newCalls))
+                val signed = calls.map { call ->
+                    val c = call as? JsonObject ?: return@map call
+                    if (c["extra_content"] != null) return@map call
+                    val id = (c["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return@map call
+                    val sig = sigs[id] ?: return@map call
+                    changed = true
+                    JsonObject(c + ("extra_content" to sig))
+                }
+                val first = signed.firstOrNull() as? JsonObject
+                val newCalls = if (first != null && signed.none { (it as? JsonObject)?.get("extra_content") != null }) {
+                    changed = true
+                    listOf(JsonObject(first + ("extra_content" to FOREIGN_CALL))) + signed.drop(1)
+                } else {
+                    signed
+                }
+                JsonObject(msg + ("tool_calls" to JsonArray(newCalls)))
             },
         )
 

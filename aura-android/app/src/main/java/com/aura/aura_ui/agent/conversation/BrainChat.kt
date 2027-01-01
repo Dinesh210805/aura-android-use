@@ -41,9 +41,8 @@ object BrainChat {
     fun resolve(context: Context): Brain? = runCatching {
         val store = ProviderKeyStore(context)
         val id = store.getSelectedEndpointId()
-        val endpoint = LlmEndpointCatalog.builtinById(id)
-            ?: CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
-                .allEndpoints().firstOrNull { it.id == id }
+        val endpoint = CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
+            .allEndpoints().firstOrNull { it.id == id }
             ?: return null
         val apiKey = if (endpoint.requiresKey) store.getKey(id) ?: return null else ""
         val modelId = store.getSelectedModel(id) ?: return null

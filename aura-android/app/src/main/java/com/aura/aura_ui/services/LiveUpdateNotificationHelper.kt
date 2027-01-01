@@ -103,6 +103,7 @@ object LiveUpdateNotificationHelper {
         }
         return NotificationCompat.Builder(context, SILENT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("AURA is ready")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)

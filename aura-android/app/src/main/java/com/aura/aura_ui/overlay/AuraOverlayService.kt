@@ -819,6 +819,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Only steps that drove the phone make a report card; an answer alone needs none.
         var phoneActions = 0
         var failedPhoneActions = 0
+        // A turn that failed still returns normally, with the reason as its reply.
+        var turnFailed = false
         val startedAt = System.currentTimeMillis()
         val reply = try {
             withContext(Dispatchers.IO) {
@@ -832,6 +834,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             toolFailures++
                             if (com.aura.aura_ui.agentcore.PhoneTools.drivesScreen(event.tool)) failedPhoneActions++
                         }
+                        is com.aura.aura_ui.agent.AgentStreamEvent.Finished -> turnFailed = event.failed
                         else -> Unit
                     }
                     onAgentStreamEvent(event)
@@ -860,7 +863,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             t.message ?: "The on-device agent hit an error. Check Settings → Agent Brain."
         }
         com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(
-            this, source, if (failure == null) "done" else "failed", steps, toolFailures,
+            this, source, if (failure == null && !turnFailed) "done" else "failed", steps, toolFailures,
             System.currentTimeMillis() - startedAt, failure,
         )
         conversationViewModel.addAssistantMessage(reply)
@@ -868,11 +871,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // without this the eval cockpit would have no way to know a task it asked for is done.
         // Published before speaking: the waiter should not be held hostage to TTS finishing.
         com.aura.aura_ui.agent.AgentRunBridge.publish(
-            com.aura.aura_ui.agent.AgentRunBridge.Outcome(goal = text, reply = reply, error = failure),
+            com.aura.aura_ui.agent.AgentRunBridge.Outcome(goal = text, reply = reply, error = failure ?: if (turnFailed) IllegalStateException(reply) else null),
         )
         val card = com.aura.aura_ui.agent.OnDeviceReport.forTurn(
             reply = reply,
-            failed = failure != null,
+            failed = failure != null || turnFailed,
             cancelled = false,
             paused = false,
             durationMs = System.currentTimeMillis() - startedAt,
@@ -910,7 +913,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         speak(
             reply,
-            if (card != null) com.aura.aura_ui.voice.VoiceLoop.After.CLOSE else com.aura.aura_ui.voice.VoiceLoop.After.FOLLOW_UP,
+            if (card != null && card.steps > 0) com.aura.aura_ui.voice.VoiceLoop.After.CLOSE else com.aura.aura_ui.voice.VoiceLoop.After.FOLLOW_UP,
         )
     }
 
