@@ -3,7 +3,7 @@
 > **Keep this file current.** If you add, remove, rename or repurpose anything in this folder,
 > update this README in the same commit. A stale map is worse than no map.
 >
-> **Last reviewed:** 2026-11-18.
+> **Last reviewed:** 2026-12-30.
 
 Everything the user sees in the AURA **app** (Settings, onboarding, the MCP centre, traces, eval),
 plus the **overlay UI** the assistant draws on top of other apps. All of it is Jetpack Compose.
@@ -14,13 +14,14 @@ from this folder. There is no `res/values/colors.xml`; the launcher icon is bitm
 
 ---
 
-## Two ways in
+## Ways in
 
 | Surface | Entry point | Hosted by |
 |---|---|---|
 | **The app** (normal Activity UI) | `navigation/AuraAppShell.kt` | `MainActivity.kt` → `AuraAppShell(...)` |
 | **First run** | `screens/onboarding/OnboardingScreen.kt`: always Classic, light or dark with the system (`MainActivity` passes `styleOverride`), drawn with the chat's tokens (`AuraType` titles via `StepHeader`, accent main button); its step animations are `assets/onboarding/*.html`, in the same palette | `MainActivity.kt`, shown before the shell |
 | **The overlay** (floating assistant over other apps) | `screens/VoiceAssistantOverlay.kt`, `overlay/*` | `overlay/AuraOverlayService.kt` (outside this folder) |
+| **The unlock prompt** (wake word on a locked phone) | `services/UnlockPromptActivity.kt` (outside this folder): "Unlock to talk to AURA" | Its own activity, the only one allowed over the lock screen. Never give `MainActivity` `showWhenLocked`: every page would show without an unlock |
 
 ⚠️ **The overlay has no Activity window.** Composables used by the overlay can't assume
 `LocalView` has a window, can't use Activity-scoped ViewModels, and can't use `hiltViewModel()`.
@@ -93,6 +94,7 @@ story view). Every build records, shows and exports the same full log.
 ### `components/`
 | File | What it is |
 |---|---|
+| `AuraKit.kt` | The building blocks of every page: page frame, grouped tables, rows, switches, buttons. `MonoList.kt` and `AuraScreenScaffold.kt` delegate to it. |
 | `MonoComponents.kt` | Primary/secondary pill buttons and other Mono basics. Use these before writing new ones. |
 | `MonoList.kt` | The grouped-list scheme used by every settings-style screen |
 | `CapsuleComponents.kt` | The dark gradient "Capsule" card |
