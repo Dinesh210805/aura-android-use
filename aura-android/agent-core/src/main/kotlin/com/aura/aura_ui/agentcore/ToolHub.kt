@@ -95,6 +95,8 @@ data class ToolSpec(
     val resultOrigin: Origin?,
     /** True when a connector's server says this tool changes something; it then counts as [Effect.CHANGE] at least. */
     val declaresWrite: Boolean = false,
+    /** What a connector's server calls it. The checker and the card read this one: [name] may be cut or changed ([ToolNames]). */
+    val serverName: String = descriptor.name.substringAfter("__"),
 ) {
     val name: String get() = descriptor.name
 }
@@ -754,7 +756,7 @@ class ToolHub(
 
     /** The tools a service's other actions are found and run with, or all of a small service that has none. */
     private fun gatewayOf(specs: List<ToolSpec>): List<ToolSpec> = specs
-        .filter { it.name.substringAfter("__").let { tool -> ConnectorRisk.isCatalog(tool) || ConnectorRisk.isMeta(tool) } }
+        .filter { ConnectorRisk.isCatalog(it.serverName) || ConnectorRisk.isMeta(it.serverName) }
         .ifEmpty { specs.takeIf { it.size <= MAX_FOUND }.orEmpty() }
 
     private fun loadToolsTool() = NativeTool(
@@ -1142,10 +1144,8 @@ class ToolHub(
         }
 
         /** The actions a connector call runs: the tool itself, or the slugs inside a call that runs others. */
-        private fun connectorActions(args: JsonObject): List<String> {
-            val name = spec.name.substringAfter("__")
-            return if (ConnectorRisk.isMeta(name)) ConnectorRisk.slugs(args) else listOf(name)
-        }
+        private fun connectorActions(args: JsonObject): List<String> =
+            if (ConnectorRisk.isMeta(spec.serverName)) ConnectorRisk.slugs(args) else listOf(spec.serverName)
 
         /** False when this call opens a web page at an address nobody gave AURA ([SeenLinks]). */
         private fun linkAllowed(args: JsonObject): Boolean {

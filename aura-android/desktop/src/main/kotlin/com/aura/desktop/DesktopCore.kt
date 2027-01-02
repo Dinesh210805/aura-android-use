@@ -94,7 +94,7 @@ class DesktopCore(
 
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
     override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(ConnectorStore.nameOf(id), url, null, oauth = true) }
-    override val connectors: ConnectorStore = ConnectorStore(settings, keys) { id, rejected -> oauth.accessToken(id, rejected) }
+    override val connectors: ConnectorStore = ConnectorStore(settings, keys) { id, url, rejected -> oauth.accessToken(id, url, rejected) }
     private val webSearch = AppWebSearchBridge(::webSearchKey)
 
     /** The phone, when `aura-mcp-connect` runs on this PC and is connected to it. */

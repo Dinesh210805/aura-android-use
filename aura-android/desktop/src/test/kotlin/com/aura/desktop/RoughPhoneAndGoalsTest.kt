@@ -3,6 +3,8 @@ package com.aura.desktop
 import com.aura.aura_ui.agentcore.ApprovalMode
 import com.aura.aura_ui.agentcore.Goals
 import com.aura.aura_ui.agentcore.ItemKind
+import com.aura.aura_ui.agentcore.RunMode
+import com.aura.aura_ui.agentcore.TurnState
 import com.aura.desktop.RoughProvider.Companion.calls
 import com.aura.desktop.RoughProvider.Companion.says
 import java.util.Collections
@@ -12,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.SocketEffect
 import org.junit.After
@@ -59,6 +62,19 @@ class RoughPhoneAndGoalsTest {
         provider.plays(calls("read_screen" to "{}"), says("It did not answer."))
         assertTrue(core().runTask("Look"))
         assertTrue(provider.lastResult(), "did not answer" in provider.lastResult())
+    }
+
+    @Test
+    fun `a bridge that hangs up on idle connections gets every tap, once`() = test {
+        ImpatientMcp(https = false).use { bridge ->
+            val source = BridgePhoneSource(bridge.origin)
+            val turn = TurnState("t", RunMode.FOREGROUND, sink = {})
+            repeat(8) { i ->
+                delay(i * 15L)
+                assertEquals("call $i", "done", source.call("tap", JsonObject(emptyMap()), turn).text)
+            }
+            assertEquals(8, bridge.ran.get())
+        }
     }
 
     @Test

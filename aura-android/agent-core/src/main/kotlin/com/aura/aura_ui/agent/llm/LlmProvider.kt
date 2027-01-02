@@ -54,7 +54,7 @@ object ProviderRegistry {
             }
             ChatWire.OPENAI_COMPAT -> ChatModel(
                 modelFor(endpoint, modelId, visionCapable),
-                OpenAiCompatProvider.client(apiKey, endpoint.baseUrl, endpoint.chatCompletionsPath, endpoint.profile, settled, contextConfig),
+                OpenAiCompatProvider.client(apiKey, endpoint.baseUrl, endpoint.chatCompletionsPath, endpoint.profile, settled, contextConfig, marksBadCalls = true),
                 LLMParams(),
             )
         }

@@ -37,6 +37,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import com.aura.aura_ui.KeyValueStore
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
 
 /**
  * Waits for an MCP server at most [ms].
@@ -46,6 +48,14 @@ import com.aura.aura_ui.KeyValueStore
  */
 suspend fun <T : Any> answerWithin(ms: Long, server: String, ask: suspend () -> T): T = withTimeoutOrNull(ms) { ask() }
     ?: throw IOException("$server did not answer. If this was an action it may have happened anyway: check before you repeat it.")
+
+/**
+ * Makes this client send each request one time only, for servers where a request is an action.
+ * - Why: OkHttp sends a request again when the line drops, and the first may have run. Without that, a kept
+ *   connection is a trap: a server closes an idle one unannounced (Node after five seconds), and the
+ *   next request on it fails. So every request gets a connection of its own.
+ */
+fun OkHttpClient.Builder.sendsOnce(): OkHttpClient.Builder = retryOnConnectionFailure(false).connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
 
 /** One remote MCP server the user connected. The token itself lives in the secret store. */
 @Serializable
@@ -147,14 +157,11 @@ class ConnectorToolSource(
 
     override val id: String = config.id
 
-    /**
-     * The MCP transport streams over SSE; without the plugin every connect fails.
-     * - Why no retry: OkHttp sends a request again when the line drops, and the first may have run.
-     */
+    /** The MCP transport streams over SSE; without the plugin every connect fails. */
     private val http by lazy {
         HttpClient(OkHttp) {
             install(io.ktor.client.plugins.sse.SSE)
-            engine { config { retryOnConnectionFailure(false); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
+            engine { config { sendsOnce(); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
         }
     }
 
@@ -240,6 +247,7 @@ class ConnectorToolSource(
                 // already in the prompt; app data (an email, an event) is stranger text.
                 resultOrigin = if (ConnectorRisk.isCatalog(tool.name)) null else Origin.CONNECTOR,
                 declaresWrite = ConnectorRisk.declaresWrite(tool),
+                serverName = tool.name,
             )
         }
     }
@@ -404,8 +412,8 @@ object ConnectorPins {
 class ConnectorStore(
     private val prefs: KeyValueStore,
     private val keys: ProviderKeyStore,
-    /** The OAuth access token for a connector with [ConnectorConfig.oauth], never `rejected`; null when signed out. */
-    private val oauthToken: suspend (id: String, rejected: String?) -> String? = { _, _ -> null },
+    /** The OAuth access token for a connector with [ConnectorConfig.oauth] at `url`, never `rejected`; null when signed out. */
+    private val oauthToken: suspend (id: String, url: String, rejected: String?) -> String? = { _, _, _ -> null },
 ) {
     private val serializer = ListSerializer(ConnectorConfig.serializer())
 
@@ -423,7 +431,7 @@ class ConnectorStore(
         require(url.startsWith("https://")) { "The address must start with https://" }
         val header = keyHeader?.trim()?.takeIf { it.isNotEmpty() }
         require(header == null || header.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "A header name is letters, digits and hyphens." }
-        val probe = ConnectorToolSource(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), token = { rejected -> if (oauth) oauthToken(id, rejected) else token })
+        val probe = ConnectorToolSource(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), token = { rejected -> if (oauth) oauthToken(id, url.trim(), rejected) else token })
         val offered = try {
             probe.offered()
         } finally {
@@ -524,11 +532,21 @@ class ConnectorStore(
 
     private fun source(config: ConnectorConfig) = ConnectorToolSource(
         config,
-        token = { rejected -> if (config.oauth) oauthToken(config.id, rejected) else keys.getKey(keyFor(config.id)) },
+        token = { rejected -> secretFor(config, rejected) },
         turnedOff = { offApps(config.id) },
         onActive = { found -> setSignedInApps(config.id, signedInApps(config.id) + (found - offApps(config.id))) },
         onLearned = { learn(config.id, it) },
     )
+
+    /**
+     * The secret for [config], only while that is still the saved connector of its id.
+     * - Why: another open AURA may have replaced it by a service at another address, whose key this one must not see.
+     */
+    private suspend fun secretFor(config: ConnectorConfig, rejected: String?): String? = when {
+        configs().none { it.id == config.id && it.url == config.url } -> null
+        config.oauth -> oauthToken(config.id, config.url, rejected)
+        else -> keys.getKey(keyFor(config.id))
+    }
 
     private fun keyFor(id: String) = "connector_$id"
 

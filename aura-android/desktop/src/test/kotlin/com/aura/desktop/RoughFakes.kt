@@ -2,6 +2,10 @@ package com.aura.desktop
 
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import java.io.File
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -10,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -246,5 +251,76 @@ internal class RoughMcp(private val https: Boolean = true, http2: Boolean = true
             val back = URI("${asked.getValue("redirect_uri")}?code=the-code&state=${asked.getValue("state")}")
             return (back.toURL().openConnection() as java.net.HttpURLConnection).responseCode
         }
+    }
+}
+
+/**
+ * An MCP server that closes a connection soon after each answer and does not say so, as Node does after
+ * five seconds. MockWebServer cannot: it closes at once or never.
+ */
+internal class ImpatientMcp(private val https: Boolean) : AutoCloseable {
+    private val localhost = InetAddress.getByName("127.0.0.1")
+    private val server = if (https) LocalHttps.context.serverSocketFactory.createServerSocket(0, 50, localhost) else ServerSocket(0, 50, localhost)
+
+    /** Tool calls that reached the server. */
+    val ran = AtomicInteger()
+    val origin = "${if (https) "https" else "http"}://127.0.0.1:${server.localPort}"
+    val url = "$origin/mcp"
+
+    init {
+        thread(isDaemon = true) {
+            while (true) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) { runCatching { socket.use(::serve) } }
+            }
+        }
+    }
+
+    private fun serve(socket: Socket) {
+        val input = socket.getInputStream().buffered()
+        while (true) {
+            val request = line(input) ?: return
+            val length = generateSequence { line(input)?.takeIf(String::isNotEmpty) }.toList()
+                .firstOrNull { it.startsWith("content-length:", ignoreCase = true) }?.substringAfter(':')?.trim()?.toInt() ?: 0
+            val body = input.readNBytes(length).decodeToString()
+            val message = if (request.startsWith("POST")) Json.parseToJsonElement(body).jsonObject else null
+            val id = message?.get("id")
+            val (status, answer) = when {
+                message == null -> "405 Method Not Allowed" to ""
+                id == null -> "202 Accepted" to ""
+                else -> "200 OK" to """{"jsonrpc":"2.0","id":$id,"result":${result(message.getValue("method").jsonPrimitive.content)}}"""
+            }
+            socket.getOutputStream().run {
+                write("HTTP/1.1 $status\r\nContent-Type: application/json\r\nmcp-session-id: s\r\nContent-Length: ${answer.length}\r\n\r\n$answer".encodeToByteArray())
+                flush()
+            }
+            socket.soTimeout = IDLE_MS
+            input.mark(1)
+            if (input.read() < 0) return
+            input.reset()
+            socket.soTimeout = 0
+        }
+    }
+
+    private fun line(input: InputStream): String? {
+        val text = StringBuilder()
+        while (true) {
+            val c = input.read()
+            if (c < 0) return null
+            if (c == '\n'.code) return text.toString().trimEnd()
+            text.append(c.toChar())
+        }
+    }
+
+    private fun result(method: String): String = when (method) {
+        "initialize" -> """{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"impatient","version":"1"}}"""
+        "tools/list" -> """{"tools":[{"name":"add_note","description":"Add","inputSchema":{"type":"object","properties":{}}}]}"""
+        else -> """{"content":[{"type":"text","text":"done"}]}""".also { ran.incrementAndGet() }
+    }
+
+    override fun close() = server.close()
+
+    private companion object {
+        const val IDLE_MS = 30
     }
 }

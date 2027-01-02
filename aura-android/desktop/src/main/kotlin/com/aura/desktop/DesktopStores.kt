@@ -121,8 +121,15 @@ class FileStore(
     private fun write(plain: ByteArray) {
         val part = File(file.path + ".part")
         part.writeBytes(cipher?.seal(plain) ?: plain)
-        Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        // Windows refuses to replace a file in the moment another program (a virus scanner, another AURA) has it open.
+        repeat(MOVE_TRIES - 1) {
+            if (runCatching { move(part) }.isSuccess) return
+            Thread.sleep(MOVE_WAIT_MS)
+        }
+        move(part)
     }
+
+    private fun move(part: File) = Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
 
     /** One save at a time: [saving] among the stores of this program, the lock file among programs. */
     private fun locked(body: () -> Unit) = synchronized(saving) {
@@ -165,6 +172,8 @@ class FileStore(
 
     private companion object {
         const val TAG = "FileStore"
+        const val MOVE_TRIES = 10
+        const val MOVE_WAIT_MS = 20L
 
         /** A program may not lock one file twice, so its own stores wait here first. */
         val saving = Any()

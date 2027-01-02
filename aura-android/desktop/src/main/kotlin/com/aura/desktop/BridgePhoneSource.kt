@@ -6,6 +6,7 @@ import com.aura.aura_ui.agentcore.ToolSource
 import com.aura.aura_ui.agentcore.ToolSpec
 import com.aura.aura_ui.agentcore.TurnState
 import com.aura.aura_ui.agentcore.answerWithin
+import com.aura.aura_ui.agentcore.sendsOnce
 import com.aura.mcp.cache.FrontApp
 import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.cache.ScreenControlsJson
@@ -52,10 +53,9 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
     private val http by lazy {
         // A look with the vision model, or a wait for the screen, is slower than OkHttp's 10 seconds.
         // Windows takes two seconds to say that nothing listens on a local port; a bridge that is there answers at once.
-        // OkHttp sends a request again by itself when the line drops, and the first tap may have happened.
         HttpClient(OkHttp) {
             install(SSE)
-            engine { config { retryOnConnectionFailure(false); connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
+            engine { config { sendsOnce(); connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
         }
     }
     private val connecting = Mutex()

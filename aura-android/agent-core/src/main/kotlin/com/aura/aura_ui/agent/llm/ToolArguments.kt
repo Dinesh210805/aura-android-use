@@ -13,6 +13,8 @@ import okhttp3.ResponseBody.Companion.toResponseBody
  * - Contract: arguments that are not a JSON object become an object with the one key [UNREADABLE], holding
  *   how they began. `ToolHub` answers such a call with an error and runs nothing. Empty arguments mean
  *   "no arguments" and become `{}`. Everything else is left as it was.
+ * - Change together: only a caller that refuses [UNREADABLE] may ask for this (`ProviderRegistry.chatModel`). In the
+ *   older loop in `agent/` a marked call would run as one without arguments.
  * - Why on the wire: Koog parses the arguments while it reads the reply and throws away the reply when
  *   it cannot. The bad text must not go back either: a strict provider refuses every later request.
  * - Fails: open; a reply of another shape passes unchanged.

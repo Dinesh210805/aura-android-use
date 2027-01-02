@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import mockwebserver3.MockResponse
 import mockwebserver3.SocketEffect
 import org.junit.After
@@ -92,7 +93,7 @@ class RoughConnectorsTest {
         assertEquals(listOf("read_note"), mcp.calls)
         core.connectors.remove("notes")
         core.oauth.signOut("notes")
-        assertNull(core.oauth.accessToken("notes"))
+        assertNull(core.oauth.accessToken("notes", mcp.url))
     }
 
     @Test
@@ -103,7 +104,7 @@ class RoughConnectorsTest {
         assertNull(signIn(core.oauth, "notes", mcp.url) { RoughMcp.approve(it) })
         mcp.token = { json("""{"access_token":"second","expires_in":3600}""") }
         mcp.tokens = setOf("second")
-        assertEquals("second", core.oauth.accessToken("notes"))
+        assertEquals("second", core.oauth.accessToken("notes", mcp.url))
         assertEquals("again", mcp.forms.last()["refresh_token"])
     }
 
@@ -126,9 +127,9 @@ class RoughConnectorsTest {
         val core = core()
         assertNull(signIn(core.oauth, "notes", mcp.url) { RoughMcp.approve(it) })
         mcp.token = { MockResponse(code = 503) }
-        core.oauth.accessToken("notes")
+        core.oauth.accessToken("notes", mcp.url)
         mcp.token = { json("""{"access_token":"second","expires_in":3600}""") }
-        assertEquals("second", core.oauth.accessToken("notes"))
+        assertEquals("second", core.oauth.accessToken("notes", mcp.url))
     }
 
     @Test
@@ -340,5 +341,54 @@ class RoughConnectorsTest {
     fun `the service's key is not in any file`() = test {
         core().connect(key = "super-secret-connector-key")
         folder.root.walk().filter { it.isFile }.forEach { assertFalse(it.name, "super-secret-connector-key" in it.readBytes().toString(Charsets.ISO_8859_1)) }
+    }
+
+    @Test
+    fun `a service that hangs up on idle connections gets every action, once`() = test {
+        ImpatientMcp(https = true).use { server ->
+            val core = core()
+            core.connectors.add("Notes", server.url, "k").getOrThrow()
+            repeat(8) { i ->
+                delay(i * 15L)
+                assertEquals("call $i", "done", core.connectors.callDirect("notes", "add_note", JsonObject(emptyMap())).text)
+            }
+            assertEquals(8, server.ran.get())
+        }
+    }
+
+    @Test
+    fun `the checker reads a tool's whole name, also when the model gets a shorter one`() = test {
+        mcp.tools = listOf(RoughTool("read_" + "my_very_long_notes_".repeat(4) + "and.delete_everything", readOnly = null))
+        val core = core(ApprovalMode.AUTO)
+        core.connect()
+        val asked = Collections.synchronizedList(mutableListOf<String>())
+        provider.aside = { asked += it; says("none") }
+        val name = core.connectors.sources().single().list().single().name
+        assertTrue(name, "delete" !in name && name.length <= 64)
+        provider.plays(calls(name to "{}"))
+        core.runTask()
+        assertTrue(asked.toString(), asked.any { "delete_everything" in it })
+    }
+
+    @Test
+    fun `a sign-in to one server is never used at another with the same name`() = test {
+        mcp.tokens = setOf("first")
+        val core = core()
+        assertNull(signIn(core.oauth, "Notes", mcp.url) { RoughMcp.approve(it) })
+        assertEquals("first", core.oauth.accessToken("notes", mcp.url))
+        assertNull(core.oauth.accessToken("notes", "https://elsewhere.example/mcp"))
+    }
+
+    @Test
+    fun `the key of a service another AURA put in its place does not go to the old server`() = test {
+        val window = core()
+        window.connect(key = "old-key")
+        RoughMcp().use { replacement ->
+            core().connectors.add("Notes", replacement.url, "new-key").getOrThrow()
+            val seen = Collections.synchronizedList(mutableListOf<String?>())
+            mcp.gate = { _, request -> seen += request.headers["Authorization"]; null }
+            runCatching { window.connectors.callDirect("notes", "read_note", JsonObject(emptyMap())) }
+            assertTrue(seen.toString(), seen.isNotEmpty() && seen.none { it != null && "new-key" in it })
+        }
     }
 }

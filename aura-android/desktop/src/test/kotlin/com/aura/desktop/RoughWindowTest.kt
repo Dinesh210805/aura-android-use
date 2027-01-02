@@ -73,7 +73,7 @@ class RoughWindowTest : DeskTest() {
             picture("rough-connector")
             rule.runOnIdle { desk.agentPages.removeConnector("notes") }
             rule.waitUntil(20_000) { core.connectors.configs().isEmpty() }
-            assertNull(runBlocking { core.oauth.accessToken("notes") })
+            assertNull(runBlocking { core.oauth.accessToken("notes", mcp.url) })
         }
         McpOAuthCoordinator.reset()
     }

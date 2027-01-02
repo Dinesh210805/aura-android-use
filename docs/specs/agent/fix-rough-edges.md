@@ -8,7 +8,7 @@ problems come from tests written for it, not from guesses.
 ## Goal
 "Try to ensure that all features work properly. Create false endpoints and test it completely, even
 think of some crazy ideas." The desktop app was tested against fake services, providers and bridges
-that drop the line, answer with nonsense or never answer. 87 new tests in the `Rough*Test.kt` files: 53 passed on
+that drop the line, answer with nonsense or never answer. 92 new tests in the `Rough*Test.kt` files: 53 passed on
 the first run, the rest are this spec's work list. Almost all the causes are in `:agent-core` and `shared-ui/`, so the phone app has the same problems.
 
 What a user meets today:
@@ -22,7 +22,7 @@ What a user meets today:
 ## End product
 The user says "add a note: buy milk". The notes service takes the note and the line drops. Within two
 minutes AURA says the service did not answer and that the note may already be there, and there is one
-note, not three. All 87 tests pass, and so do the ones that existed before.
+note, not three. All 92 tests pass, and so do the ones that existed before.
 
 ## Out of scope
 - New screens, and a redesign of the Connectors page.
@@ -35,19 +35,21 @@ Test names are in `aura-android/desktop/src/test/kotlin/com/aura/desktop/` unles
 Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest*'` and the like.
 
 - [x] **1. The tests that show the problems.** (Commit 4589bd3.)
-  - **What changes:** `RoughFakes.kt` (the fakes and the test certificate `LocalHttps`), `RoughConnectorsTest.kt` (28 tests),
-    `RoughSchedulesTest.kt` (15), `RoughProviderTest.kt` (23), `RoughProgramTest.kt` (6), `RoughPhoneAndGoalsTest.kt` (10),
+  - **What changes:** `RoughFakes.kt` (the fakes and the test certificate `LocalHttps`), `RoughConnectorsTest.kt` (32 tests),
+    `RoughSchedulesTest.kt` (15), `RoughProviderTest.kt` (23), `RoughProgramTest.kt` (6), `RoughPhoneAndGoalsTest.kt` (11),
     `RoughWindowTest.kt` (5) (all new); `FakeProvider.kt` and `BridgePhoneSourceTest.kt` load the certificate first.
   - **Logic:** each test plays one thing that can go wrong against the real program code. This commit is red on
     purpose, on this branch only; `main` gets the tests together with the fixes.
-  - **Done when:** `:desktop:test` runs them. On the first run (before three tests were added) 53 passed and 31 failed.
+  - **Done when:** `:desktop:test` runs them. On the first run (before eight tests were added) 53 passed and 31 failed.
     Every failing one is named in a later step; the others must stay passing, and step 11 runs them all.
 
 - [x] **2. An action is sent once, and a silent service is given up on.**
   - **What changes:** `BridgePhoneSource.kt`; `Connectors.kt` (`answerWithin` (new), `ConnectorToolSource`); the comment of
     `rethrowIfCancelled` in `ToolHub.kt`.
   - **Logic:** OkHttp resends a request by itself when the line drops. Both clients turn that off
-    (`retryOnConnectionFailure(false)`; the connector's client gets an `engine` block for it). The MCP library's own
+    (`sendsOnce()` (new); the connector's client gets an `engine` block for it). Without the resend a kept connection is a
+    trap: a server closes an idle one unannounced (Node after five seconds) and the next call on it fails. So
+    `sendsOnce()` also gives every request a connection of its own. The MCP library's own
     time limit does not fire when an answer is empty, so both use `answerWithin` *inside* the code that drops a broken
     connection: two minutes for a call (`CALL_MINUTES`), ten seconds (`LIST_TIMEOUT_MS`) for the MCP greeting that opens a
     connection. The bridge's 500 ms for the TCP connection stays. A connector's read timeout becomes two
@@ -55,7 +57,8 @@ Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest
     ten-second limit `list` has moves down into `offered`, which `list`, `add` and `approveCurrent` all use.
   - **Done when:** in `RoughConnectorsTest`, `a dropped line after a write is not repeated`, `a dropped line does
     not hold the task for ever`, `an empty answer does not hold the task for ever` and `an action that takes twelve
-    seconds is waited for` pass; all of `RoughPhoneAndGoalsTest` and `BridgePhoneSourceTest` passes.
+    seconds is waited for` pass; all of `RoughPhoneAndGoalsTest` and `BridgePhoneSourceTest` passes. Two of these (`… hangs up on idle connections gets every …, once`)
+    were added after the first version failed most calls against such a server.
 
 - [x] **3. Signing in to any service, and staying signed in.**
   - **What changes:** `ConnectorStore.idFor` (new) and `ConnectorStore.nameOf` (new) in `Connectors.kt`; `ConnectorToolSource`'s `token`
@@ -68,6 +71,9 @@ Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest
       reserved name, and then `McpOAuth.start` fails before anything is saved. `nameOf(id)` is the name shown for a service added by sign-in.
     - *Early expiry:* a 401 to an OAuth connector means nothing ran. `accessToken(id, rejected)` refreshes
       when the stored token is the rejected one, and the call is made once more.
+    - *Right address only:* a sign-in counts only for the address it was made at (`OAuthTokens.resource`), and a key is
+      given only while the saved connector has the address this source was made for. Another open AURA may have put
+      another service under the same id.
   - **Done when:** `a service with a space in its name can be signed in to`, `a service with a long name can be signed in
     to`, `a token the server stopped accepting early is renewed` and `ConnectorNamesTest` pass.
 
@@ -77,7 +83,8 @@ Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest
     - *Long lists:* `offered` follows `nextCursor` until there is none, a cursor repeats, or 50 pages.
     - *Tool names:* a name providers accept (`[a-zA-Z0-9_-]`, 64 characters with the prefix) is kept. Another gets `_`
       for the other characters, is cut, and ends in a short hash of the server's name. The source keeps
-      the map back. Pins, risk and Composio checks still use the server's name.
+      the map back. Pins, risk, the approval check, the card and Composio checks use the server's
+      name (`ToolSpec.serverName` (new)), so a cut name hides nothing.
     - *Answers:* text parts as today, plus the text of an embedded resource and the address of a resource
       link. With no text at all: `structuredContent` as JSON, else a line naming what came ("an image").
     - *Cut emoji:* `clamp` never cuts between the two halves of a character, and `dispatch` replaces half
@@ -125,7 +132,8 @@ Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest
     - *Unreadable tool call:* the provider's reply is repaired before the model library reads it, where
       AURA's other reply repairs are. Arguments that are not a JSON object become an object with one marker
       key holding the start of the text. `gated` answers a marked call with an error and runs nothing. Empty
-      arguments mean "no arguments" and become `{}`. A streamed call is repaired the same way before its pieces are
+      arguments mean "no arguments" and become `{}`. Only the client made by `ProviderRegistry.chatModel` does this: the older loop
+      in `agent/` does not know the marker. A streamed call is repaired the same way before its pieces are
       joined.
     - *Repeating:* a call refused for having failed four times is counted for the whole turn. After ten, the turn
       ends as it does at the time limit: one last answer without tools.
@@ -158,8 +166,8 @@ Run from `aura-android/`: `./gradlew :desktop:test --tests '*RoughConnectorsTest
     describe something that changed, with "Last reviewed"; `CHANGELOG.md` in the repo root; this file.
   - **Logic:** the docs say what is true now.
   - **Done when:** `./gradlew :app:testDebugUnitTest :mcp-server:test :mcp-contract:test :agent-core:test :desktop:test
-    :app:assembleDebug` ends with BUILD SUCCESSFUL. This runs all 87 tests.
-    (2027-01-02: BUILD SUCCESSFUL in 15m 25s; `:desktop` 165 tests, `:app` 1539, `:mcp-server` 1216, 0 failures.)
+    :app:assembleDebug` ends with BUILD SUCCESSFUL. This runs all 92 tests.
+    (2027-01-02: BUILD SUCCESSFUL in 15m 49s; `:desktop` 170 tests, `:app` 1539, `:mcp-server` 1216, 0 failures.)
 
 ## Left out on purpose
 - **Repeating a failed action by itself.** AURA cannot know whether the first one happened. The model is told

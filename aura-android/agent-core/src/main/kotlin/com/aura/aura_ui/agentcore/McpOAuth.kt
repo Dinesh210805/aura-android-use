@@ -133,9 +133,12 @@ class McpOAuth(
         }
     }
 
-    /** A usable access token for [id], refreshed when it is about to expire or is the one the server [rejected]; null when signed out. */
-    suspend fun accessToken(id: String, rejected: String? = null): String? = refreshLock.withLock {
-        val tokens = load(id) ?: return@withLock null
+    /**
+     * A usable access token for [id] at [url], refreshed when it is about to expire or is the one the server
+     * [rejected]; null when signed out, or signed in under that id to a server at another address.
+     */
+    suspend fun accessToken(id: String, url: String, rejected: String? = null): String? = refreshLock.withLock {
+        val tokens = load(id)?.takeIf { it.resource.trim() == url.trim() } ?: return@withLock null
         val now = System.currentTimeMillis()
         if (tokens.access != rejected && (tokens.expiresAt == 0L || tokens.expiresAt - now > EARLY_MS)) return@withLock tokens.access
         val refresh = tokens.refresh ?: return@withLock null

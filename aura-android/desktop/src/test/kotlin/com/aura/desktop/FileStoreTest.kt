@@ -1,6 +1,7 @@
 package com.aura.desktop
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +30,11 @@ class FileStoreTest {
     @Test
     fun `two stores saving from many threads lose nothing`() {
         val stores = listOf(FileStore(file), FileStore(file))
-        (0 until 8).map { t -> thread { repeat(25) { stores[t % 2].edit().putInt("k$t-$it", it).commit() } } }.forEach(Thread::join)
+        val failed = AtomicInteger()
+        val writers = (0 until 8).map { t -> thread { repeat(25) { if (!stores[t % 2].edit().putInt("k$t-$it", it).commit()) failed.incrementAndGet() } } }
+        val reader = thread { val third = FileStore(file); while (writers.any(Thread::isAlive)) third.getInt("k0-0", 0) }
+        (writers + reader).forEach(Thread::join)
+        assertEquals("every save reached the file at once, also while it was read", 0, failed.get())
         assertEquals(200, FileStore(file).keys().size)
         assertEquals(200, stores[0].keys().size)
     }

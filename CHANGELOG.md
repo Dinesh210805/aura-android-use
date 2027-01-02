@@ -24,8 +24,8 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **A service that stops answering no longer holds a task.** AURA gives up after two minutes and says so.
 - **Connect any service.** Names with spaces, long tool lists and answers that are not plain text work now, and a
   sign-in that ends early renews itself.
-- **Schedules keep their time when the clocks change**, a watch always looks at least once before it ends, and the
-  Scheduled tasks page says why it cannot add one.
+- **Schedules keep their time when the clocks change**, a watch gets a last look when its time is up if AURA is running
+  then, and the Scheduled tasks page says why it cannot add one.
 - **When your model's provider is down, AURA tells you within a minute**, and says what is really wrong.
 - **Web pages cannot make AURA read your own network.**
 - **Two open AURA windows on a PC no longer undo each other's settings.**
