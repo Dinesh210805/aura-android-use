@@ -59,11 +59,13 @@ object OpenAiCompatProvider {
         profile: ProviderProfile,
         generation: GenerationConfig = GenerationConfig(),
         contextConfig: AgentContextConfig = AgentContextConfig.DEFAULT,
+        /** True only for a caller that refuses [ToolArguments.UNREADABLE]. */
+        marksBadCalls: Boolean = false,
     ): LLMClient {
         val base = OpenAILLMClient(
             apiKey,
             OpenAIClientSettings(baseUrl = baseUrl, chatCompletionsPath = chatCompletionsPath),
-            KtorKoogHttpClient.Factory(buildHttpClient(profile, generation)),
+            KtorKoogHttpClient.Factory(buildHttpClient(profile, generation, marksBadCalls = marksBadCalls)),
         )
         // Wrap with Koog's retry decorator so transient 429s and 5xx back off instead of aborting
         // the run. The policy is DERIVED from [contextConfig] (F2) — it used to be a private
@@ -88,6 +90,7 @@ object OpenAiCompatProvider {
         profile: ProviderProfile,
         generation: GenerationConfig,
         timeouts: AgentHttpTimeouts = AgentHttpTimeouts(),
+        marksBadCalls: Boolean = false,
     ): HttpClient = HttpClient(OkHttp) {
         // A stalled request must FAIL, not park the run. Without this the client had no
         // budget of any kind and a half-open socket hung the agent indefinitely — see
@@ -113,6 +116,7 @@ object OpenAiCompatProvider {
             // ALWAYS-ON correctness fix — added first so the tap/debug below
             // see the corrected body.
             addInterceptor(KoogOpenAiToolArgRepair.interceptor())
+            if (marksBadCalls) addInterceptor(ToolArguments.interceptor())
             if (profile.requiresSignatureEcho) {
                 // Gemini-direct: round-trips the per-tool-call
                 // `extra_content.google.thought_signature` that Koog's OpenAI client drops.

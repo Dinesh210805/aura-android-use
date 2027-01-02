@@ -166,7 +166,8 @@ fun SchedulesPage(pages: PagesState) {
     var prompt by rememberSaveable { mutableStateOf("") }
     var whenText by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { pages.loadJobs() }
-    val valid = prompt.isNotBlank() && (Schedule.parseDailyAt(whenText) != null || whenText.trim().toIntOrNull() != null)
+    val full = jobs.size >= Schedule.MAX_JOBS
+    val timeIsValid = Schedule.parseWhen(whenText) != null
 
     AuraPage("Scheduled tasks") {
         AuraSection(title = "Scheduled", footer = "Scheduled tasks run in the background and can only read. The result arrives as a notification and a chat.") {
@@ -177,7 +178,12 @@ fun SchedulesPage(pages: PagesState) {
                 DeletableRow(job.prompt, "$every · next ${clock.format(Instant.ofEpochMilli(job.nextRunMs))}", "Cancel this task", { pages.cancelJob(job.rowid) })
             }
         }
-        AuraSection(title = "New task") {
+        val problem = when {
+            full -> "There are already ${Schedule.MAX_JOBS} scheduled tasks, the most AURA keeps. Cancel one to add another."
+            whenText.isNotBlank() && !timeIsValid -> "Type a time of day like 08:30, or the minutes between runs: ${Schedule.MIN_EVERY_MINUTES} to ${Schedule.MAX_EVERY_MINUTES}."
+            else -> null
+        }
+        AuraSection(title = "New task", footer = problem) {
             Field(prompt, { prompt = it }, "What to do")
             AuraDivider(16.dp)
             Field(whenText, { whenText = it }, "When: 08:30, or minutes between runs")
@@ -187,7 +193,7 @@ fun SchedulesPage(pages: PagesState) {
             pages.addJob(prompt, whenText)
             prompt = ""
             whenText = ""
-        }, Modifier.fillMaxWidth(), enabled = valid)
+        }, Modifier.fillMaxWidth(), enabled = prompt.isNotBlank() && timeIsValid && !full)
     }
 }
 

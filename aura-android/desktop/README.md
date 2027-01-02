@@ -1,6 +1,6 @@
 # AURA on the desktop
 
-> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2027-01-02. Update this file in the same commit as any change it describes.
 
 The agent from [`:agent-core`](../agent-core/README.md) in a window and a terminal. It is the same agent
 the Android app runs, without the phone's screen. It does not control PC apps.
@@ -68,3 +68,7 @@ environment.
 listening there with a real phone behind it. `WindowTest` (the chat), `PagesTest` (memory, skills, schedules, run logs), `SettingsTest` and `PcCallsTest` (a call, with
 `FakeLive` as Google) click through the window, set up by `DeskTest`, and write pictures of each page, light and
 dark, to `desktop/build/window/`. Look at them after a change to `ui/`.
+
+The `Rough*Test` files play what can go wrong, with the fakes in `RoughFakes.kt`: providers and services that drop the
+line, answer with nonsense or never answer, clocks that change, two AURAs on one data folder. Three of them
+wait out a real two-minute limit, so the whole run takes over ten minutes.

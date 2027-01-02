@@ -5,6 +5,8 @@ import com.aura.aura_ui.agentcore.SourceResult
 import com.aura.aura_ui.agentcore.ToolSource
 import com.aura.aura_ui.agentcore.ToolSpec
 import com.aura.aura_ui.agentcore.TurnState
+import com.aura.aura_ui.agentcore.answerWithin
+import com.aura.aura_ui.agentcore.sendsOnce
 import com.aura.mcp.cache.FrontApp
 import com.aura.mcp.cache.ScreenControl
 import com.aura.mcp.cache.ScreenControlsJson
@@ -51,7 +53,10 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
     private val http by lazy {
         // A look with the vision model, or a wait for the screen, is slower than OkHttp's 10 seconds.
         // Windows takes two seconds to say that nothing listens on a local port; a bridge that is there answers at once.
-        HttpClient(OkHttp) { install(SSE); engine { config { connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } } }
+        HttpClient(OkHttp) {
+            install(SSE)
+            engine { config { sendsOnce(); connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
+        }
     }
     private val connecting = Mutex()
     private var client: Client? = null
@@ -99,7 +104,7 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
 
     override suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult {
         val request = CallToolRequest(CallToolRequestParams(name = name, arguments = args, meta = RequestMeta(JsonObject(mapOf(ScreenControlsJson.KEY to JsonPrimitive(true))))))
-        val result = connected { it.callTool(request, RequestOptions(timeout = CALL_MINUTES.minutes)) }
+        val result = connected { client -> answerWithin(CALL_MINUTES * 60_000, "The phone") { client.callTool(request, RequestOptions(timeout = CALL_MINUTES.minutes)) } }
         if (result.isError != true) facts = factsAfter(result)
         return SourceResult(
             text = result.content.filterIsInstance<TextContent>().joinToString("\n") { it.text },
@@ -116,8 +121,9 @@ class BridgePhoneSource(private val bridgeUrl: String) : ToolSource {
 
     private suspend fun <T> connected(call: suspend (Client) -> T): T {
         val current = connecting.withLock {
-            client ?: Client(clientInfo = Implementation(name = "aura-desktop", version = "1"))
-                .also { it.connect(http.mcpStreamableHttpTransport("$bridgeUrl/mcp")) }.also { client = it }
+            client ?: answerWithin(LIST_TIMEOUT_MS, "The phone") {
+                Client(clientInfo = Implementation(name = "aura-desktop", version = "1")).also { it.connect(http.mcpStreamableHttpTransport("$bridgeUrl/mcp")) }
+            }.also { client = it }
         }
         return try {
             call(current)

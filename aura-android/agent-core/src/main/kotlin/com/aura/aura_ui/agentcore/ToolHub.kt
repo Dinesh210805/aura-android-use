@@ -15,7 +15,9 @@ import ai.koog.serialization.kotlinx.toKotlinxJsonObject
 import ai.koog.serialization.typeToken
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import com.aura.aura_ui.agent.llm.ToolArguments
 import com.aura.mcp.bridge.BrowserAction
 import com.aura.mcp.bridge.BrowserSessionMode
 import com.aura.mcp.cache.ScreenControl
@@ -60,8 +62,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * Call first when catching everything: throws when this coroutine was cancelled, and returns when
  * [e] is a failure like any other.
- * - Why not "is it a CancellationException": a library's own timeout (the MCP client's, after 60 s) is
- *   one too, and rethrowing it would end the whole turn in silence.
+ * - Why not "is it a CancellationException": a library's own timeout is one too, and rethrowing it
+ *   would end the whole turn in silence.
  */
 internal suspend fun rethrowIfCancelled(e: Throwable) {
     currentCoroutineContext().ensureActive()
@@ -93,6 +95,8 @@ data class ToolSpec(
     val resultOrigin: Origin?,
     /** True when a connector's server says this tool changes something; it then counts as [Effect.CHANGE] at least. */
     val declaresWrite: Boolean = false,
+    /** What a connector's server calls it. The checker and the card read this one: [name] may be cut or changed ([ToolNames]). */
+    val serverName: String = descriptor.name.substringAfter("__"),
 ) {
     val name: String get() = descriptor.name
 }
@@ -363,6 +367,9 @@ class TurnState(
 
     @Synchronized
     fun failuresOf(callKey: String): Int = failures[callKey] ?: 0
+
+    /** Calls this turn that were refused unrun: repeated after failing, or unreadable. `AgentEngine` ends a turn with too many. */
+    val blockedCalls = AtomicInteger()
 
     /**
      * Start counting again: something changed, so the same call may work now. "som_id 5" on the next
@@ -749,7 +756,7 @@ class ToolHub(
 
     /** The tools a service's other actions are found and run with, or all of a small service that has none. */
     private fun gatewayOf(specs: List<ToolSpec>): List<ToolSpec> = specs
-        .filter { it.name.substringAfter("__").let { tool -> ConnectorRisk.isCatalog(tool) || ConnectorRisk.isMeta(tool) } }
+        .filter { ConnectorRisk.isCatalog(it.serverName) || ConnectorRisk.isMeta(it.serverName) }
         .ifEmpty { specs.takeIf { it.size <= MAX_FOUND }.orEmpty() }
 
     private fun loadToolsTool() = NativeTool(
@@ -942,6 +949,10 @@ class ToolHub(
          * still journals [raw], notes included.
          */
         suspend fun gated(raw: JsonObject): ToolOutcome {
+            (raw[ToolArguments.UNREADABLE] as? JsonPrimitive)?.let {
+                turn.blockedCalls.incrementAndGet()
+                return ToolOutcome("The arguments of this call could not be read as a JSON object, so nothing ran. Make the call again with valid JSON. They began: ${it.content}", isError = true)
+            }
             val args = argsFor(raw)
             if (spec.origin == ToolOrigin.PHONE) {
                 (raw[PhoneTools.SEEN_PARAM] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
@@ -962,6 +973,7 @@ class ToolHub(
             val traceLabel = (args["som_id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.let(elementLabel)
             val argsText = args.toString()
             if (turn.failuresOf(callKey(args)) >= BLOCK_AFTER_FAILURES) {
+                turn.blockedCalls.incrementAndGet()
                 journal?.note(turn.runId, "Blocked a repeated call to ${spec.name}", argsText, ok = false)
                 return ToolOutcome(
                     "This exact call has failed $BLOCK_AFTER_FAILURES times. Stop repeating it: try something " +
@@ -1132,10 +1144,8 @@ class ToolHub(
         }
 
         /** The actions a connector call runs: the tool itself, or the slugs inside a call that runs others. */
-        private fun connectorActions(args: JsonObject): List<String> {
-            val name = spec.name.substringAfter("__")
-            return if (ConnectorRisk.isMeta(name)) ConnectorRisk.slugs(args) else listOf(name)
-        }
+        private fun connectorActions(args: JsonObject): List<String> =
+            if (ConnectorRisk.isMeta(spec.serverName)) ConnectorRisk.slugs(args) else listOf(spec.serverName)
 
         /** False when this call opens a web page at an address nobody gave AURA ([SeenLinks]). */
         private fun linkAllowed(args: JsonObject): Boolean {
@@ -1287,7 +1297,7 @@ class ToolHub(
                 null
             }
             val screenId = recorded?.id
-            val text = (screenId?.let { "[$it] " }.orEmpty()) + ContextAssembler.clamp(result.text, MAX_RESULT_CHARS) + hint
+            val text = (screenId?.let { "[$it] " }.orEmpty()) + ContextAssembler.wholeText(ContextAssembler.clamp(result.text, MAX_RESULT_CHARS)) + hint
             val body = spec.resultOrigin?.takeIf { !result.isError }?.let { Fence.wrap(it, text) } ?: text
             return ToolOutcome(body, result.isError)
         }

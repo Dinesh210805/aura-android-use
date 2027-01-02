@@ -209,22 +209,54 @@ class FallbackClient(
     override fun close() = Unit
 }
 
-/** Which failures mean the provider is down rather than the request or the key being wrong. */
+/** What went wrong with a request to a provider, and which of it means the provider is down. */
 object ProviderOutage {
-    private val AUTH = Regex("\\b(401|403)\\b|(?i)unauthori[sz]ed|invalid api key|permission denied")
-    private val QUOTA = Regex("\\b429\\b|(?i)rate limit|quota|resource_exhausted|overloaded")
-    private val SERVER = Regex("\\b(500|502|503|504|529)\\b|(?i)service unavailable|bad gateway|internal server error")
-    private val NETWORK = Regex("(?i)UnknownHost|ConnectException|SocketTimeout|timed? ?out|unable to resolve host|SSLException")
+    enum class Kind { KEY, QUOTA, SERVER, NETWORK, UNREADABLE, OTHER }
 
-    /** "rate limited", "a server error" or "unreachable"; null when this is not an outage. */
-    fun reason(e: Throwable): String? {
-        val detail = generateSequence(e) { it.cause }.take(4).joinToString(" ") { "${it::class.simpleName} ${it.message.orEmpty()}" }
+    private val STATUS = Regex("Status code: (\\d{3})")
+    private val UNREADABLE = Regex("JsonDecodingException|SerializationException|Unexpected JSON token|JSON input:")
+    private val AUTH = Regex("\\b(401|403)\\b|(?i)unauthori[sz]ed|invalid api key|api key not valid|permission denied")
+    // Not the "quota" of a parser's "expected quotation mark".
+    private val QUOTA = Regex("\\b429\\b|(?i)rate limit|quota(?!t)|resource_exhausted|overloaded")
+    private val SERVER = Regex("\\b(500|502|503|504|529)\\b|(?i)service unavailable|bad gateway|internal server error")
+    private val NETWORK = Regex(
+        "(?i)UnknownHost|ConnectException|SocketException|SocketTimeout|timed? ?out|unable to resolve host|SSLException|" +
+            "unexpected end of stream|connection (was )?(reset|closed|refused)|failed to connect|stream was reset",
+    )
+
+    /** The provider's HTTP status, or null when no answer with one came. */
+    fun status(e: Throwable): Int? = STATUS.find(detail(e))?.groupValues?.get(1)?.toInt()
+
+    /**
+     * - Contract: the status decides where it is clear. An answer AURA cannot read comes before the words,
+     *   because its error quotes the answer and any word may be in there.
+     */
+    fun kind(e: Throwable): Kind {
+        val detail = detail(e)
+        val status = status(e)
         return when {
-            AUTH.containsMatchIn(detail) -> null
-            QUOTA.containsMatchIn(detail) -> "rate limited"
-            SERVER.containsMatchIn(detail) -> "having a server error"
-            NETWORK.containsMatchIn(detail) -> "unreachable"
-            else -> null
+            status == 401 || status == 403 -> Kind.KEY
+            status == 402 || status == 429 -> Kind.QUOTA
+            status != null && status >= 500 -> Kind.SERVER
+            status == null && UNREADABLE.containsMatchIn(detail) -> Kind.UNREADABLE
+            AUTH.containsMatchIn(detail) -> Kind.KEY
+            QUOTA.containsMatchIn(detail) -> Kind.QUOTA
+            SERVER.containsMatchIn(detail) -> Kind.SERVER
+            NETWORK.containsMatchIn(detail) -> Kind.NETWORK
+            else -> Kind.OTHER
         }
+    }
+
+    private fun detail(e: Throwable): String =
+        generateSequence(e) { it.cause }.take(MAX_CAUSES).joinToString(" ") { "${it::class.simpleName} ${it.message.orEmpty()}" }
+
+    private const val MAX_CAUSES = 4
+
+    /** "rate limited", "having a server error" or "unreachable"; null when this is not an outage. */
+    fun reason(e: Throwable): String? = when (kind(e)) {
+        Kind.QUOTA -> "rate limited"
+        Kind.SERVER -> "having a server error"
+        Kind.NETWORK -> "unreachable"
+        Kind.KEY, Kind.UNREADABLE, Kind.OTHER -> null
     }
 }

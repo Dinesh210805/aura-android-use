@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.aura.aura_ui.agent.DeviceFacts
 import com.aura.aura_ui.agent.ledger.ResearchNote
+import com.aura.aura_ui.agentcore.publicOnly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -209,6 +210,7 @@ class TaskResearch(
         /** Short, bounded client: a half-open socket must end as a failure, never a hang. */
         private val http: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .publicOnly()
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(8, TimeUnit.SECONDS)
                 .callTimeout(12, TimeUnit.SECONDS)
@@ -228,7 +230,7 @@ class TaskResearch(
                 }
         }.getOrDefault(emptyList())
 
-        /** HTTPS only, body capped, any failure → null. Blocking I/O: call from Dispatchers.IO. */
+        /** HTTPS and public addresses only, body capped, any failure → null. Blocking I/O: call from Dispatchers.IO. */
         fun httpGet(url: String): String? {
             if (!url.startsWith("https://")) return null
             val request = Request.Builder()

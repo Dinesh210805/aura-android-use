@@ -60,21 +60,20 @@ data class AgentContextConfig(
      * a second, contradictory policy (6 attempts) sat hardcoded in the provider — so tuning this
      * field did nothing, which is the worst way for a knob to behave.
      *
-     * 10 matches Claude Code's `DEFAULT_MAX_RETRIES`, and for the same reason: with no anticipatory
-     * pacing left in the stack (see [com.aura.aura_ui.agent.llm.ServerRetryDelay]), the retry ladder
-     * is the *only* thing absorbing a free tier's rate limits. Half-copying that design — dropping
-     * the pacer while keeping a 4-attempt ladder — would be worse than either whole design.
+     * Five ride out a blip. Somebody is waiting for the answer, and a streamed request that fails goes
+     * through the whole ladder a second time without streaming, so both together must stay under a
+     * minute. A wait the provider names is another budget: [serverWaitBudgetMs].
      */
-    val retryMaxAttempts: Int = 10,
+    val retryMaxAttempts: Int = 5,
     /**
      * Overall wall-clock cap across all retries of a single call. `RetryConfig` can only bound one
      * delay, so without this an attempt ladder could sleep for minutes inside what the rest of the
      * system sees as a single call — invisible to [runMaxWallClockMs], which is only consulted
      * between turns. Attempts are trimmed until the worst-case ladder fits inside this.
      *
-     * Sized to admit all [retryMaxAttempts]: 1+2+4+8+16+32+60+60+60 = 243 s on the 2× ladder.
+     * Sized to admit all [retryMaxAttempts]: 1+2+4+8 = 15 s on the 2× ladder.
      */
-    val retryMaxTotalMs: Long = 300_000,
+    val retryMaxTotalMs: Long = 20_000,
     /**
      * Cumulative budget, per run, for waits the **server itself asked for** ("please retry in 41s").
      *

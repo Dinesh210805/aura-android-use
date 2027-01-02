@@ -44,6 +44,8 @@ internal class FakeBridge(private val tellsControls: Boolean, private val tools:
     )
 
     init {
+        // Trust must be in place before the first client of any kind is made.
+        LocalHttps.context
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 // No stream from the server's side, as the real bridge may answer.

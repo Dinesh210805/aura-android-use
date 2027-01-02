@@ -19,6 +19,16 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
   retyping the whole field. Pause, Mic and End call stay on it. Your own keyboard comes back right after.
 - **Nothing of AURA shows over a locked phone** except "Unlock to talk to AURA" after the wake word. Tapping
   a notification asks for the unlock first, and a wake word no longer closes the chat you had open.
+- **A tap or a message goes out once.** When the connection dropped at the wrong moment, AURA could send the same
+  action up to three times. Now it sends it once and checks before trying again.
+- **A service that stops answering no longer holds a task.** AURA gives up after two minutes and says so.
+- **Connect any service.** Names with spaces, long tool lists and answers that are not plain text work now, and a
+  sign-in that ends early renews itself.
+- **Schedules keep their time when the clocks change**, a watch gets a last look when its time is up if AURA is running
+  then, and the Scheduled tasks page says why it cannot add one.
+- **When your model's provider is down, AURA tells you within a minute**, and says what is really wrong.
+- **Web pages cannot make AURA read your own network.**
+- **Two open AURA windows on a PC no longer undo each other's settings.**
 - **See the computer that is connected.** A notification names it, with Disconnect, Open and Stop task.
 - **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
   Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message

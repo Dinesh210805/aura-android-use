@@ -6,6 +6,7 @@ import ai.koog.agents.core.tools.ToolParameterType
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -23,8 +24,8 @@ import okhttp3.Request
  * to answer from. The pages a turn read become the source chips under its answer.
  *
  * - Contract: http and https only, public addresses only. Every host and every redirect hop is
- *   resolved through [PublicDns], so a page cannot reach the phone's network (a router, the MCP
- *   bridge on localhost) by name, by redirect or by DNS rebinding. Bodies stop at [MAX_BODY_BYTES].
+ *   checked ([publicOnly]), so a page cannot reach the device's own network (a router, the MCP
+ *   bridge on localhost) by name, by number, by redirect or by DNS rebinding. Bodies stop at [MAX_BODY_BYTES].
  * - Fails: a refused address, an HTTP error or a page with no text is an error result; never throws.
  * - Reads/Writes: the network; an in-memory cache of [CACHE_PAGES] pages for [CACHE_MS].
  * - Why its own fetcher: the old agent's research reader keeps only prose lines and caps the page,
@@ -39,7 +40,7 @@ class WebExtract(private val now: () -> Long = System::currentTimeMillis) {
 
     private val http by lazy {
         OkHttpClient.Builder()
-            .dns(PublicDns)
+            .publicOnly()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(20, TimeUnit.SECONDS)
@@ -89,6 +90,24 @@ class WebExtract(private val now: () -> Long = System::currentTimeMillis) {
         const val MORE_PAGES = "[Page {page} of {pages}. If the answer needs more, call web_extract again with the same url and " +
             "page=N. Otherwise answer from this.]"
     }
+}
+
+/**
+ * Lets this client read public addresses only, for links that come from a page or a model.
+ * - Why an interceptor too: OkHttp does not ask [PublicDns] about a host written as a number. This one runs for
+ *   every hop, redirects included, once connected and before the request is sent.
+ * - Behind a proxy the connection is the proxy's, so only a host written as a number is checked here.
+ */
+fun OkHttpClient.Builder.publicOnly(): OkHttpClient.Builder = dns(PublicDns).addNetworkInterceptor { chain ->
+    val route = chain.connection()?.route()
+    val host = chain.request().url.host
+    val address = when {
+        route?.proxy?.type() == Proxy.Type.DIRECT -> route.socketAddress.address
+        host.none(Char::isLetter) || ':' in host -> InetAddress.getByName(host)
+        else -> null
+    }
+    if (address != null && !PublicDns.isPublic(address)) throw UnknownHostException("$host is not a public address")
+    chain.proceed(chain.request())
 }
 
 /**

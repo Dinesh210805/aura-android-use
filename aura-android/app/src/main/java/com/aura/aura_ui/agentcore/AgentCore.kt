@@ -151,8 +151,8 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         }
     }
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
-    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
-    override val connectors: ConnectorStore = ConnectorStore(prefs.asStore(), keys) { id -> oauth.accessToken(id) }
+    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(ConnectorStore.nameOf(id), url, null, oauth = true) }
+    override val connectors: ConnectorStore = ConnectorStore(prefs.asStore(), keys) { id, url, rejected -> oauth.accessToken(id, url, rejected) }
 
     private val native = NativeToolSource(
         "native",
