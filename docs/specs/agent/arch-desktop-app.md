@@ -32,7 +32,7 @@ It is for the user and coding agents first. It can be released to users later.
 - **Controlling PC apps:** a separate project with its own safety rules.
 - **Wake word, overlay, voice, notification digests, recording app maps:** they need Android
   or a phone's screen. `AppMaps.kt` itself moves, because `ToolHub` can read a map.
-- **Installer, updates, sign-up:** not needed for our own use.
+- **Automatic updates, sign-up:** not needed for our own use. The Windows installer is `:desktop:installer`.
 - **Copying chats, memories or keys from the phone:** the PC keeps its own data, and the user enters
   keys on the PC.
 

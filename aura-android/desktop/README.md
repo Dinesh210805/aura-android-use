@@ -1,6 +1,6 @@
 # AURA on the desktop
 
-> **Last reviewed:** 2026-12-29. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
 
 The agent from [`:agent-core`](../agent-core/README.md) in a window and a terminal. It is the same agent
 the Android app runs, without the phone's screen. It does not control PC apps.
@@ -18,6 +18,15 @@ desktop/build/install/aura/bin/aura help     # every command
 The first start opens Settings: "Add an API key", paste it, save. Setting `AURA_KEY_<PROVIDER>`
 (for example `AURA_KEY_GEMINI`) works too and is never written to disk.
 Close AURA before you build again: Windows locks the files of a running program.
+
+## Install it on Windows
+```
+./gradlew :desktop:installer:packageExe      # writes desktop/installer/build/compose/binaries/main/exe/AURA-<version>.exe
+```
+Run that file. AURA is then in the Start menu and on the desktop, with its own Java, and needs no administrator. It opens
+the window only; for the terminal commands use the build above. Both share the same data folder. To update, commit, build
+and run the new installer: the version counts commits, and Windows replaces only an older one. Quit AURA first.
+The installer is not signed, so another PC shows a SmartScreen warning.
 
 ## The phone
 Start [`aura-mcp-connect`](../../aura-mcp-connect/README.md) on this PC and pair it with the AURA app. The phone's
