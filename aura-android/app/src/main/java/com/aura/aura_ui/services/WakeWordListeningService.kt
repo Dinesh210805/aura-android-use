@@ -20,6 +20,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.aura.aura_ui.MainActivity
 import com.aura.aura_ui.R
+import com.aura.aura_ui.agent.hitl.AskUserBroker
+import com.aura.aura_ui.agentcore.AgentCore
+import com.aura.aura_ui.agentcore.ModelRole
 import com.aura.aura_ui.overlay.AuraOverlayService
 import com.aura.aura_ui.voice.ListeningMode
 import com.aura.aura_ui.voice.ListeningModeController
@@ -366,6 +369,7 @@ class WakeWordListeningService : Service() {
      * Called when service is already enabled but detection might have stopped.
      */
     private fun ensureWakeWordDetectionRunning() {
+        if (UnlockPromptActivity.talking) return // it has the microphone and turns the wake word on when it closes
         if (wakeWordDetector == null) {
             Log.w(TAG, "⚠️ Wake word detector is null - recreating...")
             wakeWordDetector = WakeWordDetector.create(this)
@@ -506,14 +510,32 @@ class WakeWordListeningService : Service() {
         Log.i(TAG, "Device state: locked=$isDeviceLocked, screenOn=$isScreenOn")
         
         if (isDeviceLocked) {
-            Log.i(TAG, "🔒 Device is locked - requesting unlock first")
-            requestUnlockAndShowOverlay()
+            if (canTalkWhileLocked()) {
+                // An earlier prompt may still be waiting for the unlock.
+                clearUnlockWait()
+                wakeUpScreen()
+                launchUnlockActivity(talk = true)
+            } else {
+                Log.i(TAG, "🔒 Device is locked - requesting unlock first")
+                requestUnlockAndShowOverlay()
+            }
         } else {
             // Device is unlocked, show overlay directly
             AuraOverlayService.showAndListen(this, source = "wake_word")
         }
     }
     
+    /**
+     * Whether AURA may answer on the locked phone; see `LockedUse`.
+     * - Why not while a task runs or a question waits: what is said next would be taken as part of it.
+     */
+    private fun canTalkWhileLocked(): Boolean {
+        val core = AgentCore.get(this)
+        return core.lockedUse.on && !com.aura.aura_ui.remote.RemoteGateManager.isBlocked() &&
+            !ControlLockStore.shared.localRunning.value && AskUserBroker.shared.pending.value == null &&
+            core.models.resolve(ModelRole.MAIN) != null
+    }
+
     /** Locked phone: wait for the unlock, light the screen, and let UnlockPromptActivity ask for it. */
     private fun requestUnlockAndShowOverlay() {
         awaitUnlockThenListen()
@@ -592,15 +614,18 @@ class WakeWordListeningService : Service() {
     }
     
     /**
-     * Opens the unlock prompt over the lock screen.
+     * Opens the unlock prompt over the lock screen, or with [talk] the conversation that needs no unlock. That one
+     * takes the wake word over and gives it back when it closes.
      *
      * - Why this may start an activity from the background: AURA holds SYSTEM_ALERT_WINDOW, one
      *   of Android's background-activity-start exemptions.
      * - Change together: [UnlockPromptActivity].
      */
-    private fun launchUnlockActivity() {
+    private fun launchUnlockActivity(talk: Boolean = false) {
         startActivity(
-            Intent(this, UnlockPromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(this, UnlockPromptActivity::class.java)
+                .putExtra(UnlockPromptActivity.EXTRA_TALK, talk)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
     

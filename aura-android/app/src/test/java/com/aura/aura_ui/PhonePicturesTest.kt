@@ -50,6 +50,12 @@ import com.aura.aura_ui.ui.theme.LocalAura
 import com.aura.aura_ui.ui.theme.SkyPalette
 import com.aura.aura_ui.ui.theme.StyleChoice
 import com.aura.aura_ui.ui.theme.auraColors
+import org.robolectric.Shadows.shadowOf
+import com.aura.aura_ui.agentcore.LockedContact
+import com.aura.aura_ui.presentation.screens.agent.LockedUseScreen
+import com.aura.aura_ui.services.LockedTalkContent
+import com.aura.aura_ui.voice.LockedTalk
+import com.aura.aura_ui.voice.VoiceLoop
 import java.io.File
 import java.time.LocalDate
 import java.util.TimeZone
@@ -242,6 +248,19 @@ class PhonePicturesTest {
     @Test fun connectors() = picture("connectors") { ConnectorsPage() }
 
     @Test fun agent() = picture("agent") { AgentHubScreen({}) }
+
+    @Test fun locked() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.CALL_PHONE)
+        AgentCore.get(app).lockedUse.apply {
+            calls = true
+            add(LockedContact("Mom", "+91 98000 00000"))
+        }
+        picture("locked") { LockedUseScreen() }
+    }
+
+    @Test fun locked_talk() = picture("locked-talk") {
+        LockedTalkContent(LockedTalk.Look("turn on the torch", "The torch is on."), VoiceLoop.Phase.LISTENING, { 0.3f }, "", {})
+    }
 
     @Test fun model() = picture("model") { ProviderSettingsScreen(AgentCore.get(app), {}) }
 

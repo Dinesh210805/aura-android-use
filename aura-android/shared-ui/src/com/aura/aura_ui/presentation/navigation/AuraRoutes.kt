@@ -27,6 +27,9 @@ object AuraRoutes {
     const val AGENT_MEMORY = "agent/memory"
     const val AGENT_CONNECTORS = "agent/connectors"
 
+    /** What AURA does before the phone is unlocked. Only the phone has it. */
+    const val AGENT_LOCKED = "agent/locked"
+
     /** The chat agent's pages, opened from the chat's drawer. */
     const val CHATS = "chats"
     const val RUN_LOGS = "run_logs"

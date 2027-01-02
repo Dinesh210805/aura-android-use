@@ -3,7 +3,7 @@
 > **Keep this file current.** If you add, remove, rename or repurpose anything in this folder,
 > update this README in the same commit. A stale map is worse than no map.
 >
-> **Last reviewed:** 2026-12-30.
+> **Last reviewed:** 2027-01-02.
 
 Everything the user sees in the AURA **app** (Settings, onboarding, the MCP centre, traces, eval),
 plus the **overlay UI** the assistant draws on top of other apps. All of it is Jetpack Compose.
@@ -21,7 +21,7 @@ from this folder. There is no `res/values/colors.xml`; the launcher icon is bitm
 | **The app** (normal Activity UI) | `navigation/AuraAppShell.kt` | `MainActivity.kt` → `AuraAppShell(...)` |
 | **First run** | `screens/onboarding/OnboardingScreen.kt`: always Classic, light or dark with the system (`MainActivity` passes `styleOverride`), drawn with the chat's tokens (`AuraType` titles via `StepHeader`, accent main button); its step animations are `assets/onboarding/*.html`, in the same palette | `MainActivity.kt`, shown before the shell |
 | **The overlay** (floating assistant over other apps) | `screens/VoiceAssistantOverlay.kt`, `overlay/*` | `overlay/AuraOverlayService.kt` (outside this folder) |
-| **The unlock prompt** (wake word on a locked phone) | `services/UnlockPromptActivity.kt` (outside this folder): "Unlock to talk to AURA" | Its own activity, the only one allowed over the lock screen. Never give `MainActivity` `showWhenLocked`: every page would show without an unlock |
+| **The locked phone** (wake word before the unlock) | `services/UnlockPromptActivity.kt` (outside this folder): a talk that needs no unlock (`services/LockedTalkView.kt`), or "Unlock to talk to AURA" | Its own activity, the only one allowed over the lock screen. Never give `MainActivity` `showWhenLocked`: every page would show without an unlock |
 
 ⚠️ **The overlay has no Activity window.** Composables used by the overlay can't assume
 `LocalView` has a window, can't use Activity-scoped ViewModels, and can't use `hiltViewModel()`.
@@ -61,6 +61,7 @@ presentation/
 | `agent/app_maps/{pkg}` | `AppMapPage` in `agentcore/AppMapPages.kt`: one app's screens, controls and leads; delete |
 | `agent/memory` | `MemoryPage` in `AgentPages.kt` (`shared-ui/`): edit, pin and forget memories |
 | `agent/connectors` | `ConnectorsPage` in `ConnectorsUi.kt` (`shared-ui/`) |
+| `agent/locked` | `screens/agent/LockedUseScreen.kt`: what AURA does before the unlock, and whom it may call |
 | `agent/companion` | `CompanionScreen.kt` + `CompanionViewModel.kt`: voice mode, the microphone in a call, and Gemini key |
 | `agent/voice` | `VoiceSettingsScreen.kt`: the Live model, TTS voice and previews (`res/raw/voice_preview_*`) |
 | `chats`, `run_logs`, `run_logs_keep`, `schedules` | `AllChatsPage`, `RunLogsPage`, `LogKeepPage`, `SchedulesPage` in `ChatList.kt` and `AgentPages.kt` (`shared-ui/`) |

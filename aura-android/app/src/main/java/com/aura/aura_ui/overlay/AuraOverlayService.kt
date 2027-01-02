@@ -231,6 +231,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
          */
         const val ACTION_RUN_TASK = "com.aura.RUN_TASK"
         const val EXTRA_TASK_TEXT = "task_text"
+        private const val EXTRA_SPOKEN_REQUEST = "spoken_request"
 
         private const val OVERLAY_BUSY = "I couldn't start this: the overlay is still working on another task. Ask me again when it is done."
 
@@ -299,8 +300,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
          * Show the overlay and immediately start listening.
          * Called by wake word detection to auto-start voice capture.
          */
-        /** @param source how the user opened AURA, for the `aura_open` analytics event */
-        fun showAndListen(context: Context, source: String = "app") {
+        /**
+         * @param source how the user opened AURA, for the `aura_open` analytics event
+         * @param request what the user already said on the locked phone: it runs as a spoken task and nothing listens.
+         */
+        fun showAndListen(context: Context, source: String = "app", request: String? = null) {
             if (refusedByRemoteGate(context)) return
             com.aura.aura_ui.telemetry.AuraAnalytics.assistantOpened(context, source)
             if (!canDrawOverlays(context)) {
@@ -309,6 +313,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }
             val intent = Intent(context, AuraOverlayService::class.java).apply {
                 action = ACTION_SHOW_AND_LISTEN
+                putExtra(EXTRA_SPOKEN_REQUEST, request)
             }
             if (!ForegroundServiceCompat.startSafely(context, intent)) {
                 Log.w(TAG, "Wake-word overlay start refused — app is not foreground-eligible")
@@ -1480,7 +1485,15 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
         when (intent?.action) {
             ACTION_SHOW -> showOverlay()
-            ACTION_SHOW_AND_LISTEN -> showOverlayAndStartListening()
+            ACTION_SHOW_AND_LISTEN -> {
+                val request = intent.getStringExtra(EXTRA_SPOKEN_REQUEST)
+                if (request == null) {
+                    showOverlayAndStartListening()
+                } else {
+                    showOverlay()
+                    runOnDeviceAgent(request, source = "voice")
+                }
+            }
             ACTION_HIDE -> hideOverlay()
             ACTION_RUN_TASK -> {
                 val task = intent.getStringExtra(EXTRA_TASK_TEXT)?.trim().orEmpty()

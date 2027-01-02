@@ -209,6 +209,9 @@ fun AuraAppShell(
                     onOpenApiKeys = { navController.navigate(AuraRoutes.apiKeys(com.aura.aura_ui.agent.llm.LlmEndpointCatalog.GEMINI_ID)) },
                 )
             }
+            composable(AuraRoutes.AGENT_LOCKED) {
+                com.aura.aura_ui.presentation.screens.agent.LockedUseScreen()
+            }
             composable(AuraRoutes.AGENT_VOICE) {
                 VoiceSettingsScreen()
             }

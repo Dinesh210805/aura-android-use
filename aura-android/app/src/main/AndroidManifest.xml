@@ -81,6 +81,10 @@
     <!-- Contacts permission for resolving contact names to phone numbers -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- Calls from the locked phone (LockedUse), to people the user picked. Asked for when that is switched on. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- Files plane (find_files / open_file): media-index search on Android 13+.
          Runtime-granted; the tools degrade to permission_denied until the user
          grants Photos & media access. Pre-13 falls back to READ_EXTERNAL_STORAGE. -->
@@ -150,6 +154,7 @@
              The empty taskAffinity keeps it out of the app's own task. -->
         <activity
             android:name=".services.UnlockPromptActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="false"
             android:theme="@style/Theme.Aura_Transparent"
             android:excludeFromRecents="true"

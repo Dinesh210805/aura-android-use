@@ -2,6 +2,9 @@
 
 > **Status:** in progress. **Written:** 2026-12-30. **Branch:** fix/lock-screen.
 
+> Since `docs/specs/voice/feature-locked-phone.md`, the wake word can also hold a short talk on the locked phone, in the same
+> `UnlockPromptActivity`. It shows nothing of the user's. With that switched off, this spec describes what happens.
+
 ## Goal
 Today the whole app can show over a locked phone. Anyone holding the phone can tap an AURA
 notification and read the chats, the settings and the MCP pairing PIN without unlocking.
