@@ -49,6 +49,8 @@ internal object UiTreeHeuristics {
         val loadingIndicatorPresent: Boolean,
         val topLabels: List<String>,
         val screenHeightPx: Int = 0,
+        /** The payload lists no element at all: the screen was not read, whatever [elementCount] says. */
+        val unread: Boolean = false,
     )
 
     fun summarize(payloadJson: String, maxLabels: Int = 10): Summary {
@@ -92,6 +94,7 @@ internal object UiTreeHeuristics {
             keyboardVisible = keyboardVisible,
             loadingIndicatorPresent = loadingPresent,
             topLabels = labels,
+            unread = elements.isEmpty(),
             screenHeightPx = screenHeightPx,
         )
     }
@@ -115,5 +118,6 @@ internal object UiTreeHeuristics {
         keyboardVisible = false,
         loadingIndicatorPresent = false,
         topLabels = emptyList(),
+        unread = true,
     )
 }

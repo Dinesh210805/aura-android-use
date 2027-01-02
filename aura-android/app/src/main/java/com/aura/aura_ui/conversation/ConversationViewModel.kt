@@ -3,6 +3,9 @@ package com.aura.aura_ui.conversation
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.aura.aura_ui.agentcore.ToolFace
+import com.aura.aura_ui.presentation.components.ToolBubble
+import com.aura.aura_ui.presentation.components.ToolBubbles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,25 +28,6 @@ data class TaskProgress(
     val current: Int,
     val total: Int,
     val isComplete: Boolean,
-)
-
-/** Lifecycle of a single on-device agent step (one tool call). */
-enum class AgentStepStatus { RUNNING, DONE, FAILED }
-
-/**
- * One step in the on-device agent's run, shown in the chat's agent-process timeline.
- * A step is created RUNNING when a tool starts and transitions to DONE/FAILED when it
- * finishes — so the UI shows the call and its outcome as one grouped entry (an "agent
- * feel"), not two flat log lines. Fed by [ConversationViewModel.startAgentStep] /
- * [completeAgentStep] / [failAgentStep] from the agent event stream.
- */
-data class AgentStep(
-    val id: String = UUID.randomUUID().toString(),
-    val tool: String,
-    val title: String,   // human verb, e.g. "Opening", "Seeing", "Checking"
-    val detail: String,  // short args (RUNNING/DONE) or error (FAILED)
-    val status: AgentStepStatus,
-    val timestamp: Long = System.currentTimeMillis(),
 )
 
 /**
@@ -413,48 +397,27 @@ class ConversationViewModel : ViewModel() {
         Log.d(TAG, "Agent outputs cleared")
     }
 
-    // ── On-device agent step timeline ────────────────────────────────────────
-    private val _agentSteps = MutableStateFlow<List<AgentStep>>(emptyList())
-    val agentSteps: StateFlow<List<AgentStep>> = _agentSteps.asStateFlow()
+    // ── On-device agent tool bubbles ─────────────────────────────────────────
+    private val _toolBubbles = MutableStateFlow<List<ToolBubble>>(emptyList())
 
-    /** A tool call started → append a RUNNING step. */
-    fun startAgentStep(tool: String, title: String, detail: String) {
-        val step = AgentStep(
-            tool = tool, title = title, detail = detail, status = AgentStepStatus.RUNNING,
-        )
-        _agentSteps.value = (_agentSteps.value + step).takeLast(MAX_AGENT_OUTPUTS)
+    /** The tool calls of the on-device run, as the overlay's bubbles show them. */
+    val toolBubbles: StateFlow<List<ToolBubble>> = _toolBubbles.asStateFlow()
+
+    /** A tool call started: its bubble comes up with its icon and title. */
+    fun startToolBubble(callId: String, tool: String, face: ToolFace) {
+        _toolBubbles.value = ToolBubbles.started(_toolBubbles.value, callId, tool, face)
     }
 
-    /** The most recent RUNNING step for [tool] finished successfully. */
-    fun completeAgentStep(tool: String, detail: String) {
-        _agentSteps.value = markLatestRunning(tool, AgentStepStatus.DONE, detail)
+    /** The call [callId] ended: its bubble shows a check, or a quiet cross when [ok] is false. */
+    fun finishToolBubble(callId: String, ok: Boolean) {
+        _toolBubbles.value = ToolBubbles.finished(_toolBubbles.value, callId, ok)
     }
 
-    /** The most recent RUNNING step for [tool] failed. */
-    fun failAgentStep(tool: String, detail: String) {
-        _agentSteps.value = markLatestRunning(tool, AgentStepStatus.FAILED, detail)
+    /** The run is over: no bubbles. */
+    fun clearToolBubbles() {
+        _toolBubbles.value = emptyList()
     }
 
-    /** Transition the latest RUNNING step for [tool] (agent runs tools sequentially). */
-    private fun markLatestRunning(
-        tool: String,
-        status: AgentStepStatus,
-        detail: String,
-    ): List<AgentStep> {
-        val list = _agentSteps.value
-        val idx = list.indexOfLast { it.tool == tool && it.status == AgentStepStatus.RUNNING }
-        if (idx < 0) return list
-        return list.toMutableList().also { mutable ->
-            val prev = mutable[idx]
-            mutable[idx] = prev.copy(status = status, detail = detail.ifBlank { prev.detail })
-        }
-    }
-
-    /** Clear the step timeline (call when a new command starts). */
-    fun clearAgentSteps() {
-        _agentSteps.value = emptyList()
-    }
-    
     // Task progress state for skeleton steps display
     private val _taskProgress = MutableStateFlow<TaskProgress?>(null)
     val taskProgress: StateFlow<TaskProgress?> = _taskProgress.asStateFlow()

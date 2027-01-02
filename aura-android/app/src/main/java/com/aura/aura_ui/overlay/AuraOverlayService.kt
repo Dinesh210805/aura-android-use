@@ -88,11 +88,17 @@ import com.aura.aura_ui.voice.LocalVoiceModels
 import com.aura.aura_ui.voice.LocalVoices
 import com.aura.aura_ui.voice.PiperSpeaker
 import com.aura.aura_ui.voice.MoonshineStt
-import com.aura.mcp.bridge.McpScope
-import com.aura.mcp.server.McpToolScopes
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.conversation.ConversationPhase
 import com.aura.aura_ui.conversation.ConversationViewModel
+import com.aura.aura_ui.voice.live.AnswerResult
+import com.aura.aura_ui.voice.live.CallHost
+import com.aura.aura_ui.voice.live.CallPhase
+import com.aura.aura_ui.voice.live.CallTask
+import com.aura.aura_ui.voice.live.TaskAction
+import com.aura.aura_ui.voice.live.taskEnded
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.accessibility.ScreenCapturePermissionActivity
 import com.aura.aura_ui.data.preferences.ThemeManager
@@ -399,7 +405,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         set(value) {
             field = value
             agentDrivingSince = if (value) SystemClock.elapsedRealtime() else 0L
+            _takingScreen.value = value
         }
+
+    /** [agentDriving] as a flow: the pause controls show while a call that takes the screen is minimised. */
+    private val _takingScreen = MutableStateFlow(false)
 
     /**
      * When [agentDriving] was last set, for the staleness guard below.
@@ -450,7 +460,12 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
     /** The bottom-centre run controls — Pause for the whole run, Cancel once paused. */
     private val pausePill by lazy {
-        com.aura.aura_ui.presentation.overlay.PausePillOverlay(this)
+        com.aura.aura_ui.presentation.overlay.PausePillOverlay(
+            this,
+            onMicPress = { voiceLoop.call.value?.press() },
+            onMicRelease = { cancelled -> voiceLoop.releaseMic(cancelled) },
+            onMicTap = { voiceLoop.call.value?.tap() },
+        )
     }
 
     /** The report card shown when a run ends or a remote run is paused; see [RemoteRun]. */
@@ -492,16 +507,69 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var lastConnectedChipMs = 0L
 
     /**
-     * The voice conversation: Gemini 3.8 Live, or the on-phone voices, as ears and mouth only;
-     * AgentCore stays the brain.
+     * The voice conversation: a Gemini Live call, which hands work to AgentCore through [callHost], or the
+     * on-phone voices as ears and mouth only.
      * - Contract: opened only by the AURA button and the wake word ([showOverlayAndStartListening]).
      *   A typed or handed-off task never opens it, so it never speaks.
      */
     private val voiceLoopLazy = lazy {
-        com.aura.aura_ui.voice.VoiceLoop(applicationContext, serviceScope) { heard -> onVoiceHeard(heard) }
+        com.aura.aura_ui.voice.VoiceLoop(applicationContext, serviceScope, callHost) { heard -> onVoiceHeard(heard) }
             .also(::followVoice)
     }
     private val voiceLoop get() = voiceLoopLazy.value
+
+    /** The overlay as the one that does a call's work. */
+    private val callHost = object : CallHost {
+        override fun task(): CallTask? {
+            if (agentRunJob?.isActive != true) return null
+            val lock = com.aura.aura_ui.services.ControlLockStore.shared
+            return CallTask(lock.activeTask ?: "the last request", lock.isPausedByHuman, com.aura.aura_ui.services.AgentStatusRegistry.line.value)
+        }
+
+        override suspend fun abilities(): String = withContext(Dispatchers.IO) {
+            com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).engine.abilities()
+        }
+
+        override suspend fun ask(question: String): String? = withContext(Dispatchers.IO) {
+            com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).ask(question)
+        }
+
+        override suspend fun start(request: String): Boolean = withContext(Dispatchers.Main) {
+            if (agentRunJob?.isActive == true) return@withContext false
+            // The run's entry point takes any words as the answer to a waiting question, approvals included.
+            if (AskUserBroker.shared.pending.value != null) return@withContext false
+            conversationViewModel.addRecentCommand(request)
+            runOnDeviceAgent(request, source = "voice")
+            true
+        }
+
+        override suspend fun change(change: String): Boolean = withContext(Dispatchers.Main) {
+            if (agentRunJob?.isActive != true) return@withContext false
+            conversationViewModel.addUserMessage(change)
+            withContext(Dispatchers.IO) { com.aura.aura_ui.agentcore.AgentCore.get(this@AuraOverlayService).steerRunning(change) }
+        }
+
+        override suspend fun control(action: TaskAction): Boolean = withContext(Dispatchers.Main) {
+            val lock = com.aura.aura_ui.services.ControlLockStore.shared
+            when (action) {
+                TaskAction.PAUSE -> lock.pause()
+                TaskAction.RESUME -> lock.resume()
+                TaskAction.CANCEL -> cancelLocalRun()
+            }
+            true
+        }
+
+        override suspend fun answer(answer: String): AnswerResult = withContext(Dispatchers.Main) {
+            val asked = AskUserBroker.shared.pending.value ?: return@withContext AnswerResult.NO_QUESTION
+            if (asked.needsTap && !com.aura.aura_ui.agentcore.ApprovalCard.isNo(answer)) return@withContext AnswerResult.NEEDS_TAP
+            if (answerPendingQuestion(answer)) AnswerResult.TAKEN else AnswerResult.NO_QUESTION
+        }
+    }
+
+    /** The mic mode was changed in Settings; a call that is open follows it. */
+    fun onMicMode(mode: com.aura.aura_ui.voice.live.MicMode) {
+        if (voiceLoopLazy.isInitialized()) voiceLoop.call.value?.micMode(mode)
+    }
 
     /** True while a voice conversation is open; a reply is spoken only then. */
     private val voiceOn: Boolean get() = voiceLoopLazy.isInitialized() && voiceLoop.active
@@ -535,7 +603,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      */
     @Volatile private var harnessTaskText: String? = null
     private val providerKeyStore by lazy { ProviderKeyStore(applicationContext) }
-    private var agentRunJob: Job? = null
+    /** Read by [callHost] off the main thread. */
+    @Volatile private var agentRunJob: Job? = null
 
     // Tap-to-type: the overlay window is FLAG_NOT_FOCUSABLE by default (so it never
     // steals the global input/focus channel), which also blocks the IME. We flip it
@@ -590,7 +659,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // HITL is the deliberate exception: ask_user draws option chips the user is
         // required to tap, and the run is blocked waiting on that answer, so nothing
         // is being driven underneath.
-        val desired = touchable && (!agentDrivingNow || hitlAwaitingInput)
+        val desired = touchable && (!agentDrivingNow || hitlAwaitingInput || runPausedState.value)
         if (touchable && !desired) {
             Log.d(TAG, "Overlay touch request refused — agent is driving")
         }
@@ -614,7 +683,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      *   pause a running task (`ControlLockStore.userWithAura`).
      */
     private fun activateTextInput() {
-        if (voiceOn) voiceLoop.quiet()
+        if (voiceOn) voiceLoop.typing(true)
         com.aura.aura_ui.services.ControlLockStore.shared.userWithAura = true
         setOverlayInputFocusable(true)
         inputActiveState.value = true
@@ -624,6 +693,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun deactivateTextInput() {
         inputActiveState.value = false
         com.aura.aura_ui.services.ControlLockStore.shared.userWithAura = false
+        if (voiceOn) voiceLoop.typing(false)
         setOverlayInputFocusable(false)
     }
 
@@ -734,7 +804,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (!remember) harnessTaskText = null
 
         conversationViewModel.clearAgentOutputs()
-        conversationViewModel.clearAgentSteps()
+        conversationViewModel.clearToolBubbles()
         conversationViewModel.addUserMessage(text)
         conversationViewModel.updatePhase(ConversationPhase.THINKING)
         com.aura.aura_ui.services.StepPill.resetTrail()
@@ -746,9 +816,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Counts only, for the `agent_task` analytics event; the events' text stays here.
         var steps = 0
         var toolFailures = 0
-        // Only steps that drove the phone make a report card; an answer alone needs none.
+        // Steps that drove the phone; see [OnDeviceReport.forTurn] for when a card is shown.
         var phoneActions = 0
         var failedPhoneActions = 0
+        // A turn that failed still returns normally, with the reason as its reply.
+        var turnFailed = false
         val startedAt = System.currentTimeMillis()
         val reply = try {
             withContext(Dispatchers.IO) {
@@ -756,12 +828,13 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     when (event) {
                         is com.aura.aura_ui.agent.AgentStreamEvent.ToolStarting -> {
                             steps++
-                            if (McpToolScopes.requiredScopeFor(event.tool) == McpScope.WRITE) phoneActions++
+                            if (com.aura.aura_ui.agentcore.PhoneTools.drivesScreen(event.tool)) phoneActions++
                         }
                         is com.aura.aura_ui.agent.AgentStreamEvent.ToolFailed -> {
                             toolFailures++
-                            if (McpToolScopes.requiredScopeFor(event.tool) == McpScope.WRITE) failedPhoneActions++
+                            if (com.aura.aura_ui.agentcore.PhoneTools.drivesScreen(event.tool)) failedPhoneActions++
                         }
+                        is com.aura.aura_ui.agent.AgentStreamEvent.Finished -> turnFailed = event.failed
                         else -> Unit
                     }
                     onAgentStreamEvent(event)
@@ -790,7 +863,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             t.message ?: "The on-device agent hit an error. Check Settings → Agent Brain."
         }
         com.aura.aura_ui.telemetry.AuraAnalytics.agentTask(
-            this, source, if (failure == null) "done" else "failed", steps, toolFailures,
+            this, source, if (failure == null && !turnFailed) "done" else "failed", steps, toolFailures,
             System.currentTimeMillis() - startedAt, failure,
         )
         conversationViewModel.addAssistantMessage(reply)
@@ -798,44 +871,51 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // without this the eval cockpit would have no way to know a task it asked for is done.
         // Published before speaking: the waiter should not be held hostage to TTS finishing.
         com.aura.aura_ui.agent.AgentRunBridge.publish(
-            com.aura.aura_ui.agent.AgentRunBridge.Outcome(goal = text, reply = reply, error = failure),
+            com.aura.aura_ui.agent.AgentRunBridge.Outcome(goal = text, reply = reply, error = failure ?: if (turnFailed) IllegalStateException(reply) else null),
         )
         val card = com.aura.aura_ui.agent.OnDeviceReport.forTurn(
             reply = reply,
-            failed = failure != null,
+            failed = failure != null || turnFailed,
             cancelled = false,
             paused = false,
             durationMs = System.currentTimeMillis() - startedAt,
             actions = phoneActions,
             failedActions = failedPhoneActions,
             trail = com.aura.aura_ui.services.StepPill.trail(),
+            answerShown = voiceOn,
         )
-        finishRun(reply, card)
+        finishRun(text, reply, card)
     }
 
     /**
      * End of a run: show how it went, say it if this is a voice conversation, and stop listening
      * after phone work.
      * - Contract: the prompt box comes back; a run that drove the phone shows its report card on
-     *   it, and the mic closes. An answer alone gets a short follow-up window. Typed work is never
+     *   it, and the mic closes. An answer alone is spoken and gets a short follow-up window, or is
+     *   shown on a card when nobody is listening. Typed work is never
      *   spoken.
      * - Why `external` runs too (the chat's hand-off, the eval cockpit, the voice companion): each
      *   leaves the user on whatever screen the agent stopped at, where the overlay is the only
      *   place the answer can be read. The eval cockpit hides the overlay when it comes forward,
      *   and screenshots already hide AURA's windows (`OverlayCaptureGate`).
      */
-    private fun finishRun(reply: String, card: com.aura.aura_ui.services.RemoteRun.Report?) {
+    private fun finishRun(request: String, reply: String, card: com.aura.aura_ui.services.RemoteRun.Report?) {
         agentDriving = false
         hitlAwaitingInput = false
+        conversationViewModel.clearToolBubbles()
         card?.let(com.aura.aura_ui.services.RemoteRun.shared::showOnDeviceReport)
         if (_isMinimized.value) {
             restoreOverlay()
         } else {
             setOverlayTouchable(true)
         }
+        if (voiceOn && voiceLoop.inCall) {
+            voiceLoop.tell("result", taskEnded(request, reply))
+            return
+        }
         speak(
             reply,
-            if (card != null) com.aura.aura_ui.voice.VoiceLoop.After.CLOSE else com.aura.aura_ui.voice.VoiceLoop.After.FOLLOW_UP,
+            if (card != null && card.steps > 0) com.aura.aura_ui.voice.VoiceLoop.After.CLOSE else com.aura.aura_ui.voice.VoiceLoop.After.FOLLOW_UP,
         )
     }
 
@@ -858,6 +938,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private suspend fun handleControlUtterance(text: String): Boolean {
         val lock = com.aura.aura_ui.services.ControlLockStore.shared
         val command = com.aura.aura_ui.services.VoiceControl.parse(text) ?: return false
+        // Nothing is paused to carry on: "continue" is for the agent, whose chat has the unfinished task.
+        if (command == com.aura.aura_ui.services.VoiceControl.Command.RESUME && lock.activeTask == null) return false
 
         var then = com.aura.aura_ui.voice.VoiceLoop.After.CLOSE
         val spoken = when (command) {
@@ -933,7 +1015,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     /** Resume body — mirrors [executeAgent] but continues the ledger via [AuraAgent.resumeRun]. */
     private suspend fun executeResume(offer: ResumeOffer) {
         conversationViewModel.clearAgentOutputs()
-        conversationViewModel.clearAgentSteps()
+        conversationViewModel.clearToolBubbles()
         conversationViewModel.addUserMessage("Resume: ${offer.goal}")
         conversationViewModel.updatePhase(ConversationPhase.THINKING)
         val reply = try {
@@ -949,7 +1031,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         }
         conversationViewModel.addAssistantMessage(reply)
         // resumeRun shows its own report card.
-        finishRun(reply, card = null)
+        finishRun(offer.goal, reply, card = null)
     }
 
     /**
@@ -962,11 +1044,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         when (event) {
             is AgentStreamEvent.ToolStarting -> {
                 val verb = toolToVerb(event.tool)
-                conversationViewModel.startAgentStep(event.tool, verb, prettifyArgs(event.args))
-                // WRITE scope = the tool drives the device → this run is an automation,
-                // not a Q&A. Source of truth is McpToolScopes (shared with the server).
-                val isDeviceAction =
-                    McpToolScopes.requiredScopeFor(event.tool) == McpScope.WRITE
+                conversationViewModel.startToolBubble(event.callId, event.tool, event.face)
+                // The call puts another app or page in front (launch_app, dial, open_deeplink, ...): the
+                // box goes away and touches to it are cut. A read, or a connector's call, leaves the box be.
+                val takesScreen = event.face.takesScreen
                 // HITL: ask_user is a client-side tool that renders a question card
                 // in the overlay. It must NEVER minimize — doing so hides the card
                 // and leaves the agent stuck waiting for an answer the user can't see.
@@ -974,26 +1055,27 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 // minimize/restore/pushLiveUpdate touch views + notifications → main thread.
                 serviceScope.launch {
                     _workingVerb = verb
-                    // Mark the run live on the FIRST tool call, not the first device
-                    // action. launch_app and perceive_screen already put the target app
-                    // on screen, and the old code left the overlay touchable across
-                    // exactly that window.
-                    agentDriving = true
+                    // A step that was already on its way when the person took the phone must not hide the
+                    // prompt box: Resume and Cancel are on it. [onLocalPause] puts it away on Resume.
+                    if (runPausedState.value && !isHitlTool) return@launch
+                    // Only a call that takes the screen holds the touch guard. Reads and connector
+                    // calls leave the panel touchable, so a person can still type while AURA works.
+                    if (takesScreen) agentDriving = true
                     hitlAwaitingInput = isHitlTool
                     // Only cut touches when the panel is also going away (or already gone).
-                    // A READ-scope tool (perceive_screen on the very first step, near enough
+                    // A read tool (perceive_screen on the very first step, near enough
                     // every run) does not minimize the panel — going untouchable here while
                     // it stays fully drawn and expanded left a chat window on screen that
                     // looked normal but silently passed every tap through to whatever app
                     // sat underneath it. That fallen-through touch landed on the real app,
                     // read as a human grabbing the phone, and paused the run on its own UI.
-                    if (!isHitlTool && (isDeviceAction || _isMinimized.value)) {
+                    if (!isHitlTool && (takesScreen || _isMinimized.value)) {
                         setOverlayTouchable(false)
                     }
                     Log.w(
                         "OVL_TRACE",
                         "ToolStarted tool=${event.tool} isHitl=$isHitlTool " +
-                            "isDeviceAction=$isDeviceAction visible=${_isOverlayVisible.value} " +
+                            "takesScreen=$takesScreen visible=${_isOverlayVisible.value} " +
                             "minimized=${_isMinimized.value}",
                     )
                     when {
@@ -1001,18 +1083,16 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         isHitlTool -> Unit
                         // First device-driving action → get the chat out of the way and
                         // let the notch pill narrate the work.
-                        isDeviceAction && _isOverlayVisible.value && !_isMinimized.value ->
+                        takesScreen && _isOverlayVisible.value && !_isMinimized.value ->
                             minimizeOverlay()
                         // Already minimized → refresh the pill verb for this step.
                         _isMinimized.value -> pushLiveUpdate("$verb…")
                     }
                 }
             }
-            is AgentStreamEvent.ToolCompleted ->
-                // Keep the args as the step subtitle (pass blank); status flips to DONE.
-                conversationViewModel.completeAgentStep(event.tool, "")
+            is AgentStreamEvent.ToolCompleted -> conversationViewModel.finishToolBubble(event.callId, ok = true)
             is AgentStreamEvent.ToolFailed ->
-                conversationViewModel.failAgentStep(event.tool, event.error)
+                conversationViewModel.finishToolBubble(event.callId, ok = false)
             is AgentStreamEvent.Narration -> conversationViewModel.addAgentOutput("AURA", event.text)
             is AgentStreamEvent.Plan -> conversationViewModel.addAgentOutput(
                 "Plan",
@@ -1039,6 +1119,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun releaseAgentControl() {
         agentDriving = false
         hitlAwaitingInput = false
+        conversationViewModel.clearToolBubbles()
         if (_isMinimized.value) restoreOverlay() else setOverlayTouchable(true)
     }
 
@@ -1052,22 +1133,26 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private fun onLocalPause(paused: Boolean) {
         runPausedState.value = paused
         if (paused) {
-            agentDriving = false
             if (_isMinimized.value) restoreOverlay() else setOverlayTouchable(true)
         } else if (agentRunJob?.isActive == true) {
             deactivateTextInput()
-            agentDriving = true
-            if (!_isMinimized.value) minimizeOverlay(showExecutingNotification = false)
+            // Back to the box only when the run had taken the screen; a connector-only run stays put.
+            if (agentDriving && !_isMinimized.value) minimizeOverlay(showExecutingNotification = false)
         }
     }
 
-    /** Silence AURA and close the mic; with [cancelRun], also abort the run in flight. */
-    private fun interruptTurn(cancelRun: Boolean) {
-        if (cancelRun) agentRunJob?.cancel()
-        if (voiceOn) {
-            voiceLoop.stopSpeaking()
-            voiceLoop.quiet()
-        }
+    /** Aborts AURA's own run and gives the screen back. A voice conversation goes on. */
+    private fun cancelLocalRun() {
+        agentRunJob?.cancel()
+        releaseAgentControl()
+        conversationViewModel.resetToIdle()
+    }
+
+    /** Silences AURA; outside a call it closes the mic too. */
+    private fun hushVoice() {
+        if (!voiceOn) return
+        voiceLoop.stopSpeaking()
+        voiceLoop.quiet()
     }
 
     /**
@@ -1092,16 +1177,19 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }
             val ack = if (taken) "Okay, I'll take that into account." else "I'm still finishing the last task. Say stop to drop it."
             conversationViewModel.addAssistantMessage(ack)
-            if (voiceOn) voiceLoop.reply(ack, com.aura.aura_ui.voice.VoiceLoop.After.CLOSE)
+            // In a call only typed words come this way, and the chat shows the answer to those.
+            if (voiceOn && !voiceLoop.inCall) voiceLoop.reply(ack, com.aura.aura_ui.voice.VoiceLoop.After.CLOSE)
         }
     }
 
     /**
      * Mirror the voice conversation onto the panel and the wake word.
      * - Contract: the panel's phase and waveform follow [loop] while it is open; the wake word
-     *   listens whenever the mic is closed, so "Hey AURA" can always bring AURA back, and a touch
-     *   pause closes the mic until the person calls AURA again.
+     *   listens whenever no conversation holds the mic, so "Hey AURA" can always bring AURA back.
+     *   A call holds it to its end, muted too: muted means nothing on the phone listens. Outside a call a
+     *   touch pause closes the mic until the person calls AURA again.
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun followVoice(loop: com.aura.aura_ui.voice.VoiceLoop) {
         serviceScope.launch {
             loop.phase.collect { phase ->
@@ -1123,7 +1211,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         serviceScope.launch {
             loop.phase
                 .map {
-                    it == com.aura.aura_ui.voice.VoiceLoop.Phase.LISTENING ||
+                    (loop.inCall && it != com.aura.aura_ui.voice.VoiceLoop.Phase.OFF) || it == com.aura.aura_ui.voice.VoiceLoop.Phase.LISTENING ||
                         it == com.aura.aura_ui.voice.VoiceLoop.Phase.SPEAKING ||
                         it == com.aura.aura_ui.voice.VoiceLoop.Phase.CONNECTING
                 }
@@ -1140,9 +1228,19 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         serviceScope.launch {
             loop.trouble.collect { it?.let(conversationViewModel::addAssistantMessage) }
         }
+        serviceScope.launch { loop.call.collect { callShown.value = it } }
+        serviceScope.launch {
+            loop.call.flatMapLatest { it?.state ?: flowOf(null) }
+                .map { state -> state?.takeIf { it.phase != CallPhase.ENDED }?.mic }
+                .distinctUntilChanged()
+                .collect { look ->
+                    pausePill.setMic(look)
+                    com.aura.aura_ui.ime.KeyboardControls.mic.value = look
+                }
+        }
         serviceScope.launch {
             com.aura.aura_ui.services.ControlLockStore.shared.pausedByHuman.collect { paused ->
-                if (paused && loop.active) {
+                if (paused && loop.active && !loop.inCall) {
                     loop.stopSpeaking()
                     loop.quiet()
                 }
@@ -1155,22 +1253,11 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * Gemini Live path can never show different verbs for the same tool. */
     private fun toolToVerb(tool: String): String = ToolVerbs.verbFor(tool)
 
-    /**
-     * Turn a raw JSON args blob into a compact human subtitle for the step timeline.
-     * `{"package_name":"com.android.clock"}` → `package_name: com.android.clock`.
-     * Empty/`{}` args → "" (the step shows just its verb).
-     */
-    private fun prettifyArgs(args: String): String =
-        args.trim()
-            .removeSurrounding("{", "}")
-            .replace("\"", "")
-            .replace(":", ": ")
-            .replace(",", ", ")
-            .trim()
-            .take(120)
-
     // UI State (observable)
     private val audioAmplitude = mutableFloatStateOf(0f)
+
+    /** The Gemini Live call the prompt box shows as a call bar. */
+    private val callShown = mutableStateOf<com.aura.aura_ui.voice.live.LiveCall?>(null)
 
     /** An on-device run is paused: the prompt box carries Resume and Cancel instead of the run controls window. */
     private val runPausedState = androidx.compose.runtime.mutableStateOf(false)
@@ -1218,20 +1305,23 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 lock.localRunning,
                 remoteRun.active,
                 lock.pausedByHuman,
-                com.aura.aura_ui.services.AgentStatusRegistry.acting,
-            ) { local, remote, paused, acting -> RunSignals(local, remote, paused, acting) }
-                .collect { (local, remote, paused, acting) ->
+                lock.screenDriven,
+                _takingScreen,
+            ) { local, remote, paused, acting, takingScreen -> RunSignals(local, remote, paused, acting, takingScreen) }
+                .collect { (local, remote, paused, acting, takingScreen) ->
                     val running = local || remote
                     // Report progress only for a deliberate Pause: an inferred pause means the
                     // user just grabbed the phone, and a card would land on what they reached for.
                     if (remote && paused && !pausedWas && lock.isPausedExplicitly) remoteRun.notePaused()
                     if (!paused) remoteRun.noteResumed()
                     if (local && paused != pausedWas) onLocalPause(paused)
+                    // A run that ended while paused leaves nothing to resume.
+                    if (!local) runPausedState.value = false
                     pausedWas = paused
                     // Only while a run drives the phone: an on-device run that is still thinking (a
                     // Live question going to the agent) has nothing to pause. A paused on-device
                     // run's controls are on the prompt box (onLocalPause), so the window hides.
-                    pausePill.render(localRunActive = remote || (local && acting && !paused), paused = paused && remote)
+                    pausePill.render(localRunActive = remote || (local && (acting || takingScreen) && !paused), paused = paused && remote)
                     // On the TRANSITION into a run only — during the run AURA may speak, and
                     // clearing on every emission would swallow that. A USER line is kept: it is
                     // the command that started this run, and it should stay up while AURA works.
@@ -1322,7 +1412,29 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 override fun controlsBounds() = pausePill.boundsOnScreen() ?: reportCard.boundsOnScreen()
             }
 
+        com.aura.aura_ui.ime.KeyboardControls.apply {
+            onMicPress = { voiceLoop.call.value?.press() }
+            onMicRelease = { cancelled -> voiceLoop.releaseMic(cancelled) }
+            onMicTap = { voiceLoop.call.value?.tap() }
+            onEnd = { voiceLoop.end() }
+        }
+        serviceScope.launch { com.aura.aura_ui.ime.AuraKeyboardService.shown.collect(pausePill::setHiddenForKeyboard) }
+
+        com.aura.aura_ui.services.ControlLockStore.shared.isOnControls = { x, y ->
+            pausePill.boundsOnScreen()?.contains(x, y) == true ||
+                reportCard.boundsOnScreen()?.contains(x, y) == true ||
+                promptBoxBounds()?.contains(x, y) == true
+        }
+
         Log.i(TAG, "AuraOverlayService created")
+    }
+
+    /** Where the prompt box window is, or null while it is away. */
+    private fun promptBoxBounds(): com.aura.aura_ui.services.OverlayEvasion.Bounds? {
+        val view = overlayView?.takeIf { !_isMinimized.value && it.isShown } ?: return null
+        val at = IntArray(2)
+        view.getLocationOnScreen(at)
+        return com.aura.aura_ui.services.OverlayEvasion.Bounds(at[0], at[1], at[0] + view.width, at[1] + view.height)
     }
 
     /**
@@ -1410,9 +1522,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 }
                 Log.i(TAG, "Cancel task requested from notification")
                 // Stop an in-flight on-device agent loop (maxIterations=50) first.
-                interruptTurn(cancelRun = true)
-                releaseAgentControl()
-                conversationViewModel.resetToIdle()
+                hushVoice()
+                cancelLocalRun()
             }
             else -> {
                 // Default action: show overlay
@@ -1434,6 +1545,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // A window left attached after the service dies leaks and can strand a control the
         // user can no longer act on.
         pausePill.hide()
+        com.aura.aura_ui.ime.KeyboardControls.mic.value = null
         reportCard.hide()
         questionCard.hide()
         statusStrip.setEnabled(false)
@@ -1441,6 +1553,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         // Leaving a hook pointing at a dead service would suspend every future capture on
         // windows that no longer exist.
         com.aura.aura_ui.services.OverlayCaptureGate.hook = null
+        com.aura.aura_ui.services.ControlLockStore.shared.isOnControls = { _, _ -> false }
         cleanupResources()
         
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
@@ -1763,34 +1876,6 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
      * Restore the overlay after automation completes.
      * Ensures execution on main thread since it modifies views.
      */
-    /**
-     * The user said goodbye and the Live model called `end_conversation`: close the assistant.
-     *
-     * Deliberately NOT the same as [onDismiss]'s teardown. Dismiss cancels whatever is running,
-     * because the user pressed stop. Signing off is different — ending the conversation ends the
-     * conversation, not their work — so [agentRunJob] is left untouched and a phone task in flight
-     * carries on behind the notification pill. Anything else would throw away real work every time
-     * someone politely says goodbye.
-     *
-     * The Live session itself is already torn down by the caller
-     * ([com.aura.aura_ui.agent.conversation.CompanionLiveController]) once the farewell has
-     * finished playing; this only handles the UI side.
-     */
-    fun endVoiceConversation() {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            Handler(Looper.getMainLooper()).post { endVoiceConversation() }
-            return
-        }
-        Log.i(TAG, "endVoiceConversation — task still running=${agentRunJob?.isActive == true}")
-        if (voiceLoopLazy.isInitialized()) voiceLoop.end()
-        conversationViewModel.resetToIdle()
-        // Release the global input/focus channel before the window goes away.
-        deactivateTextInput()
-        // Re-arm the wake word so "Hey AURA" brings the assistant back.
-        ListeningModeController.getInstance(this).transitionToPassive()
-        hide(this)
-    }
-
     fun restoreOverlay() {
         Log.w("OVL_TRACE", "restoreOverlay() minimized=${_isMinimized.value}", Throwable("OVL_TRACE caller"))
         if (!_isMinimized.value) {
@@ -1904,8 +1989,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             statusStrip.setEnabled(true)
             // "Thinking…" belongs to an on-device RUN that has not acted yet. Seeded here rather
             // than as the view's default so it never appears in a plain conversation, nor for a
-            // desktop client's run, where no model on this phone is thinking.
-            if (runActive && com.aura.aura_ui.services.ControlLockStore.shared.localRunning.value) {
+            // desktop client's run, where no model on this phone is thinking. With the box up the
+            // thinking bubble shows instead, so the strip stays empty.
+            if (runActive && com.aura.aura_ui.services.ControlLockStore.shared.localRunning.value && !_isOverlayVisible.value) {
                 com.aura.aura_ui.services.AgentStatusRegistry.seedThinking()
             }
             return
@@ -2456,8 +2542,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 append(", or just tell me something else.")
             }
         }
-        // Only in a voice conversation; a typed task's question waits on screen, silently.
-        if (!voiceOn) return
+        // Only in a voice conversation; a typed task's question waits on screen, silently. A call asks it itself.
+        if (!voiceOn || voiceLoop.inCall) return
         Log.i(TAG, "ask_user speaking: \"$spoken\"")
         voiceLoop.reply(spoken, com.aura.aura_ui.voice.VoiceLoop.After.ANSWER)
     }
@@ -2504,7 +2590,9 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val agentOutputs by conversationViewModel.agentOutputs.collectAsState()
         val latestAgentOutput by conversationViewModel.latestAgentOutput.collectAsState()
         val taskProgress by conversationViewModel.taskProgress.collectAsState()
-        val agentSteps by conversationViewModel.agentSteps.collectAsState()
+        val toolBubbles by conversationViewModel.toolBubbles.collectAsState()
+        val localRun by com.aura.aura_ui.services.ControlLockStore.shared.localRunning.collectAsState()
+        val pausedRun by com.aura.aura_ui.services.ControlLockStore.shared.pausedByHuman.collectAsState()
         val onDeviceReport = com.aura.aura_ui.services.RemoteRun.shared.report.collectAsState().value
             ?.takeIf { it.onDevice }
         val screenCaptureEnabled by ThemeManager.enableScreenCapture.collectAsState()
@@ -2550,9 +2638,10 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             agentOutputs = agentOutputs,
             latestAgentOutput = latestAgentOutput,
             taskProgress = taskProgress,
-            isGeminiLiveSession = voiceOn && voiceLoop.usesLive,
+            call = callShown.value,
             inputActive = inputActiveState.value,
-            agentSteps = agentSteps,
+            toolBubbles = toolBubbles,
+            thinking = com.aura.aura_ui.presentation.components.ToolBubbles.thinking(toolBubbles, localRun && !pausedRun),
             resumeOffer = conversationState.resumeOffer,
             isScreenSharing = isSharingScreen,
             runPaused = runPausedState.value,
@@ -2572,8 +2661,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             onDismiss = {
                 Log.i(TAG, "onDismiss phase=${conversationState.conversationState}")
                 // Closing AURA stops what it is doing: the run, the voice and the mic.
-                interruptTurn(cancelRun = true)
-                if (voiceOn) voiceLoop.end()
+                agentRunJob?.cancel()
+                if (voiceLoopLazy.isInitialized()) voiceLoop.end()
                 conversationViewModel.resetToIdle()
                 // Restore the non-focusable window so the dismissed overlay never holds the
                 // global input/focus channel.
@@ -2582,11 +2671,13 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 hide(this@AuraOverlayService)
             },
             onMicClick = {
-                // The AURA button. In a voice conversation → end it (Live included) and leave the
-                // prompt box with its text field; a task it started keeps running. Otherwise →
-                // listen: a new conversation greets first; talking to a running task changes it
-                // rather than cancelling it.
-                if (voiceOn) {
+                // The AURA button. While typing in a call → back to talking. In a conversation on the
+                // phone's own voices → end it and leave the prompt box with its text field; a task it
+                // started keeps running. Otherwise → listen: a new conversation greets first; talking to
+                // a running task changes it rather than cancelling it.
+                if (voiceOn && voiceLoop.inCall) {
+                    deactivateTextInput()
+                } else if (voiceOn) {
                     voiceLoop.stopSpeaking()
                     voiceLoop.end()
                 } else {
@@ -2609,8 +2700,8 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 if (!answerPendingQuestion(text)) {
                     conversationViewModel.addRecentCommand(text)
                     // Typing is a different way of talking: whatever AURA was saying stops, and
-                    // the reply to typed words is not spoken.
-                    if (voiceOn) {
+                    // the reply to typed words is not spoken. A call stays: there the person does both.
+                    if (voiceOn && !voiceLoop.inCall) {
                         voiceLoop.stopSpeaking()
                         voiceLoop.end()
                     }
@@ -2651,6 +2742,7 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 startService(Intent(this@AuraOverlayService, AuraOverlayService::class.java).apply { action = ACTION_CANCEL_TASK })
             },
             onInputDeactivate = { deactivateTextInput() },
+            onCallEnd = { voiceLoop.end() },
             onResumeClick = { handleResumeClick() },
             onResumeDismiss = { dismissResumeOffer() },
             onScreenShareToggle = {
@@ -2930,4 +3022,4 @@ class AuraOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 }
 
 /** What the run controls depend on, read together so they never disagree. */
-private data class RunSignals(val local: Boolean, val remote: Boolean, val paused: Boolean, val acting: Boolean)
+private data class RunSignals(val local: Boolean, val remote: Boolean, val paused: Boolean, val acting: Boolean, val takingScreen: Boolean)

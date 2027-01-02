@@ -167,7 +167,7 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
     It takes the same `ask` lambda `AgentCore` gives `Learning` (`ModelRole.FAST`).
     `EffectCheckTest.kt` (new).
   - **Logic:** the reply is JSON. A line or an effect it invents makes the whole reply no answer. So does leaving out the pressed line or either list, or taking longer than
-    5 s. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
+    5 s twice: a slow reply is asked for once more, an answer that came or a call that failed never is. A pressed line or a card too long to send whole is no answer: nothing is cut and then trusted.
     When the screen's words had to be cut, a harmless answer about a line that depends on them is no
     answer.
   - **Done when:** `EffectCheckTest` passes: `an unknown effect is no answer`, `a line seen before is
@@ -192,6 +192,10 @@ gate files, then `5350c8f`. The README and CHANGELOG will need merging by hand.
   - **If the bar is missed twice, stop.** The design rests on this, so the spec changes first.
   - **Code done (2026-12-24), waiting for the phone.** 75 lines on 31 screens, 20 connector actions,
     10 `wasAsked` cases.
+  - **May run on the PC:** `agenttest.py effects --desktop` asks the same questions through `aura effects`,
+    with no phone. Its result counts for the model it ran on.
+  - **On the PC, 3 runs with gemini-3.5-flash-lite (2026-12-29): bar missed.** Numbers in
+    `arch-desktop-app.md`.
 
 - [ ] **3. The check runs beside the old gate, and only writes to the run log**
   - **What changes:**

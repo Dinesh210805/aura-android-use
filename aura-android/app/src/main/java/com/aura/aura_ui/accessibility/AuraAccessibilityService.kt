@@ -16,10 +16,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.PowerManager
-import android.content.ComponentName
 import android.provider.Settings
-import android.view.inputmethod.InputMethodManager
 import com.aura.aura_ui.ime.AuraKeyboardService
+import com.aura.aura_ui.ime.KeyboardSession
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
@@ -98,11 +97,6 @@ class AuraAccessibilityService : AccessibilityService() {
         // How long the soft keyboard stays suppressed after the last automation
         // action before the watchdog restores it (dismissKeyboard's lease).
         private const val KEYBOARD_LEASE_MS = 30_000L
-
-        // typeViaIme: poll for the focused field to rebind to the AURA keyboard after a
-        // switchToInputMethod (binding is async). ~2s total (20 × 100ms).
-        private const val IME_BIND_POLLS = 20
-        private const val IME_BIND_POLL_MS = 100L
 
         var connectionManager: ConnectionManager? = null
 
@@ -255,6 +249,11 @@ class AuraAccessibilityService : AccessibilityService() {
     }
     @Volatile private var keyboardSuppressed = false
 
+    /** AURA's own keyboard; null until the service is connected. */
+    @Volatile
+    internal var keyboard: KeyboardSession? = null
+        private set
+
     override fun onServiceConnected() {
         super.onServiceConnected()
 
@@ -266,6 +265,7 @@ class AuraAccessibilityService : AccessibilityService() {
         // task finishes.
 
         serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        keyboard = KeyboardSession(this, serviceScope).also { it.follow() }
 
         // Real touch signal (2026-08-05). Accessibility events cannot distinguish a list
         // settling after AURA's own tap from a person flicking the screen — they are the
@@ -273,7 +273,10 @@ class AuraAccessibilityService : AccessibilityService() {
         // reports actual finger-down via ACTION_OUTSIDE without consuming the touch.
         // Degrades silently: if the window is refused, the CLICKED/LONG_CLICKED event path
         // still works.
-        touchWatchOverlay = TouchWatchOverlay(this) { injected -> ControlLockStore.shared.onHumanTouch(injected) }
+        touchWatchOverlay = TouchWatchOverlay(this) { injected, x, y ->
+            // Only the buttons on AURA's keyboard mean something; a touch on a key must not pause AURA.
+            if (AuraKeyboardService.instance?.covers(x, y) != true) ControlLockStore.shared.onHumanTouch(injected, x, y)
+        }
             .also { ControlLockStore.shared.touchWatchActive = it.attach() }
 
         // Every action, from AURA's agent or a remote MCP client, names its purpose under the cursor.
@@ -1322,85 +1325,13 @@ class AuraAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** The fully-qualified IME id of AURA's own keyboard (package/service-class). */
-    private fun auraImeId(): String =
-        ComponentName(this, AuraKeyboardService::class.java).flattenToString()
-
-    /**
-     * Whether AURA's keyboard is enabled in system settings. `switchToInputMethod` only
-     * works for enabled IMEs, so this gates [typeViaIme] and drives the "enable the AURA
-     * keyboard" setup hint surfaced to the agent/user.
-     */
-    fun isAuraImeEnabled(): Boolean {
-        return try {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            val id = auraImeId()
-            imm.enabledInputMethodList.any { it.id == id }
-        } catch (e: Exception) {
-            AgentLogger.Auto.w("isAuraImeEnabled failed", mapOf("error" to e.message.orEmpty()))
-            false
-        }
-    }
-
-    /** Outcome of an IME-channel text injection, so callers can tailor their response. */
-    enum class ImeTypeOutcome { SUCCESS, FAILED, NOT_ENABLED, UNSUPPORTED }
-
-    /**
-     * Type [text] via AURA's own keyboard (the IME channel) — the ONLY app-level way to put
-     * text into apps that expose no editable accessibility node (React Native / Flutter /
-     * canvas / games, e.g. Rapido). Switches to the AURA keyboard, commits the text through
-     * its InputConnection, and switches straight back to the user's keyboard so a mid-run
-     * crash never strands them on AURA's invisible IME.
-     *
-     * Requires API 30+ (`switchToInputMethod`) and the AURA keyboard enabled in settings.
-     * A field must already be focused (the agent taps it first).
-     */
-    suspend fun typeViaIme(text: String): ImeTypeOutcome {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return ImeTypeOutcome.UNSUPPORTED
-        if (!isAuraImeEnabled()) return ImeTypeOutcome.NOT_ENABLED
-
-        val imeId = auraImeId()
-        val previousImeId = runCatching {
-            Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-        }.getOrNull()
-
-        return try {
-            val controller = softKeyboardController
-            controller.switchToInputMethod(imeId)
-
-            // Binding is async: wait for the focused field to rebind to the AURA keyboard.
-            var connected = false
-            for (i in 0 until IME_BIND_POLLS) {
-                delay(IME_BIND_POLL_MS)
-                if (AuraKeyboardService.instance?.hasConnection() == true) {
-                    connected = true
-                    break
-                }
-            }
-
-            val ok = connected && (AuraKeyboardService.instance?.injectText(text) ?: false)
-            delay(80) // let the commit land before we swap the keyboard back
-            AgentLogger.Auto.i(
-                "typeViaIme",
-                mapOf("connected" to connected.toString(), "ok" to ok.toString()),
-            )
-            if (ok) ImeTypeOutcome.SUCCESS else ImeTypeOutcome.FAILED
-        } catch (e: Exception) {
-            AgentLogger.Auto.w("typeViaIme failed", mapOf("error" to e.message.orEmpty()))
-            ImeTypeOutcome.FAILED
-        } finally {
-            // Always hand the user's keyboard back.
-            if (previousImeId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching { softKeyboardController.switchToInputMethod(previousImeId) }
-            }
-        }
-    }
-
     /**
      * Smart press_enter: tries ACTION_IME_ENTER on the focused input node first
      * (triggers the IME action like Search/Go/Send), falls back to raw keyevent 66.
      */
     fun performEnterAction(): Boolean {
+        // AURA's keyboard is bound to the field, so it presses the field's own action key.
+        if (AuraKeyboardService.inSession && AuraKeyboardService.instance?.pressAction() == true) return true
         try {
             val rootNode = rootInActiveWindow
             if (rootNode != null) {

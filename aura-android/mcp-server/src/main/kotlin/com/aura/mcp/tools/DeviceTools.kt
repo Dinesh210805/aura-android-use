@@ -54,6 +54,7 @@ private fun Server.registerTap(bridge: DeviceBridge, perceptionCache: Perception
             is SomResolveOutcome.Error -> return@scopedTool res.result
             is SomResolveOutcome.Coords -> res.x to res.y
         }
+        val inTextField = perceptionCache.previous().first.any { it.editable && x.toInt() in it.bbox.x1..it.bbox.x2 && y.toInt() in it.bbox.y1..it.bbox.y2 }
         val holdMs = args?.intArg("duration_ms") ?: 1000
         val ok = when (style) {
             "double" -> bridge.performDoubleTap(x, y)
@@ -74,10 +75,14 @@ private fun Server.registerTap(bridge: DeviceBridge, perceptionCache: Perception
                 if (style == "long") put("duration_ms", holdMs.toString())
                 if (label != null) put("label", label)
                 if (style == "single") bridge.lastTapVia()?.let { put("via", it.wire) }
+                if (style != "single" && inTextField) put("hint", SELECT_HINT)
             },
         )
     }
 }
+
+/** For a press that was meant to pick words: a finger lands on one word at best, and rarely the right one. */
+private const val SELECT_HINT = "To select or copy exact words in a text field, use edit_text select or copy with find, not presses."
 
 private val TAP_STYLES = setOf("single", "double", "long")
 private val TAP_ACTIONS = mapOf("single" to "tap", "double" to "double_tap", "long" to "long_press")

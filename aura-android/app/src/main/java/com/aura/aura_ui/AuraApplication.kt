@@ -21,8 +21,11 @@ class AuraApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        com.aura.aura_ui.ui.theme.AppearanceStore.hydrate(this)
+        com.aura.aura_ui.ui.theme.AppearanceStore.hydrate(getSharedPreferences("aura_appearance", MODE_PRIVATE).asStore())
         instance = this
+        // Before the agent does anything: its log lines go to logcat, whole requests only in debug builds.
+        AuraLog.debug = BuildConfig.DEBUG
+        AuraLog.sink = { level, tag, message, error -> toLogcat(level, tag, message, error) }
         // Before anything can log an event: applies the diagnostics switch to Analytics/Crashlytics.
         com.aura.aura_ui.data.preferences.DiagnosticsStore.hydrate(this)
         // Before anything starts: the last kill switch / block / version verdict, from disk, so a
@@ -64,5 +67,14 @@ class AuraApplication : Application() {
     companion object {
         lateinit var instance: AuraApplication
             private set
+    }
+}
+
+private fun toLogcat(level: AuraLog.Level, tag: String, message: String, error: Throwable?) {
+    when (level) {
+        AuraLog.Level.DEBUG -> android.util.Log.d(tag, message, error)
+        AuraLog.Level.INFO -> android.util.Log.i(tag, message, error)
+        AuraLog.Level.WARN -> android.util.Log.w(tag, message, error)
+        AuraLog.Level.ERROR -> android.util.Log.e(tag, message, error)
     }
 }

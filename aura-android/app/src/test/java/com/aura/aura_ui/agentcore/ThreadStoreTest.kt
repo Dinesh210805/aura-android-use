@@ -38,6 +38,17 @@ class ThreadStoreTest {
     }
 
     @Test
+    fun `a hidden chat works like any other but is not in the list`() = runBlocking {
+        val seen = threads.create().id
+        val hidden = threads.createHidden().id
+        threads.append(hidden, ItemKind.USER, "whose number is this")
+        assertEquals(listOf(seen), threads.threads().first().map { it.id })
+        assertEquals(1, db.dao().items(hidden).first().size)
+        threads.delete(hidden)
+        assertEquals(null, threads.thread(hidden))
+    }
+
+    @Test
     fun `undo puts the context back, removes the turn from the chat and returns what was sent`() = runBlocking {
         val t = threads.create().id
         threads.append(t, ItemKind.USER, "first")

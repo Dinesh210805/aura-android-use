@@ -39,6 +39,7 @@ class ControlLockStoreTest {
     private fun drivingStore(clock: FakeClock, scope: TestScope? = null): ControlLockStore {
         val store = if (scope == null) ControlLockStore(clock) else ControlLockStore(clock, scope)
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         return store
     }
 
@@ -247,6 +248,7 @@ class ControlLockStoreTest {
         assertFalse(store.localRunning.value)
 
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         assertTrue(store.localRunning.value)
 
         store.noteLocalRunFinished()
@@ -479,6 +481,20 @@ class ControlLockStoreTest {
     }
 
     @Test
+    fun `a touch during a run that has not driven the screen pauses nothing`() {
+        // The run has loaded the screen tools but pressed nothing yet: the person is still using the phone.
+        val store = ControlLockStore(clock = FakeClock())
+        store.noteLocalRunStarted()
+
+        store.onHumanTouch()
+        assertFalse("paused a run that had not touched the screen", store.isPausedByHuman)
+
+        store.noteScreenDriven()
+        store.onHumanTouch()
+        assertTrue("a run that drives the screen is paused by a touch", store.isPausedByHuman)
+    }
+
+    @Test
     fun `a touch while nothing is driving is just somebody using their phone`() {
         val clock = FakeClock()
         val store = ControlLockStore(clock)   // deliberately NOT driving
@@ -510,6 +526,7 @@ class ControlLockStoreTest {
         // had been messaged.
         val store = ControlLockStore(FakeClock())
         store.noteLocalRunStarted()
+        store.noteScreenDriven()
         store.noteTaskStarted("messaging mum")
 
         store.noteLocalRunFinished()
@@ -529,6 +546,28 @@ class ControlLockStoreTest {
 
         assertTrue("a touch pause resumed by itself", store.isPausedByHuman)
         assertEquals(ControlLockStore.PauseReason.TOUCH, store.pauseReason)
+    }
+
+    @Test
+    fun `a touch on AURA's own controls never pauses, and one beside them does`() {
+        val store = drivingStore(FakeClock())
+        store.isOnControls = { x, y -> x in 400..600 && y in 2000..2150 }
+
+        store.onHumanTouch(injected = false, x = 500, y = 2100)
+        assertFalse("tapping the mic paused the task", store.isPausedByHuman)
+
+        store.onHumanTouch(injected = false, x = 500, y = 900)
+        assertTrue("AURA's browser page is not a control", store.isPausedByHuman)
+    }
+
+    @Test
+    fun `a touch on another app has no place, and pauses even where a control covers the corner`() {
+        val store = drivingStore(FakeClock())
+        store.isOnControls = { _, _ -> true }
+
+        store.onHumanTouch(injected = false, x = 0, y = 0)
+
+        assertTrue(store.isPausedByHuman)
     }
 
     @Test

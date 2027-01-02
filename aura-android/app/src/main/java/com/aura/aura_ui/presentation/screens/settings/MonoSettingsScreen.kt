@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.aura.aura_ui.agent.conversation.PersonaOwner
 import com.aura.aura_ui.agentcore.Avatar
 import com.aura.aura_ui.agentcore.LogKeep
+import com.aura.aura_ui.agentcore.days
 import com.aura.aura_ui.agentcore.PhoneAccess
 import com.aura.aura_ui.agentcore.rememberPhoneAccess
 import androidx.compose.material.icons.outlined.AccessibilityNew

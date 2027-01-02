@@ -19,7 +19,7 @@ class ControlLockStoreAskUserTest {
     private fun store(awaiting: () -> Boolean) = ControlLockStore(
         clock = { 10_000L },
         awaitingUserAnswer = awaiting,
-    ).also { it.noteLocalRunStarted() }
+    ).also { it.noteLocalRunStarted(); it.noteScreenDriven() }
 
     @Test
     fun `a human signal pauses a driving run when no question is pending`() {

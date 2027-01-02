@@ -43,7 +43,7 @@ class DeferredToolsTest {
     }
 
     @Test fun `hint prefers the catalogue copy, else the first sentence`() {
-        assertEquals("Alarms, timers, calls, SMS, calendar, share, navigation", ToolInventorySection.hint("system_intent", "x"))
+        assertEquals("Alarms, timers, calls, SMS, email, calendar, share, navigation, settings, home", ToolInventorySection.hint("system_intent", "x"))
         assertEquals("Look up a fact", ToolInventorySection.hint("recall_memory", "Look up a fact. Then more."))
     }
 }

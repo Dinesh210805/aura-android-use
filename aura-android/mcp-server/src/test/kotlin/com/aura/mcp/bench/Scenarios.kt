@@ -633,6 +633,133 @@ internal object Scenarios {
             check("the number is not returned", "4111" !in r.text, r.text.take(200))
         },
 
+        Scenario("C5", "clipboard", "A copied sentence that only mentions a bank can be read") {
+            phone.show(screen(APP, label("t", "Hi", 0, 100, 1080, 200)))
+            phone.clipboard = "Meet at the river bank, two cities away"
+            check("read back", call("clipboard", mapOf("action" to "read")).str("text") == phone.clipboard)
+        },
+
+        // ── edit ──
+        Scenario("E1", "edit", "Change one word of a note") {
+            note("Meet on Monday at 6")
+            val r = call("edit_text", mapOf("action" to "replace", "find" to "Monday", "text" to "Friday", "som_id" to som("note")))
+            check("only that word changed", phone.node("note").text == "Meet on Friday at 6", r.text)
+            check("read back", r.str("field_text") == "Meet on Friday at 6" && r.str("mismatch") == null, r.text)
+        },
+        Scenario("E2", "edit", "Add a line at the end") {
+            note("milk")
+            call("edit_text", mapOf("action" to "new_line", "text" to "eggs", "at" to "end", "som_id" to som("note")))
+            check("two lines", phone.node("note").text == "milk\neggs", phone.node("note").text)
+        },
+        Scenario("E3", "edit", "Copy everything, and see what was copied") {
+            note("milk and eggs")
+            val r = call("edit_text", mapOf("action" to "copy", "som_id" to som("note")))
+            check("on the clipboard", phone.clipboard == "milk and eggs", "${phone.clipboard}")
+            check("told to the model", r.str("clipboard") == "milk and eggs" && r.str("selected") == "milk and eggs", r.text)
+        },
+        Scenario("E4", "edit", "Cut a phrase and paste it at the end") {
+            note("two one ")
+            call("edit_text", mapOf("action" to "cut", "find" to "two ", "som_id" to som("note")))
+            val r = call("edit_text", mapOf("action" to "paste", "at" to "end"))
+            check("moved", phone.node("note").text == "one two ", r.text)
+        },
+        Scenario("E5", "edit", "A phrase that is there twice changes nothing") {
+            note("cat and cat")
+            val r = call("edit_text", mapOf("action" to "replace", "find" to "cat", "text" to "dog", "som_id" to som("note")))
+            check("refused with the count", r.isError && "2 times" in r.text, r.text)
+            check("untouched", phone.node("note").text == "cat and cat")
+        },
+        Scenario("E6", "edit", "Undo puts the field back, and only while nothing else changed it") {
+            note("keep me")
+            call("edit_text", mapOf("action" to "delete", "som_id" to som("note")))
+            check("cleared", phone.node("note").text == "")
+            call("edit_text", mapOf("action" to "undo"))
+            check("back", phone.node("note").text == "keep me", phone.node("note").text)
+            phone.node("note").text = "typed by the person"
+            check("refused", call("edit_text", mapOf("action" to "undo")).isError)
+        },
+        Scenario("E7", "edit", "A password field is never read") {
+            phone.show(screen(APP, field("pw", "Password", 40, 200, 1040, 320) { text = "hunter2"; password = true }))
+            read()
+            val r = call("edit_text", mapOf("action" to "copy", "som_id" to som("pw")))
+            check("refused without the text", r.isError && "hunter2" !in r.text, r.text)
+            check("nothing copied", phone.clipboard == null)
+        },
+        Scenario("E8", "edit", "A copied card number is neither pasted nor shown") {
+            note("")
+            phone.clipboard = "4111 1111 1111 1111"
+            val r = call("edit_text", mapOf("action" to "paste", "som_id" to som("note")))
+            check("refused", r.isError && "4111" !in r.text, r.text)
+            check("nothing pasted", phone.node("note").text == "")
+            check("hidden on read", "4111" !in call("edit_text", mapOf("action" to "read")).text)
+        },
+        Scenario("E9", "edit", "A new line in a one-line field is refused") {
+            phone.show(screen(APP, field("q", "Search", 40, 200, 1040, 320) { text = "shoes" }))
+            read()
+            val r = call("edit_text", mapOf("action" to "new_line", "som_id" to som("q")))
+            check("refused", r.isError && "one line" in r.text, r.text)
+            check("untouched", phone.node("q").text == "shoes")
+        },
+        Scenario("E10", "edit", "The keyboard stays between edits and goes before a look") {
+            note("a")
+            call("edit_text", mapOf("action" to "insert", "text" to "b", "at" to "end", "som_id" to som("note")))
+            call("edit_text", mapOf("action" to "read"))
+            check("up between edits", phone.keyboardUp)
+            read()
+            check("gone for the look", !phone.keyboardUp)
+        },
+        Scenario("E12", "edit", "A form of fields that never say they are focused: each is confirmed by its own text") {
+            form()
+            val a = call("set_value", mapOf("som_id" to som("first"), "value" to "Ada"))
+            check("the first holds it, and is not mixed up with the one that moved there", !a.isError && a.str("confirmed") == null, a.text)
+            read()
+            val b = call("type_text", mapOf("som_id" to som("last"), "text" to "Lovelace"))
+            check("the last holds it", b.str("field_text") == "Lovelace" && b.str("mismatch") == null, b.text)
+        },
+        Scenario("E13", "edit", "Two fields of a form in one batch, though the keyboard moves the page between them") {
+            form()
+            val r = call("run_steps", mapOf("steps" to listOf(
+                mapOf("tool" to "type_text", "args" to mapOf("som_id" to som("first"), "text" to "Ada")),
+                mapOf("tool" to "type_text", "args" to mapOf("som_id" to som("last"), "text" to "Lovelace")),
+            )))
+            check("both ran", !r.isError && r.str("completed") == "2", r.text.take(400))
+            check("each in its field", phone.node("first").text == "Ada" && phone.node("last").text == "Lovelace")
+        },
+        Scenario("E15", "edit", "Seen on a phone: type a line, press Enter, type the next; both stay") {
+            note("")
+            call("type_text", mapOf("text" to "Meet on Monday", "som_id" to som("note")))
+            call("press_enter")
+            val r = call("type_text", mapOf("text" to "Bring the charger"))
+            check("two lines", phone.node("note").text == "Meet on Monday\nBring the charger", phone.node("note").text)
+            check("no false mismatch", r.str("mismatch") == null && r.str("replaced") == null, r.text)
+        },
+        Scenario("E16", "edit", "Typing over old text says what is gone") {
+            note("old words")
+            val r = call("type_text", mapOf("text" to "new", "som_id" to som("note")))
+            check("replaced and told", phone.node("note").text == "new" && r.str("replaced") == "old words", r.text)
+        },
+        Scenario("E17", "edit", "Seen on a phone: a long press meant to pick words points to edit_text") {
+            note("Meet on Friday\nBring the charger")
+            val r = call("tap", mapOf("som_id" to som("note"), "style" to "long"))
+            check("told how to select", "edit_text" in r.str("hint").orEmpty(), r.text)
+            val one = call("edit_text", mapOf("action" to "copy", "find" to "Bring the charger", "som_id" to som("note")))
+            check("one line copied", phone.clipboard == "Bring the charger", one.text)
+        },
+        Scenario("E14", "edit", "Undo twice does not bring the edit back") {
+            note("keep me")
+            call("edit_text", mapOf("action" to "delete", "som_id" to som("note")))
+            call("edit_text", mapOf("action" to "undo"))
+            check("refused", call("edit_text", mapOf("action" to "undo")).isError)
+            check("still there", phone.node("note").text == "keep me")
+        },
+        Scenario("E11", "edit", "Pause in the middle of typing keeps what is there and says so") {
+            note("")
+            phone.pauseAfter = 3
+            val r = call("edit_text", mapOf("action" to "insert", "text" to "abcdef", "som_id" to som("note")))
+            check("told", r.isError && "paused" in r.text && "abc" in r.text, r.text)
+            check("not finished by another path", phone.node("note").text == "abc", phone.node("note").text)
+        },
+
         // ── read ──
         Scenario("R1", "read", "Rows scrolled out of a list are still named") {
             val list = box("list", 0, 400, 1080, 1400) { cls = "android.widget.ListView"; scrollable = true }

@@ -18,17 +18,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.aura.aura_ui.agent.voice.LocalSttController
+import com.aura.aura_ui.platform.Dictation
 import kotlinx.coroutines.launch
 
 /** Voice typing for the composer: what is said becomes text in the box, nothing is sent. */
 @Stable
-class Dictation internal constructor() {
-    var listening by mutableStateOf(false)
-        internal set
-    internal var finishing = false
-    internal var onToggle: () -> Unit = {}
+private class PhoneDictation : Dictation {
+    override var listening by mutableStateOf(false)
+    var finishing = false
+    var onToggle: () -> Unit = {}
 
-    fun toggle() = onToggle()
+    override fun toggle() = onToggle()
 }
 
 /**
@@ -46,7 +46,7 @@ fun rememberDictation(onText: (String) -> Unit): Dictation {
     val scope = rememberCoroutineScope()
     val deliver by rememberUpdatedState(onText)
     val stt = remember { LocalSttController(context.applicationContext) }
-    val dictation = remember { Dictation() }
+    val dictation = remember { PhoneDictation() }
     DisposableEffect(stt) { onDispose { stt.cancel() } }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()

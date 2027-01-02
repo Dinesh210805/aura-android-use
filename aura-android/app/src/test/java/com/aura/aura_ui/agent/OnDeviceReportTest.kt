@@ -9,13 +9,19 @@ import org.junit.Test
 
 class OnDeviceReportTest {
 
-    private fun turn(actions: Int, failedActions: Int = 0, failed: Boolean = false, cancelled: Boolean = false) =
+    private fun turn(actions: Int, failedActions: Int = 0, failed: Boolean = false, cancelled: Boolean = false, answerShown: Boolean = true) =
         OnDeviceReport.forTurn("Sent it.", failed, cancelled, paused = false, durationMs = 9_000,
-            actions = actions, failedActions = failedActions, trail = listOf("Opening Messages", "Tapping Send"))
+            actions = actions, failedActions = failedActions, trail = listOf("Opening Messages", "Tapping Send"), answerShown = answerShown)
 
     @Test
-    fun `a chat turn with no phone action has no card`() {
+    fun `an answer that was spoken has no card, and one nobody heard does`() {
         assertNull(turn(actions = 0))
+        assertEquals("Sent it.", turn(actions = 0, answerShown = false)?.summary)
+    }
+
+    @Test
+    fun `a turn that failed before any phone action still says so`() {
+        assertEquals(Outcome.FAILED, turn(actions = 0, failed = true)?.outcome)
     }
 
     @Test

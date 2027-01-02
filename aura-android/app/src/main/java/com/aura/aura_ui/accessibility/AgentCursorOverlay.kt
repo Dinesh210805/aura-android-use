@@ -80,8 +80,10 @@ internal class AgentCursorOverlay(private val service: AccessibilityService) {
     fun start() {
         scope.launch {
             val lock = ControlLockStore.shared
-            combine(lock.localRunning, RemoteRun.shared.active, lock.pausedByHuman) { local, remote, paused ->
-                (local || remote) to paused
+            // The arrow follows a run only while it drives the screen: a run that only thinks or reads
+            // shows nothing on the phone.
+            combine(lock.localRunning, lock.screenDriven, RemoteRun.shared.active, lock.pausedByHuman) { local, acting, remote, paused ->
+                ((local && acting) || remote) to paused
             }.collect { (running, paused) -> onRun(running, paused) }
         }
         scope.launch { StepPill.line.collect { text -> view?.setLine(text) } }

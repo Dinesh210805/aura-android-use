@@ -119,6 +119,15 @@ internal class ControlLockStore(
      */
     val localRunning: StateFlow<Boolean> = _localRunActive.asStateFlow()
 
+    private val _screenDriven = MutableStateFlow(false)
+
+    /**
+     * True once a local run has worked the screen with a gesture or typing, until it ends. A run that only
+     * thinks, reads or asks a connected service leaves the phone with the person, so a touch pauses nothing.
+     * - Why it is kept here: it arms the pause on touch, so nothing that draws a surface may clear it.
+     */
+    val screenDriven: StateFlow<Boolean> = _screenDriven.asStateFlow()
+
     /**
      * The human pressed Pause (or said it) rather than merely touching the phone.
      *
@@ -147,7 +156,7 @@ internal class ControlLockStore(
      * ignored, because there is nothing to take the wheel *from*.
      */
     val isDriving: Boolean get() {
-        if (localRunActive) return true
+        if (localRunActive && _screenDriven.value) return true
         val lastRemote = lastRemoteCallAtMs ?: return false
         return clock() - lastRemote < REMOTE_DRIVING_WINDOW_MS
     }
@@ -180,6 +189,11 @@ internal class ControlLockStore(
         _localRunActive.value = true
     }
 
+    /** The next thing to happen is a gesture. Called before it lands (`ToolHub`), for every run alike. */
+    fun noteScreenDriven() {
+        _screenDriven.value = true
+    }
+
     /**
      * The local run is over — nothing to pause, so disarm.
      *
@@ -189,6 +203,7 @@ internal class ControlLockStore(
     fun noteLocalRunFinished() {
         localRunActive = false
         _localRunActive.value = false
+        _screenDriven.value = false
         activeTask = null
     }
 
@@ -316,9 +331,14 @@ internal class ControlLockStore(
      * AURA's own taps reach the overlay too — but here it is easy: an injected touch lands
      * *at* dispatch time, not a second and a half later during a repaint. The window is
      * doing the job it was designed for instead of being stretched to cover animation.
+     *
+     * [x] and [y] are where it landed, in display pixels, and (0, 0) when Android will not say, which is
+     * how it reports a touch on another app.
      */
-    fun onHumanTouch(injected: Boolean? = null) {
+    fun onHumanTouch(injected: Boolean? = null, x: Int = 0, y: Int = 0) {
         if (!isDriving) return
+        // The mic button, the prompt box, the report card: using AURA is not taking the phone from it.
+        if ((x != 0 || y != 0) && isOnControls(x, y)) return
         // AURA is waiting for this person (a question, the listening bar, the prompt box): the
         // touch is them answering, not taking the wheel.
         if (awaitingUserAnswer() || userWithAura) return
@@ -366,6 +386,13 @@ internal class ControlLockStore(
      */
     @Volatile
     var userWithAura: Boolean = false
+
+    /**
+     * Whether a point of the screen is on one of AURA's own controls. Set by the overlay, which draws them.
+     * AURA's browser window is not one: a person touching the page takes over.
+     */
+    @Volatile
+    var isOnControls: (x: Int, y: Int) -> Boolean = { _, _ -> false }
 
     /** Set when [TouchWatchOverlay] is attached: real touches then replace accessibility-event guessing. */
     @Volatile

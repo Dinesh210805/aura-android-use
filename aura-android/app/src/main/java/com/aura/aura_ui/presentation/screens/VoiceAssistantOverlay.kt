@@ -72,8 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aura.aura_ui.conversation.AgentStep
-import com.aura.aura_ui.conversation.AgentStepStatus
 import com.aura.aura_ui.conversation.ConversationMessage
 import com.aura.aura_ui.conversation.ConversationPhase
 import com.aura.aura_ui.presentation.components.*
@@ -170,17 +168,17 @@ data class VoiceAssistantState(
     val latestAgentOutput: com.aura.aura_ui.conversation.AgentOutput? = null,
     // Task progress skeleton steps
     val taskProgress: com.aura.aura_ui.conversation.TaskProgress? = null,
-    // True when a Gemini Live bidirectional session is active (session persists across turns)
-    val isGeminiLiveSession: Boolean = false,
+    /** The Gemini Live call: open, or ended by a problem the bar still shows. The call bar then takes the prompt box's place. */
+    val call: com.aura.aura_ui.voice.live.LiveCall? = null,
     // True while the user is actively typing. The host overlay window is
     // FLAG_NOT_FOCUSABLE by default (so it doesn't steal global focus), which also
     // blocks the IME — so the service flips it focusable on input activation. Drives
     // the tap-to-activate scrim + focus request in the input bar.
     val inputActive: Boolean = false,
-    // On-device agent step timeline (tool calls grouped with their outcome). When
-    // non-empty, the chat shows the redesigned AgentProcessTrace instead of the
-    // legacy LiveThinkingSection.
-    val agentSteps: List<com.aura.aura_ui.conversation.AgentStep> = emptyList(),
+    /** The on-device run's tool calls, as bubbles above the prompt box. */
+    val toolBubbles: List<ToolBubble> = emptyList(),
+    /** The model is working and no call is running: the thinking bubble shows. */
+    val thinking: Boolean = false,
     // Build 3 (resumable runs): a persisted interrupted run worth continuing. When non-null,
     // the resting (empty) overlay shows a "Resume: <goal> (step k/n)" chip. Never auto-resumes.
     val resumeOffer: com.aura.aura_ui.agent.ledger.ResumeOffer? = null,
@@ -223,6 +221,8 @@ data class VoiceAssistantCallbacks(
     val onReportClose: () -> Unit = {},
     val onRunResume: () -> Unit = {},
     val onRunCancel: () -> Unit = {},
+    /** The red button of the call bar. A running task goes on. */
+    val onCallEnd: () -> Unit = {},
 )
 
 /**
@@ -322,9 +322,21 @@ fun VoiceAssistantOverlay(
                 }
 
                 val wave = showsWave(state, pendingQuestion != null)
-                AuraButtonTip(text = if (wave) "Tap to type" else "Tap to talk", key = wave)
+                // The call bar has no AURA button to point at.
+                val callBar = state.call.takeUnless { state.inputActive }
+                if (callBar == null) AuraButtonTip(text = if (wave) "Tap to type" else "Tap to talk", key = wave)
 
                 Spacer(modifier = Modifier.height(8.dp))
+
+                // The run's bubbles: the thinking dots, then each tool call with its icon. The overlay's
+                // colours, not the app's, so they match the prompt box in light and dark.
+                CompositionLocalProvider(LocalAura provides overlayColors(rememberOverlayDark())) {
+                    ToolBubbles(
+                        state.toolBubbles,
+                        state.thinking,
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    )
+                }
 
                 // Swipe down on the pill to close. Tapping the empty space above no
                 // longer dismisses — that space is outside the window now and belongs to
@@ -334,8 +346,22 @@ fun VoiceAssistantOverlay(
                 var pillDragDy by remember { mutableFloatStateOf(0f) }
                 val dismissThresholdPx = with(density) { 72.dp.toPx() }
 
+                val pill = Modifier
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { pillDragDy = 0f },
+                            onDragCancel = { pillDragDy = 0f },
+                            onDragEnd = {
+                                if (pillDragDy > dismissThresholdPx) callbacks.onDismiss()
+                                pillDragDy = 0f
+                            },
+                        ) { _, dragAmount -> pillDragDy += dragAmount }
+                    }
+
+                if (callBar != null) CallPill(callBar, colors, callbacks.onCallEnd, callbacks.onInputActivate, pill)
                 // Input Bar (Compact Floating Pill)
-                InputBar(
+                else InputBar(
                     state = state,
                     colors = colors,
                     onMicClick = callbacks.onMicClick,
@@ -345,18 +371,7 @@ fun VoiceAssistantOverlay(
                     onInputActivate = callbacks.onInputActivate,
                     onInputDeactivate = callbacks.onInputDeactivate,
                     questionPending = pendingQuestion != null,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragStart = { pillDragDy = 0f },
-                                onDragCancel = { pillDragDy = 0f },
-                                onDragEnd = {
-                                    if (pillDragDy > dismissThresholdPx) callbacks.onDismiss()
-                                    pillDragDy = 0f
-                                },
-                            ) { _, dragAmount -> pillDragDy += dragAmount }
-                        }
+                    modifier = pill,
                 )
             }
         }
@@ -439,7 +454,7 @@ private fun ResumeChip(
 
 /** The pill shows the voice ribbon instead of the text field. A pending question always gets the field. */
 private fun showsWave(state: VoiceAssistantState, questionPending: Boolean): Boolean =
-    !questionPending && (state.isListening || (state.isGeminiLiveSession && (state.isProcessing || state.isResponding)))
+    !questionPending && state.isListening
 
 /**
  * Resume and Cancel for a paused on-device run, centred on top of the prompt box.
@@ -523,6 +538,18 @@ private fun AuraButtonTip(text: String, key: Any) {
 }
 
 private const val TIP_MS = 3_500L
+
+/** A Gemini Live call in the prompt box's place, on the same glass. */
+@Composable
+private fun CallPill(call: com.aura.aura_ui.voice.live.LiveCall, colors: OverlayColorScheme, onEnd: () -> Unit, onType: () -> Unit, modifier: Modifier) {
+    val state by call.state.collectAsState()
+    val level by call.level.collectAsState()
+    Surface(modifier.fillMaxWidth(), RoundedCornerShape(percent = 50), colors.inputBarBackground, border = BorderStroke(1.dp, colors.edge), shadowElevation = 8.dp) {
+        CompositionLocalProvider(LocalAura provides overlayColors(rememberOverlayDark())) {
+            CallBar(state, { level }, call, onEnd, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), onType)
+        }
+    }
+}
 
 /**
  * Bottom Input Bar (Compact Floating Pill)
@@ -610,12 +637,8 @@ private fun InputBar(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
                 ) {
-                    VoiceWaveformVisualizer(
-                        // The user's voice only: AURA's playback must not move it.
-                        amplitude = if (state.isListening) state.audioAmplitude else 0f,
-                        ink = colors.textPrimary,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    // The user's voice only: AURA's playback must not move it.
+                    VoiceRibbon({ if (state.isListening) state.audioAmplitude else 0f }, colors.textPrimary, 48.dp)
                     // Phase verb shown beneath the waveform.
                     // LISTENING with no transcript → empty: the waveform animation already
                     // communicates listening state; showing "Listening" alongside the mic
@@ -646,6 +669,7 @@ private fun InputBar(
                 }
             } else {
                 val focusRequester = remember { FocusRequester() }
+                var hadFocus by remember { mutableStateOf(false) }
                 val keyboard = LocalSoftwareKeyboardController.current
                 // The host overlay window is FLAG_NOT_FOCUSABLE by default, so the IME
                 // can't attach until the input is activated. Once the service flips the
@@ -673,7 +697,12 @@ private fun InputBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
-                            .onFocusChanged { if (!it.isFocused && state.inputActive) onInputDeactivate() },
+                            // Losing focus ends typing. A field that just came in place of the call bar also
+                            // reports "not focused", before it had any.
+                            .onFocusChanged {
+                                if (hadFocus && !it.isFocused && state.inputActive) onInputDeactivate()
+                                hadFocus = it.isFocused
+                            },
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
@@ -727,7 +756,7 @@ private fun InputBar(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
-                        if (state.isGeminiLiveSession || state.isListening) {
+                        if (state.isListening) {
                             hapticFeedback(AuraHapticType.RECORDING_STOP)
                         } else {
                             hapticFeedback(AuraHapticType.RECORDING_START)
@@ -769,84 +798,6 @@ private fun InputBar(
 // ============================================================================
 // NEW COMPONENTS
 // ============================================================================
-
-/**
- * The voice as a ribbon in [ink]: three sine strands that breathe with the mic level and drift
- * sideways, tapering to nothing at both ends. Calm and nearly flat in silence.
- *
- * - Contract: [amplitude] is linear RMS as a fraction of full scale (0..1), the scale every
- *   capture path reports. Pass 0 when not listening.
- * - Why dB: speech RMS sits around 0.01..0.2 of full scale, so a linear height would barely move.
- *   [waveLevel] maps [WAVE_FLOOR_DB]..[WAVE_CEIL_DB] onto 0..1, and the floor keeps room noise still.
- * - Why the level is smoothed: raw mic levels jump every 40 ms; a spring makes the ribbon swell
- *   and settle like a voice instead of flickering.
- */
-@Composable
-private fun VoiceWaveformVisualizer(
-    amplitude: Float,
-    ink: Color,
-    modifier: Modifier = Modifier,
-) {
-    val level by animateFloatAsState(
-        targetValue = waveLevel(amplitude),
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 120f),
-        label = "waveLevel",
-    )
-    val drift = rememberInfiniteTransition(label = "waveDrift")
-    val phase by drift.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(WAVE_PERIOD_MS, easing = LinearEasing)),
-        label = "wavePhase",
-    )
-    Canvas(
-        modifier = modifier
-            .height(48.dp)
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-    ) {
-        val midY = size.height / 2f
-        val maxA = size.height * 0.42f
-        val baseA = size.height * 0.04f
-        WAVE_STRANDS.forEach { (freq, speed, alpha) ->
-            val path = Path()
-            val a = baseA + maxA * level
-            var x = 0f
-            while (x <= size.width) {
-                val t = x / size.width
-                val taper = kotlin.math.sin(Math.PI * t).toFloat()
-                val y = midY + a * taper * kotlin.math.sin(t * freq * 2 * Math.PI + phase * speed).toFloat()
-                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
-                x += 3f
-            }
-            drawPath(path, ink.copy(alpha = alpha), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-        }
-    }
-}
-
-/** Linear RMS (0..1 of full scale) → 0..1 on a dB scale; 0 below the noise floor. */
-private fun waveLevel(rms: Float): Float {
-    if (rms <= 0f) return 0f
-    val db = 20f * kotlin.math.log10(rms)
-    return ((db - WAVE_FLOOR_DB) / (WAVE_CEIL_DB - WAVE_FLOOR_DB)).coerceIn(0f, 1f)
-}
-
-/** Each strand: cycles across the width, drift speed, opacity. */
-private val WAVE_STRANDS = listOf(Triple(1.5f, 1f, 0.95f), Triple(2.2f, -1.4f, 0.5f), Triple(3.1f, 2f, 0.28f))
-private const val WAVE_PERIOD_MS = 2_400
-
-/** Below this the mic is treated as silence. Raise it if room noise moves the ribbon. */
-private const val WAVE_FLOOR_DB = -48f
-
-/** Full height. Lower it if normal speech never reaches the top. */
-private const val WAVE_CEIL_DB = -12f
-
-
-
-
-
-
-
 
 // ============================================================================
 // PREVIEW

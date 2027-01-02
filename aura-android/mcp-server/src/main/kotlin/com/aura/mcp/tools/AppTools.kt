@@ -3,6 +3,7 @@ package com.aura.mcp.tools
 import com.aura.mcp.bridge.DeepLinkBridge
 import com.aura.mcp.bridge.DeviceBridge
 import com.aura.mcp.bridge.UiTreeBridge
+import com.aura.mcp.bridge.WriteResult
 import com.aura.mcp.cache.PerceptionCache
 import com.aura.mcp.server.ResourceRequired
 import com.aura.mcp.server.scopedTool
@@ -184,24 +185,19 @@ private fun Server.registerLookupApp(bridge: DeviceBridge) {
 private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: PerceptionCache, uiTreeBridge: UiTreeBridge?) {
     scopedTool(
         name = "type_text",
-        // Cut: the works-in-every-app / keyboard_not_enabled paragraph (Doctrine typing_anywhere)
-        // and the refused-content list (Doctrine safety_blocks). Kept the two things only this
-        // tool knows: a search BAR som_id is auto-tapped, and a hidden keyboard is not a failure.
-        description = "Type text into a field. Pass the field's som_id to type there; omit it to type into the " +
-            "focused field. If the som_id is a search bar that opens a separate search screen, this " +
+        // The keyboard being off is explained by the error itself, so it costs nothing until it happens.
+        description = "Make a field hold exactly this text, replacing what is there; on a new line after press_enter it adds " +
+            "to it. edit_text changes part of it. " +
+            "If the som_id is a search bar that opens a separate search screen, this " +
             "opens it and types there. After a search box or address bar, call press_enter. In fields " +
             "that show suggestions as you type (recipients, people, places), tap the matching " +
-            "suggestion — typed text alone does not count. A hidden keyboard afterwards is normal. " +
-            "Works in apps without a standard text field via the AURA Keyboard; error " +
-            "keyboard_not_enabled means the user must turn it on in Settings — tell them, do not " +
-            "retry.",
+            "suggestion — typed text alone does not count.",
         inputSchema = ToolSchema(
             properties = JsonObject(
                 mapOf(
                     "text" to stringSchema("Text to type into the field"),
                     "som_id" to numberSchema(
-                        "Optional: som_id of the target field from the latest screen. When given, types " +
-                            "into that exact field; when omitted, types into the currently focused field.",
+                        "The field, from the latest screen; omit for the focused one",
                     ),
                 ),
             ),
@@ -213,14 +209,15 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
         if (text == null) {
             errorResult("type_text requires 'text' argument")
         } else {
-            val ok = if (somId != null) {
-                when (val res = perceptionCache.resolveForGesture(somId)) {
+            val at = somId?.let {
+                when (val res = perceptionCache.resolveForGesture(it)) {
                     is SomResolveOutcome.Error -> return@scopedTool res.result
-                    is SomResolveOutcome.Coords -> bridge.typeTextAt(text, res.x, res.y)
+                    is SomResolveOutcome.Coords -> res
                 }
-            } else {
-                bridge.typeText(text)
             }
+            val typed = typeWhole(bridge, text, at?.x, at?.y, continueLine = true)
+            if (typed?.result == WriteResult.STOPPED) return@scopedTool notWritten(WriteResult.STOPPED, null)
+            val ok = typed != null || (if (at != null) bridge.typeTextAt(text, at.x, at.y) else bridge.typeText(text))
             // Decision-time reinforcement (logged Gmail run: typed the recipient,
             // then re-tapped fields instead of committing the suggestion): the
             // hint rides the result the model reads while deciding its next call.
@@ -229,7 +226,7 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
             // text that was never typed.
             // Read back what the field holds: a PIN box that keeps 4 digits, a phone field that
             // reformats, or a keyboard that appended to old text all "typed fine" otherwise.
-            val now = if (ok && uiTreeBridge != null) {
+            val now = typed?.holds ?: if (ok && uiTreeBridge != null) {
                 LiveScreen.fieldText(uiTreeBridge, somId?.let { perceptionCache.boundsFor(it) }, text)
             } else {
                 null
@@ -237,12 +234,13 @@ private fun Server.registerTypeText(bridge: DeviceBridge, perceptionCache: Perce
             val readBack = buildMap {
                 if (now != null && now.isNotEmpty() && !LiveScreen.masked(now)) {
                     put("field_text", now.take(MAX_READ_BACK))
-                    if (now != text) {
+                    if (typed?.let { !holds(now, it.expected) } ?: (now != text)) {
                         put("mismatch", "true")
                         put("hint", "The field now holds \"${now.take(MAX_READ_BACK)}\", not exactly what you typed: " +
                             "it may cut, format or add to input. Check that this is acceptable before continuing.")
                     }
                 }
+                typed?.replaced?.let { put("replaced", it.take(MAX_READ_BACK)) }
             }
             jsonOk(
                 ok,

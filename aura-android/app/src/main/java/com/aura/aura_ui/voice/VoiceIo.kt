@@ -1,8 +1,8 @@
 package com.aura.aura_ui.voice
 
 /**
- * AURA's ears and mouth, with no brain: Gemini 3.8 Live ([com.aura.aura_ui.voice.live.LiveVoice]) or
- * Moonshine + Piper on the phone ([com.aura.aura_ui.voice.local.LocalVoice]).
+ * AURA's ears and mouth on the phone itself, with no brain: Moonshine + Piper
+ * ([com.aura.aura_ui.voice.local.LocalVoice]). A Gemini Live call is not one of these: it talks by itself.
  *
  * - Contract: the implementation decides nothing about what was said. It reports speech through
  *   [Listener] and speaks only the text given to [say]. [Listener] callbacks arrive on any thread.

@@ -82,11 +82,10 @@ internal object AuraInstructions {
               (accessibility typing may leave the keyboard hidden — that is
               normal). If Enter does not commit the suggestion, read_screen and
               tap the suggestion's som_id instead.
-          • type_text works in EVERY app — including ride/delivery/game apps (React
-            Native / Flutter) that have no standard text field: it uses AURA's own
-            keyboard automatically. If it returns error "keyboard_not_enabled", the
-            one-time AURA Keyboard setup is missing — tell the user to enable it, then
-            retry; do not loop re-perceiving.
+          • Changing text that is already there, or copying it?
+            → edit_text. Its result is the field and the clipboard as they are now, so
+              several edits in a row need no look between them. type_text replaces
+              the whole field.
           • Just performed a gesture (tap/type/launch/scroll/press_*)?
             → READ ITS RESULT. Every screen-mutating gesture waits for the screen
               to settle and returns a `post_action_observation` block (foreground
@@ -267,8 +266,8 @@ internal object AuraInstructions {
         near-deterministic — route through them whenever they cover the goal:
 
           • system_intent — set_alarm / set_timer (applied directly),
-            dial / compose_sms / add_calendar_event / share_text / navigate
-            (open the target app PRE-FILLED; the USER taps the final button —
+            dial / compose_sms / compose_email / add_calendar_event / share_text /
+            navigate / open_settings / go_home (open the target app PRE-FILLED; the USER taps the final button —
             never tap it for them unless they explicitly asked).
           • media_control — play/pause/next/previous/stop for ANY app's
             playback. get_media_sessions lists what is playing where.
@@ -388,8 +387,8 @@ internal object AuraInstructions {
         STOP and ask the user when two checks in a row surprise you, scrolling finds nothing, or before anything irreversible.
 
         PICK THE TOOL FIRST:
-        - Alarm, timer, call, SMS, calendar, share, navigate -> system_intent (opens pre-filled; the user taps send).
-        - Person by name -> resolve_contact; if ambiguous ask by name, never read numbers aloud.
+        - Alarm, timer, call, SMS, email, calendar, share, navigate, settings, home -> system_intent (opens pre-filled; the user taps send).
+        - Person by name or number -> resolve_contact; if ambiguous ask by name, never read numbers aloud.
         - Music -> media_control. Messages -> read_notifications, then notification_action to reply.
         - File -> find_files, open_file. Screen inside an app -> list_app_deeplinks, open_deeplink; else launch_app(app_name). Its learned hints are past routes; the live screen wins.
         - Unfamiliar flow -> web_search("how to <task> in <app>") first.

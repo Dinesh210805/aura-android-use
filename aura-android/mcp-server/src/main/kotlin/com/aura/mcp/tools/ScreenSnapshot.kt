@@ -12,36 +12,18 @@ import com.aura.mcp.bridge.UiTreeBridge
  *   Does not settle: the caller reads only once the screen has been quiet.
  * - Fails: null when the bridge answers `ok = false` (accessibility off) or throws.
  * - Why it lives here: the helpers it reuses are `internal` to `:mcp-server`, and `:app` (the
- *   agentcore screen ledger) can't name [ScreenSignature], so [Snapshot] carries plain keys.
+ *   agentcore screen ledger) can't name [ScreenSignature], so [ScreenRead] carries plain keys.
  * - Change together: the `render` arguments in `registerReadScreenTool`, so both texts match.
  */
 object ScreenSnapshot {
 
-    /**
-     * One screen as read.
-     * - [contentKey] equal ⇒ nothing visible changed; [layoutKey] equal ⇒ same screen, data may
-     *   differ. Both mean nothing when [blind] (WebView, game, canvas): compare by [pkg] instead.
-     */
-    data class Snapshot(
-        val pkg: String,
-        val text: String,
-        val contentKey: Long,
-        val layoutKey: Long,
-        val blind: Boolean,
-        /**
-         * Every element's box, label and flags as a `ScreenFrame` JSON (`{"w","h","e":[[x1,y1,x2,y2,label,flags,class]…]}`),
-         * for drawing the screen as a picture. Empty when there are no elements.
-         */
-        val frame: String = "",
-    )
-
-    suspend fun read(bridge: UiTreeBridge): Snapshot? {
+    suspend fun read(bridge: UiTreeBridge): ScreenRead? {
         val tree = runCatching { bridge.snapshot() }.getOrNull()?.takeIf { it.ok } ?: return null
         return of(tree.payloadJson)
     }
 
     /** Pure: the snapshot of one tree payload. */
-    internal fun of(payloadJson: String): Snapshot {
+    internal fun of(payloadJson: String): ScreenRead {
         val signature = ScreenSignature.of(payloadJson)
         val elements = UiTreeToElements.extract(payloadJson, minElements = 1)
         val meta = ScreenFrame.metaOf(payloadJson)
@@ -61,7 +43,7 @@ object ScreenSnapshot {
             ),
             offscreen = ScreenText.offscreen(payloadJson),
         )?.text
-        return Snapshot(
+        return ScreenRead(
             pkg = pkg,
             text = text ?: "SEEN: $pkg | (no readable elements)",
             contentKey = signature.content,

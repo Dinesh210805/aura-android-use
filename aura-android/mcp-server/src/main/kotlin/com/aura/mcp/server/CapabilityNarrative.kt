@@ -54,7 +54,7 @@ object CapabilityNarrative {
         Family(
             id = "screen_control",
             tools = setOf(
-                "tap", "swipe", "type_text", "press_enter", "scroll", "press_key",
+                "tap", "swipe", "type_text", "edit_text", "press_enter", "scroll", "press_key",
                 "set_value", "run_steps", "clipboard",
             ),
             sentence = "operate any app on the phone by looking at the screen and acting on " +

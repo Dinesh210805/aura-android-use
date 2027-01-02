@@ -4,6 +4,7 @@ import com.aura.mcp.bridge.BBox
 import com.aura.mcp.bridge.DetectedElement
 import com.aura.mcp.bridge.DeviceBridge
 import com.aura.mcp.bridge.UiTreeBridge
+import com.aura.mcp.bridge.WriteResult
 import com.aura.mcp.cache.PerceptionCache
 import com.aura.mcp.server.ActionGuard
 import com.aura.mcp.server.SensitivePolicy
@@ -73,14 +74,16 @@ private fun Server.registerSetValue(bridge: DeviceBridge, perceptionCache: Perce
             ?: return@scopedTool errorResult("set_value requires a numeric 'som_id' from the latest screen")
         val value = request.arguments?.stringArg("value")
             ?: return@scopedTool errorResult("set_value requires 'value'")
-        val coords = when (val res = perceptionCache.resolveForGesture(somId)) {
-            is SomResolveOutcome.Error -> return@scopedTool res.result
-            is SomResolveOutcome.Coords -> res
-        }
         val seen = perceptionCache.previous().first
         val element = seen.firstOrNull { it.somId == somId }
             ?: return@scopedTool errorResult("som_id $somId is not on your latest look. Call read_screen again.")
         val toggle = toggleFor(element, seen)
+        // Before its place is worked out: the app moves when the keyboard goes.
+        if (toggle != null) bridge.closeKeyboard()
+        val coords = when (val res = perceptionCache.resolveForGesture(somId)) {
+            is SomResolveOutcome.Error -> return@scopedTool res.result
+            is SomResolveOutcome.Coords -> res
+        }
         when {
             toggle != null -> setToggle(bridge, uiTreeBridge, somId, coords, toggle, value)
             element.editable -> setText(bridge, uiTreeBridge, somId, coords, element.bbox, value)
@@ -150,10 +153,12 @@ private suspend fun setText(
     box: BBox,
     value: String,
 ): CallToolResult {
-    if (!bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
-    val now = LiveScreen.fieldText(uiTreeBridge, box, value)
+    val typed = typeWhole(bridge, value, at.x, at.y)
+    if (typed?.result == WriteResult.STOPPED) return notWritten(WriteResult.STOPPED, null)
+    if (typed == null && !bridge.typeTextAt(value, at.x, at.y)) return errorResult("No editable field at som_id $somId accepted the text.")
+    val now = typed?.holds ?: LiveScreen.fieldText(uiTreeBridge, box, value)
     return when {
-        now == value || (now != null && LiveScreen.masked(now)) ->
+        now == value || (typed != null && now != null && holds(now, value)) || (now != null && LiveScreen.masked(now)) ->
             jsonOk(true, mapOf("action" to "set_value", "som_id" to "$somId", "value" to value))
         // Typed, but the field could not be found again: say so rather than claim it was checked.
         now == null -> jsonOk(
@@ -271,7 +276,7 @@ private fun Server.registerRunSteps() {
 }
 
 /** What a batch may contain: actions on the current screen. No looks, no batches, no app-level jumps. */
-internal val STEP_TOOLS = listOf("tap", "type_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
+internal val STEP_TOOLS = listOf("tap", "type_text", "edit_text", "set_value", "press_enter", "press_key", "scroll", "swipe", "wait_for")
 
 private const val MAX_STEPS = 8
 private const val BATCH_BUDGET_MS = 60_000L
@@ -310,7 +315,7 @@ private fun Server.registerClipboard(bridge: DeviceBridge) {
                             "read it from the background on this phone.",
                     )
                 // The same screen a write gets: a copied code, password or card must not leave the phone.
-                when (val decision = SensitivePolicy.screen(text)) {
+                when (val decision = SensitivePolicy.screenText(text)) {
                     is SensitivePolicy.Decision.Block -> errorResult(decision.message)
                     else -> jsonOk(true, mapOf("action" to "clipboard_read", "text" to text.take(MAX_CLIP)))
                 }

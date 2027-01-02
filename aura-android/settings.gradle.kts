@@ -27,3 +27,7 @@ dependencyResolutionManagement {
 rootProject.name = "aura_ui"
 include(":app")
 include(":mcp-server")
+include(":mcp-contract")
+include(":agent-core")
+include(":desktop")
+include(":desktop:installer")

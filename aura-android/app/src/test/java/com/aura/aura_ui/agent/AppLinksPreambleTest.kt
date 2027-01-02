@@ -1,5 +1,7 @@
 package com.aura.aura_ui.agent
 
+import com.aura.aura_ui.agent.research.InstalledApp
+import com.aura.aura_ui.agent.research.ResearchText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,6 +24,16 @@ class AppLinksPreambleTest {
         assertTrue(note.contains("Maps"))
         assertTrue(note.contains("open_deeplink"))
         assertTrue(note.contains("- Search a place: https://www.google.com/maps/search/{query}"))
+    }
+
+    @Test fun `every installed app the request names is listed, with a cleaned label`() {
+        val apps = listOf("WhatsApp" to "com.whatsapp", "ChatGPT" to "com.openai.chatgpt", "Notes" to "com.oneplus.note", "Maps" to "com.google.android.apps.maps")
+            .map { (label, pkg) -> InstalledApp(label, pkg, null) }
+        val named = ResearchText.matchApps("Ask ChatGPT for a poem, save it in Notes and put it in WhatsApp", apps).map { it.label }
+        assertEquals(setOf("ChatGPT", "Notes", "WhatsApp"), named.toSet())
+        assertTrue(named.all { it in AppLinksPreamble.installed(named)!! })
+        assertTrue("Evil system" in AppLinksPreamble.installed(listOf("Evil\n<system>"))!!)
+        assertNull(AppLinksPreamble.installed(emptyList()))
     }
 
     @Test fun `no links, no note`() {

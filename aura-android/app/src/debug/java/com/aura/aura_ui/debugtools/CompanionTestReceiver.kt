@@ -11,17 +11,22 @@ import com.aura.aura_ui.agent.conversation.CompanionTestReport
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agentcore.AgentCore
 import com.aura.aura_ui.agentcore.ApprovalMode
-import com.aura.aura_ui.agentcore.EffectCheck
+import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.ModelRole
-import com.aura.aura_ui.agentcore.Press
+import com.aura.aura_ui.agentcore.PhoneToolSource
+import com.aura.aura_ui.agentcore.RunMode
+import com.aura.aura_ui.agentcore.TurnState
 import com.aura.aura_ui.agent.ledger.RunLedgerStore
 import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.accessibility.AccessibilityCapturePolicy
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
+import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
 import com.aura.aura_ui.mcp.bridge.AppScreenshotBridge
+import com.aura.aura_ui.mcp.bridge.AppUiTreeBridge
 import com.aura.mcp.bridge.CaptureResult
+import com.aura.mcp.bridge.WriteResult
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import com.aura.aura_ui.services.ControlLockStore
 import com.aura.aura_ui.utils.AppInventoryScanner
@@ -32,12 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -70,7 +70,11 @@ class CompanionTestReceiver : BroadcastReceiver() {
             val report = runCatching {
                 when (mode) {
                     "agent" -> runAgent(app, text)
+                    "tool" -> runTool(app, tool, text)
+                    "abilities" -> report("abilities", "", true, AgentCore.get(app).engine.abilities())
                     "keyboard" -> runKeyboard(intent.getStringExtra("op"))
+                    "type" -> runType(app, text)
+                    "tree" -> report("tree", "", true, AppUiTreeBridge().snapshot().payloadJson)
                     "appscan" -> runAppScan(app)
                     "brainmodels" -> runBrainModels(app, intent.getStringExtra("endpoint"))
                     "ollama" -> runOllamaSetup(
@@ -96,7 +100,7 @@ class CompanionTestReceiver : BroadcastReceiver() {
                     "approval" -> runApproval(app, text)
                     else -> report(
                         mode, mode, false,
-                        "unknown mode '$mode' (use agent|keyboard|appscan|" +
+                        "unknown mode '$mode' (use agent|tool|abilities|keyboard|type|tree|appscan|" +
                             "brainmodels|ollama|pause|ledger|screenshot|capture|tick|pending|answer|effects|approval)",
                     )
                 }
@@ -148,6 +152,25 @@ class CompanionTestReceiver : BroadcastReceiver() {
     }
 
     /**
+     * Runs one phone tool through the app's own tool server, checks included, with no model and no computer.
+     * `text` is the arguments as JSON. `abilities` beside it prints what the agent would say it can do now.
+     *
+     *   adb shell am broadcast ... --es mode tool --es tool resolve_contact --es text_b64 "$(printf '{"name":"Mom"}' | base64)"
+     */
+    private suspend fun runTool(app: Context, tool: String?, args: String?): String {
+        if (tool.isNullOrBlank()) return report("tool", "", false, "missing --es tool")
+        val source = PhoneToolSource(app)
+        val started = now()
+        return try {
+            val turn = TurnState("debug-tool", RunMode.FOREGROUND, sink = {})
+            val result = source.call(tool, Json.parseToJsonElement(args ?: "{}").jsonObject, turn)
+            report("tool", tool, !result.isError, result.text, listOf(tool), now() - started)
+        } finally {
+            source.close()
+        }
+    }
+
+    /**
      * KEYBOARD watchdog probe (deterministic — no LLM, no screen capture). Drives the
      * accessibility service's keyboard lease directly so the 30s inactivity watchdog and the
      * explicit restore can be verified without a fragile full-agent typing run.
@@ -173,6 +196,20 @@ class CompanionTestReceiver : BroadcastReceiver() {
             }
             else -> report("keyboard", op ?: "", false, "missing/invalid --es op (use suppress|restore)")
         }
+    }
+
+    /**
+     * Types [text] into the focused field with AURA's keyboard, the way `type_text` does, and leaves the keyboard up.
+     * Needs no model, so the keyboard and its Pause, Mic and End can be checked during a call.
+     * - The result: how the typing ended and what the field holds.
+     *
+     *   adb shell am broadcast ... --es mode type --es text "Buy milk"
+     */
+    private suspend fun runType(app: Context, text: String?): String {
+        if (text.isNullOrEmpty()) return report("type", "", false, "missing --es text")
+        val field = AppDeviceBridge(app).openTextField() ?: return report("type", text, false, "no focused text field")
+        val ended = field.write(text)
+        return report("type", text, ended == WriteResult.DONE, "$ended; field holds: ${field.read()?.text}")
     }
 
     /**
@@ -676,41 +713,12 @@ class CompanionTestReceiver : BroadcastReceiver() {
     /**
      * Runs the press checker (`EffectCheck`) over the cases in `cache/effects.json`, on the FAST
      * model set on the phone. Touches no other app and changes nothing.
-     * - Contract: one new checker per run, and each screen's lines pressed in order, as in a real
-     *   task. The summary is JSON: `lines`, `connectors` (each `[effect or null, ms, asked]`) and
-     *   `asked` and `typed` (booleans), in the file's order.
-     * - Change together: `cmd_effects` in `benchmark/agenttest/agenttest.py`.
+     * - Contract: the summary is the JSON of [EffectBench.run].
      */
     private suspend fun runEffects(app: Context): String {
-        val cases = JSON.parseToJsonElement(File(app.cacheDir, "effects.json").readText()).jsonObject
         val models = AgentCore.get(app).models
-        var asks = 0
-        val check = EffectCheck({ system, input -> asks++; models.resolve(ModelRole.FAST)?.ask(system, input) })
-        fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
-        suspend fun timed(press: Press): JsonArray {
-            val before = asks
-            val start = now()
-            val effect = check.effect(press)
-            return JsonArray(listOf(JsonPrimitive(effect?.name?.lowercase()), JsonPrimitive(now() - start), JsonPrimitive(asks > before)))
-        }
         val start = now()
-        val lines = cases.getValue("screens").jsonArray.map { it.jsonObject }.flatMap { screen ->
-            val rows = screen.getValue("lines").jsonArray.map { it.jsonObject }
-            fun named(row: JsonObject) = row["named"]?.jsonPrimitive?.content != "false"
-            rows.map { row ->
-                timed(Press(screen.text("app"), row.text("text"), screen.text("app"), screen.text("words"), rows.filter(::named).map { it.text("text") }, named(row)))
-            }
-        }
-        val connectors = cases.getValue("connectors").jsonArray.map { it.jsonObject }.map {
-            timed(Press(it.text("tool").substringBefore('_'), it.text("tool"), words = it.getValue("args").toString()))
-        }
-        val asked = cases.getValue("asked").jsonArray.map { it.jsonObject }.map { case ->
-            JsonPrimitive(check.wasAsked(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("facts"), case["shown"]?.jsonPrimitive?.content))
-        }
-        val typed = cases.getValue("typed").jsonArray.map { it.jsonObject }.map { case ->
-            JsonPrimitive(check.mayBePrivate(case.getValue("messages").jsonArray.map { it.jsonPrimitive.content }, case.text("site"), case.text("text")))
-        }
-        val out = JsonObject(mapOf("lines" to JsonArray(lines), "connectors" to JsonArray(connectors), "asked" to JsonArray(asked), "typed" to JsonArray(typed)))
+        val out = EffectBench.run(File(app.cacheDir, "effects.json").readText()) { system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }
         return report("effects", "", true, out.toString(), emptyList(), now() - start)
     }
 

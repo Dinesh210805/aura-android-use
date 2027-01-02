@@ -68,6 +68,17 @@ class CustomEndpointStoreTest {
     }
 
     @Test
+    fun `the saved address of a local server takes the built-in's place`() {
+        val s = store("ce_ollama")
+        s.upsert(LlmEndpointCatalog.builtinById(LlmEndpointCatalog.OLLAMA_ID)!!.copy(baseUrl = "http://192.168.1.9:11434"))
+        val all = s.allEndpoints()
+        assertEquals(LlmEndpointCatalog.BUILTINS.map { it.id }, all.map { it.id })
+        val ollama = all.first { it.id == LlmEndpointCatalog.OLLAMA_ID }
+        assertEquals("http://192.168.1.9:11434", ollama.baseUrl)
+        assertEquals("a built-in provider offers no Remove", true, ollama.isBuiltIn)
+    }
+
+    @Test
     fun `newCustomId is namespaced and slugged`() {
         assertEquals("custom:my-server", CustomEndpointStore.newCustomId("My Server!"))
     }

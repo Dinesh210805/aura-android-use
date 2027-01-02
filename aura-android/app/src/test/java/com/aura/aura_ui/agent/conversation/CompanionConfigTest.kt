@@ -2,11 +2,13 @@ package com.aura.aura_ui.agent.conversation
 
 import android.content.Context
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.FakeKeystore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -15,6 +17,8 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class CompanionConfigTest {
     private val ctx: Context = RuntimeEnvironment.getApplication()
+
+    @Before fun keystore() = FakeKeystore.install()
 
     @Test fun `companion is disabled by default`() {
         assertFalse(CompanionConfig(ctx).enabled)
@@ -36,6 +40,6 @@ class CompanionConfigTest {
     }
 
     @Test fun `default voice is Achird`() {
-        assertEquals("Achird", CompanionConfig(ctx).voice())
+        assertEquals("Achird", CompanionConfig(ctx).calls.voice)
     }
 }

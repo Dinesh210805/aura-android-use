@@ -62,6 +62,7 @@ import com.aura.aura_ui.presentation.components.MonoSectionLabel
 import com.aura.aura_ui.presentation.components.MonoSegmented
 import com.aura.aura_ui.presentation.components.MonoTopBar
 import com.aura.aura_ui.presentation.components.rememberMonoScheme
+import com.aura.aura_ui.presentation.screens.settings.LiveModelSection
 import com.aura.aura_ui.presentation.utils.AuraHapticType
 import com.aura.aura_ui.presentation.utils.rememberHapticFeedback
 import com.aura.aura_ui.ui.theme.Mono
@@ -69,43 +70,18 @@ import com.aura.aura_ui.ui.theme.MonoScheme
 import com.aura.aura_ui.voice.GeminiVoicePreview
 import com.aura.aura_ui.voice.LocalVoiceModels
 import com.aura.aura_ui.voice.LocalVoices
+import com.aura.aura_ui.voice.live.LiveVoices
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 private const val PREFS_NAME = "aura_voice_settings"
 private const val KEY_SELECTED_VOICE = "selected_voice_id"
-private const val KEY_GEMINI_LIVE_VOICE = "gemini_live_voice"
-private const val DEFAULT_GEMINI_VOICE = "Achird"
-
-/**
- * Gemini Live prebuilt voices. There is no ListVoices API — the set is a fixed enum
- * (`PrebuiltVoiceConfig.voice_name`) documented at ai.google.dev/gemini-api/docs/live-api, so it is
- * maintained by hand. [description] is null where Google gives no character note.
- */
-private data class GeminiVoice(val name: String, val description: String? = null)
-
-private val GEMINI_LIVE_VOICES = listOf(
-    GeminiVoice("Achird", "Casual & friendly"),
-    GeminiVoice("Charon", "Deep & authoritative"),
-    GeminiVoice("Fenrir", "Expressive & animated"),
-    GeminiVoice("Puck", "Upbeat & bright"),
-    GeminiVoice("Gacrux", "Mature & measured"),
-    GeminiVoice("Zubenelgenubi", "Relaxed & casual"),
-    GeminiVoice("Aoede", "Bright & clear"),
-    GeminiVoice("Kore", "Firm & confident"),
-    GeminiVoice("Schedar", "Even & composed"),
-    GeminiVoice("Pulcherrima", "Forward & expressive"),
-) + listOf(
-    "Zephyr", "Leda", "Orus", "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
-    "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar", "Alnilam", "Vindemiatrix",
-    "Sadachbia", "Sadaltager", "Sulafat",
-).map { GeminiVoice(it) }
 
 /**
  * Voice settings, split by engine: on-device (Moonshine recognition + Piper voices) and Gemini Live.
  *
- * - Reads/Writes: prefs `aura_voice_settings` keys `selected_voice_id`, `gemini_live_voice`.
+ * - Reads/Writes: prefs `aura_voice_settings` key `selected_voice_id`, and `CallSettings` (the Live model and voice).
  * - Why the tab opens on the active mode: the mode switch itself lives on the Companion screen;
  *   this screen only configures each engine.
  */
@@ -334,9 +310,8 @@ private fun ConfirmDeleteDialog(name: String, approxMb: Int, onDismiss: () -> Un
 private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
     val context = LocalContext.current
     val haptic = rememberHapticFeedback()
-    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
-    var selected by remember { mutableStateOf(companion.voice()) }
-    val selectedVoice = GEMINI_LIVE_VOICES.firstOrNull { it.name == selected }
+    var selected by remember { mutableStateOf(companion.calls.voice) }
+    val selectedVoice = LiveVoices.all.firstOrNull { it.name == selected }
     val apiKey = remember { companion.byokKey() }
     val scope = rememberCoroutineScope()
     var previewJob by remember { mutableStateOf<Job?>(null) }
@@ -374,10 +349,7 @@ private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
-            MonoSectionLabel("Model", scheme)
-            MonoCardGroup(scheme) {
-                LiveModelRow(scheme, Modifier.padding(16.dp))
-            }
+            LiveModelSection(companion.calls)
         }
         item {
             MonoSectionLabel("Voice", scheme)
@@ -385,7 +357,7 @@ private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = selected + (selectedVoice?.description?.let { " — $it" } ?: ""),
+                            text = selected + (selectedVoice?.note?.let { " — $it" } ?: ""),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             color = scheme.textPrimary,
                             modifier = Modifier.weight(1f),
@@ -410,10 +382,10 @@ private fun GeminiLiveTab(scheme: MonoScheme, companion: CompanionConfig) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        GEMINI_LIVE_VOICES.forEach { voice ->
+                        LiveVoices.all.forEach { voice ->
                             VoiceChip(voice.name, voice.name == selected, scheme) {
                                 haptic(AuraHapticType.LIGHT)
-                                prefs.edit().putString(KEY_GEMINI_LIVE_VOICE, voice.name).apply()
+                                companion.calls.voice = voice.name
                                 selected = voice.name
                                 preview(voice.name)
                             }
@@ -459,17 +431,4 @@ private fun Hint(text: String, scheme: MonoScheme) {
         color = scheme.textSecondary,
         modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
     )
-}
-
-/** The Live model, which is fixed: AURA's voice is tuned for Gemini 3.8 Live and nothing else. */
-@Composable
-private fun LiveModelRow(scheme: MonoScheme, modifier: Modifier = Modifier) {
-    Column(modifier) {
-        Text("Gemini 3.8 Live", style = MaterialTheme.typography.bodyLarge, color = scheme.textPrimary)
-        Text(
-            "Speech in and out only; AURA's agent does the thinking.",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.textSecondary,
-        )
-    }
 }

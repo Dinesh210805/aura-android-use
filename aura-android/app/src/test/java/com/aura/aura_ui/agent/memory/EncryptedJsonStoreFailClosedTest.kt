@@ -1,6 +1,7 @@
 package com.aura.aura_ui.agent.memory
 
 import android.content.Context
+import com.aura.aura_ui.asStore
 import kotlinx.serialization.serializer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,7 +19,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class EncryptedJsonStoreFailClosedTest {
     private val ctx: Context = RuntimeEnvironment.getApplication()
-    private fun plain(name: String) = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
+    private fun plain(name: String) = ctx.getSharedPreferences(name, Context.MODE_PRIVATE).asStore()
 
     @Test fun `fail-closed store refuses to persist when unencrypted`() {
         val store = EncryptedJsonStore(plain("fc_refuse"), isEncrypted = false, failClosedWhenUnencrypted = true)

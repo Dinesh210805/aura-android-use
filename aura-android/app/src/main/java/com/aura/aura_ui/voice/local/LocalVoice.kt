@@ -45,7 +45,7 @@ class LocalVoice(
     )
     private val systemTts by lazy { AuraTTSManager(context.applicationContext) }
     private val useMoonshine = MoonshineStt.isAvailable(context)
-    private val mic = MicStream(context, scope, ::onMic)
+    private val mic = MicStream(context, scope, onChunk = ::onMic)
     private var recognizer: RecognizerEars? = null
 
     @Volatile override var listening = false

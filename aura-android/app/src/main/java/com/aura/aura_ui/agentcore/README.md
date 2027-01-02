@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-12-27.
+> **Last reviewed:** 2026-12-30.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -9,8 +9,8 @@ The new on-device chat agent for AURA: one Koog agent loop with threads, memory,
 tasks, connectors and a safety gate in front of every tool. The chat is the app's Home
 (`AuraRoutes.HOME` in `AuraAppShell.kt`).
 
-**One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and the voice companion
-(`AuraAgentPhoneRunner`) all run this agent; the last two through `AgentCore.runTask`. The loop under
+**One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and a Gemini Live call (`voice.live`
+in `:agent-core`, which hands its work to the overlay) all run this agent; the last two through `AgentCore.runTask`. The loop under
 `agent/` (`AuraAgent`) only resumes runs it started itself.
 
 **Hand-over to the overlay.** A chat turn does not drive the screen itself. The moment it asks
@@ -42,8 +42,8 @@ not simply answer. Ending a run moves its item to that moment, so a `/btw` or a 
 stays below it.
 
 **Pausing.** While a turn drives the screen it marks a local run in `ControlLockStore`, which
-arms pause-on-touch and shows the overlay's Pause pill. While the user holds the phone the loop
-waits instead of calling tools (up to 10 minutes, then it ends and "continue" picks it up).
+arms pause-on-touch and shows the overlay's Pause pill. A touch pauses it only once an on-device step has worked the screen (`ControlLockStore.screenDriven`, set by `ToolHub` just before each gesture and cleared only when the run ends); a turn that has only loaded the screen tools is not paused by a touch. The cursor and the muted microphone follow the same signal. While the user holds the phone the loop
+waits before it calls a tool or asks the model again (up to 10 minutes, then it ends and "continue" picks it up).
 `runTask` with `remember = false` (benchmark and eval tasks) runs in a thread of its own that is
 deleted afterwards.
 
@@ -72,68 +72,33 @@ files per day in `files/agentcore/traces/`, plus pictures:
 `files/agentcore/traces/` and `files/agentcore/screens/` are left out of cloud backup and device
 transfer (`backup_rules.xml`, `data_extraction_rules.xml`): they hold screen text and screenshots.
 
-The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt`). Its share button exports every log
+The Run log page draws them (`RunLogUi.kt`, `RunDetail.kt` in [`shared-ui/`](../../../../../../../../shared-ui/README.md)). Its share button exports every log
 file as a zip, and a run's page exports just that run (`RunExport` in `Telemetry.kt`). On a debug
 build, `adb exec-out run-as com.aura.aura_ui.feature.debug tar c files/agentcore/traces > traces.tar`
 also pulls the folder.
 
 ## Files
 
+The agent itself (loop, tools, approvals, memory, skills, schedules, connectors, run log) is in
+`:agent-core`, in the same package, so the desktop app runs the same code. Its files are listed in
+[`agent-core/README.md`](../../../../../../../../agent-core/README.md). This folder holds the Android side:
+the composition root, storage, the phone's tools and the screens. Names below that are not in this
+folder are there.
+
 | File | What it holds |
 |---|---|
-| `AgentCore.kt` | Composition root. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (catalog deep links for the named app, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
-| `AgentEngine.kt` | The loop. `runTurn()` returns a `Flow<AgentEvent>`; `steer()` adds a message to a running turn. With `stream` (the chat sets it) each request streams for display (`AgentEvent.Streaming`) and the reply is assembled from the frames, so the prompt and everything after it are the same as without; a broken stream is asked again without streaming. |
-| `AgentModels.kt` | Shared vocabulary: `ToolRisk`, `Origin`, `RunMode`, `AgentEvent`, `TurnLimits`. Pure Kotlin. |
-| `Cards.kt` | `ChatCard`: files, contacts and results, built by the hub from `find_files` and `resolve_contact` results, stored as `CARD` items. Pure Kotlin. |
-| `Approvals.kt` | The gate: refuse, ask or allow for every tool call, by mode (Ask, Auto, Bypass) and by what the call does outside the phone. `ApprovalCard` is the card's text, buttons and what an answer means. Pure Kotlin. |
-| `Untrusted.kt` | `TurnTaint` (what a turn has read, which memory and skill saving need), `SecretPatterns`, and `Fence` for untrusted text. |
-| `EffectCheck.kt` | `Effect` (what a press does outside the phone) and the check that asks the FAST model for it, from the words on the screen, in any language. Answers are kept in memory by place (an app, or a web page's address with its exact words) and control. Asked again every time: a control whose meaning depends on the screen ("OK"), one with no label, a connector action, and anything in a browser app. No usable answer is null, never "harmless". `wasAsked` says whether the user's own messages ask for a step; `mayBePrivate` whether text about to be typed into a website may be private. Measured by `benchmark/agenttest/effects.json`. |
-| `Presses.kt` | Turns a tool call into the `Press` the checker reads: a tap (and a control inside its target, where the finger lands), a swipe, Enter, typing onto something that is not a field, a web click, a notification button, a connector action. Pure Kotlin. `ToolHub` runs the check on every such call and writes it to the run log ("Press check"). |
-| `SeenLinks.kt` | The web links a chat was given, by the user or a tool result. `web_extract`, `browser_open`, `browser_tabs` and a deep link that lands in a browser open only these; a link AURA made up is refused, with no card. |
-| `ToolHub.kt` | Merges tool sources, runs each call through the gate, owns `load_toolset`, `ask_user`, `update_plan`, and `UserBroker`. |
-| `ToolSources.kt` | Where tools come from: the phone (`:mcp-server`, in process) and remote MCP connectors (`ConnectorStore`). A connector that lost its connection opens a new one (`Reconnecting`), and repeats a call only when the server says it forgot the session, because then nothing ran. One that does not list its tools within 10 s is left alone for 5 minutes. |
-| `ContextAssembler.kt` | System prompt (with the `TalkStyle` block the agent page picks; Balanced adds none), device context, stale-screen eviction, tool-output pruning, compaction (summarise the middle, keep the request and the tail verbatim), token budget. |
-| `RunLedger.kt` | The plot of a long run (request, plan, last actions, step and minutes), shown as one message from step 8; only the newest is kept. `HubTool` writes the actions, so steps inside `do_steps`, browser and connector actions count too. |
-| `ScreenHistory.kt` | Every screen a task went through, as a plain timeline `S1, S2, …`. Model reads (`record`) and silent reads (`passed`) share it; a model read of the screen AURA just recorded marks that entry read; a screen equal to an earlier one is linked (`S5 = S2`). Nothing is guessed when saving. Every phone action carries an optional `seen` argument (`PhoneToolSource.withSeen`): the model's one line about the screen it acts on. `HubTool.gated` strips it before the gate and the server and puts it on the newest entry (`annotate`); the run page shows it under the action as "Seen: …". It lasts for the whole chat: saved after every step to `files/agentcore/screens/<threadId>.json` (`ThreadStore.saveScreens`; at most 300 entries, 8,000 characters each, a sensitive app's screen without text or note), so a hand-over, a `/goal` turn or "continue" go on at `S4`; stuck detection still counts only the current task. Read back by `screens` (no query: this task's screens as `S3 · caption · note: …`; a query: matching lines across the chat as `S9: 3 Taxi  23.00`, earlier tasks marked, hidden screens never), `screen`, `screen_diff`; counts the model's distinct screens for stuck detection. |
-| `ScreenWatcher.kt` | Records the screens nobody read: from the turn's first phone call, after any accessibility event it waits for 350 ms of quiet (or 2 s of motion) and takes a `ScreenSnapshot` (`:mcp-server`), a full read that never moves the som_ids `tap` uses. At most 300 per turn. |
+| `AgentCore.kt` | Composition root; an `AppCore` (`:agent-core`) to the shared screens. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (which apps the request names are installed, their catalog deep links, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
+| `AgentCoreDatabase.kt` | The Room database over the agent's tables (declared in `ThreadStore.kt`, `Scheduler.kt`) and its migrations. |
+| `AndroidAgentPrefs.kt` | The log and screen-review settings, and loading `ui_words.txt`. |
+| `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |
+| `PhoneToolSource.kt` | The phone's own tools, from `:mcp-server` in process, and the lookups on the last screen read that approvals need. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |
-| `CodeBlocks.kt` | ``` fences in a reply (`blocks`) drawn monospace, scrolling sideways, each with its own copy button. |
+| `PhoneChat.kt` | The chat on the phone: `AgentChatScreen` puts the shared `ChatPage` ([`shared-ui/`](../../../../../../../../shared-ui/README.md)) behind a drawer, with the app marquee and the "Accessibility is off" notice. `ChatViewModel` keeps its state through a rotation and gives it the overlay and the account. |
+| `PhonePages.kt` | The shared agent pages (memory, skills, schedules, run logs, connectors) with the state this phone keeps for them: `AgentPagesViewModel` holds a `PagesState` through a rotation, plus the app maps and the "Screen review" row. |
 | `ReadAloud.kt` | The read-aloud button on each reply: one process-wide `AuraTTSManager` in the voice from Voice settings, warmed when the chat opens. |
-| `ModelGateway.kt` | Resolves the model the user picked in Settings into a Koog client. FAST is that model at its lightest thinking (titles, compaction summaries, the effect check), or the fallback's for two minutes after a turn saw the main provider down. FALLBACK is the first other provider the user set up; `FallbackClient` switches a turn to it when the main provider is rate limited, erroring or unreachable after its retries, never on a rejected key, and says so in the chat. |
-| `ThreadStore.kt` | Room database `agentcore.db` (version 5, one `MIGRATION_n_m` per step): threads with who named them (`TitleBy`: the first message names a chat at once, the FAST model improves that name once, the user's own is never replaced), visible items, full-text search, memories, jobs, run digests. Each chat's screen history is a file beside it (`screensDir`), deleted with the chat. |
-| `Memory.kt` | Bounded always-in-context memory and its tools: `memory` (batched add, patch, remove; a tainted turn stages adds for the user) and `search_history` (with `around` to read a hit's neighbours). |
-| `Skills.kt` | Saved procedures as `SKILL.md` folders under `files/agentcore/skills/`, with optional `app:` and `steps:` frontmatter, usage in `usage.json`, and the curator (archives unpinned skills unused for 60 days to `skills-archive/`; two failed `do_steps` chains flag a skill for re-learning). |
-| `ScreenReview.kt` | After a run, in the same idle pass as `Learning`: one FAST-model call per app per run names and describes each screen file, written as `screen_note` records and shown in the Screens tab. Input is the screen's controls from its stored `frame` (role, region, and the label only when `UiWords` keeps it), the agent's masked `seen` notes and the taps that left it. AURA, browsers, `SensitivePolicy` apps and hidden screens are never sent. "Screen review: Cloud / Off" on the Run logs page (prefs `agentcore_logs`, `screen_review`, `screens_reviewed_at`). |
-| `AppMaps.kt` | One map per app at `files/agentcore/appmaps/<package>.json` (left out of backup), merged after each reviewed run: screens by layout key with the review's name and description, masked controls with the runs they were seen in, and where a tap leads. A control is shown only once seen in 2 runs; one missing from 2 runs of its screen is dropped, and a lead that went elsewhere twice is replaced. After an app update the map keeps everything and says which version it was recorded on. Screen-derived data, so it is shown as untrusted, never as instructions. The user sees and deletes maps on the App maps page (`list`, `delete`). The agent reads one with `app_map(app)` (screen toolset, a read): the result is fenced as screen text and taints the turn. When the request names an app with a map, the preamble adds one line pointing at it; the map itself is never inlined. |
 | `AppMapPages.kt` | The App maps page (apps with a map, newest first) and one app's map: its screens, their controls, where a tap leads, and Delete. |
-| `UiWords.kt` | The allowlist of interface words (`assets/ui_words.txt`, one lower-case word a line). A screen label leaves the phone only when every word is in it or spells an installed app's name; a note's other words become `[name]`. Common given names (Grace, Will, Mark) stay out of the file on purpose, so "Mark as read" goes as role and region only. To add a word, add a line. |
-| `Steps.kt` | `Step`: one label-anchored phone action. The run's trace, a skill's `steps:` and `do_steps` input share it; `Step.forSkill` strips typed text, links and personal details. |
-| `Learning.kt` | The idle review: each finished run leaves a digest (`digests` table); when the agent is idle and the phone is charging or above 30%, the 15-minute worker has the FAST model read up to three and propose memory changes and a skill draft. A tainted run only stages memory adds; drafts always wait in `skill-drafts/` until the user keeps them. The chat shows "AURA learned N things". |
-| `ToolSearch.kt` | Ranking for `find_tools`. A toolset with more than `ToolHub.BIG_TOOLSET` tools is a count in the menu and is reached with `find_tools` then `load_tools`, which appends just those schemas in load order. |
-| `McpOAuth.kt` | OAuth sign-in for a connector by the MCP authorization spec: protected-resource discovery, dynamic client registration (once per authorization server), Authorization Code with PKCE through `McpOAuthCoordinator` and the `aura://mcp/oauth` redirect in `MainActivity`, refresh a minute before expiry. Tokens are stored encrypted (`ProviderKeyStore`, `oauth_<id>`); a connector with `oauth = true` reads its bearer from here before every request. |
-| `ComposioApps.kt` | The app catalog and per-app sign-in for Composio Connect: the Connectors page asks `COMPOSIO_MANAGE_CONNECTIONS` with action `list` (no side effects) which apps are connected, one call for every app, so the switches follow Composio across restarts and reinstalls; turning an app on runs `add` (a new pending account and sign-in link, at most 10 per app) only when `list` found no active account, and opens that link; turning one off puts it in `connector_apps_off_<id>`, and `ConnectorToolSource.call` refuses any call that reaches it. `parse` reads only the toolkit's own entry (status, then a link-named key, then a one-toolkit summary), never a link elsewhere in the reply. The signed-in list only grows on a confirmed active check and shrinks only when the user turns an app off. Apps the model signs in from a chat show as on. |
-| `ConnectorsUi.kt` | The Connectors page: "Sign in with Composio" (OAuth, no key), then every app one below the other with a switch and a search that takes any Composio app name; other MCP servers below. A re-check never turns an app off: one Composio wants signed in again says so on its row. A connector whose tools changed since approval shows "updated N tools" with Allow (`ConnectorStore.approveCurrent`). |
-| `ConnectorRisk.kt` | Connector tool risk: a tool its server marks read-only is a read, every other one is checked at each call by `EffectCheck`, and one its server says writes is never less than a change. Which app tools a Composio multi-execute call runs. |
-| `DoSteps.kt` | `do_steps`: runs a known step list in one call, finding each target by label on a fresh screen and sending every action through the hub's own gate. |
-| `SameTopic.kt` | Whether a task from the overlay or voice carries on the last one, asked of the FAST model with a 3-second limit; decides if it goes in the same chat (`AgentCore.surfaceThread`). |
-| `Btw.kt` | `/btw <question>` in the chat: a side question answered on the FAST model with no tools, from the fenced recent chat, while a task runs. Checked before steering, so it never reaches the running turn; the Q and A are visible items only. |
-| `Goals.kt` | Goal mode: `/goal <text>` in the chat runs up to 8 turns in the chat (no hand-off). After each turn the FAST model judges `DONE`, `CONTINUE` or `BLOCKED: reason` from the goal, each turn's tool names and its fenced answer. The next turn gets a fixed "keep going" message, never the judge's words; anything unparseable stops the goal. |
-| `WebExtract.kt` | `web_extract`: one web page as text, 12,000 characters a page, cached 20 minutes. Public addresses only (`PublicDns` checks every host and redirect hop), http(s) only, 2 MB bodies. Opens only a link the chat was given (`SeenLinks.kt`). Pages a turn read become a `ChatCard.Sources` row of chips under its answer. |
-| `Scheduler.kt` | Scheduled prompts (`schedule_task`), run read-only in the background; heartbeats (`watch_for`): a job bound to the chat that asked, checked every 15 minutes or at once when a notification shares a word with the condition (always-on only), reporting once into that chat and then ending, or giving up after its hours; the morning briefing (`Briefing`), a daily 08:00 job whose existence is its on/off switch on the agent page. |
-| `Ambient.kt` | Notification triage and digests. |
-| `Telemetry.kt` | OpenTelemetry spans (model calls: timing, tokens) in `files/agentcore/traces/`; `recent()` joins them with the journal into `RunLog`s. |
-| `RunJournal.kt` | The readable run log: request, each step in plain words (`StepPhrase`), every screen the model got by its history id (`seen`), the screen before each press with the pressed element's box, the answer. Redacted, kept 7 days. The AndroidWorld suite copies it per task (`benchmark/suite/device.py`, `efficiency.py`). |
 | (edit and regenerate) | A foreground turn that changed nothing (every call past the gate was a read; `TurnState.changed`) and ended answered or failed leaves `threads.undo`: the context and taint from before it and its first item. The chat then offers Regenerate on the reply and Edit (Try again after a failure) on the message; both take the turn back (`ThreadStore.undo`) and send again. A turn that sent, tapped or saved anything can never be run twice this way. |
-| `ChatUi.kt` | The chat screen and its ViewModel: greeting with the app marquee, transcript, glass composer with the model picker and the `/` menu above it. No agent logic. |
-| `SlashCommands.kt` | The `/` menu's commands and their one-line hints: `/new`, `/find`, `/model`, `/files`, `/stop` run at once (each listed only when it applies); `/goal` and `/btw` are filled in for the user to finish, named from `Goals.PREFIX` and `Btw.PREFIX`. A typed `/new` sent as a message stays a message. |
-| `AttachmentReader.kt` | What the user attached, read for the model: pictures as JPEG at most 1,568 px (same bytes every time, so a replayed picture keeps the prompt cache); document text a 20,000-character window at a time (text, PDF page by page with its text layer or ML Kit OCR of the rendered page, Word, Excel); OCR text of a picture for a model that cannot see. `read_attachment` pages a file attached in the current chat. |
-| `DocText.kt` | Word and Excel files as text (zipped XML, read with a size cap and no DTD); `DocChunk`, one window of a document. Pure. |
-| `ChatAttachments.kt` | Attachments in the chat: image thumbnails and file chips with type icons, in the composer (× removes one) and in the sent bubble; a tap opens the image full screen or the file in its app. Pictures decode off the main thread at display size into a 16 MB cache keyed by URI. |
-| `ChatFind.kt` | Find in chat: the search button in the top bar opens a bar that steps through the user's and AURA's messages holding the words, newest first; the transcript scrolls to and tints the match. |
-| `ChatCards.kt` | Cards: files (grid and rows, tap opens, hold shares), contacts (call, message, WhatsApp; tap to choose), results, plan, the question and Allow/Edit/Deny cards, folded steps. |
-| `ChatList.kt` | The Chats page (pinned first, then by day, with a search over names and what was said) and `ChatRow`, one chat with its marks (voice, pin, "Running", "Stopped", "Failed", "Interrupted" from its last `RUN` item) and the long-press menu, shared with the drawer. |
-| `ChatDrawer.kt` | The drawer: one-line places with outline icons (on-device agent, connectors, voice, scheduled tasks, run logs, MCP server, settings), a hairline, the recent chats, New chat and the account. Navigation only. |
-| `RunLogUi.kt` | Draws `RunLog`: a timeline per run, screenshots with the pressed element outlined, raw values under Details. |
+| `AndroidAttachmentReader.kt` | What the user attached, read for the model: pictures as JPEG at most 1,568 px (same bytes every time, so a replayed picture keeps the prompt cache); document text a 20,000-character window at a time (text, PDF page by page with its text layer or ML Kit OCR of the rendered page, Word, Excel); OCR text of a picture for a model that cannot see. `read_attachment` pages a file attached in the current chat. |
 
 Tests are in `app/src/test/java/com/aura/aura_ui/agentcore/`. Run them with
 `./gradlew :app:testDebugUnitTest --tests "com.aura.aura_ui.agentcore.*"`.
@@ -210,7 +175,7 @@ One question decides everything: what will this call do to the outside world (`E
 What a call does is read twice, and the stricter answer counts: the agent says it (`effect` on the
 call) and `EffectCheck` says it from the words on the screen. AURA's own `schedule_task` and
 `watch_for` are always a change. The checker is a model, and hostile words on a screen can try to
-steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card.
+steer it, so it can only answer with an `Effect`, its input is fenced, and no answer means a card. A reply slower than 5 s is asked for once more first.
 In Auto, `wasAsked` holds the request against what the phone shows (`ToolHub.shownFor`: the last look
 top first, the web page, or the notification), because `about` is only the agent's claim. With nothing
 to show, a press gets a card. A chat that names itself after the person the user meant still passes.
@@ -218,11 +183,12 @@ to show, a press gets a card. A chat that names itself after the person the user
 Text on its way into a web page (`browser_act` type and select; typing while a browser app is in front) asks first
 in Ask and Auto, unless it is in the user's own words or `EffectCheck.mayBePrivate` clearly says it is
 not private: a page can read it before anything is submitted. "Allow all on this site" lasts for the
-task; a browser app has no such button, because the site is not known there. Not seen: a paste by long
-press, a web page inside an app that is not a browser.
+task; a browser app has no such button, because the site is not known there. `edit_text paste`
+is refused there, because only the phone knows what it would put in. Not seen: a paste by long press, a web page inside an app that is not a browser.
 
 A web link must be one the user or a tool result gave (`SeenLinks`), in every mode, with no card: a
-made-up link could carry private text to a site nobody chose. A target that is not on the last look
+made-up link could carry private text to a site nobody chose. The refusal names only ways on that exist:
+`package_name` for an app's own link, and `launch_app` and `web_search` when those tools are there. A target that is not on the last look
 is refused with "read it again", because there is nothing to check.
 
 The mode (`ApprovalMode`) is picked on the agent page and stored in `AgentCore.approvalMode`. Ask is
@@ -237,14 +203,15 @@ overlays do not hide it, and after 10 s a notification with its options as butto
 
 The phone server's own `SensitivePolicy` and `ActionGuard` still run after the gate, and no model is
 consulted there. A connector's tools are pinned to the definitions the user approved when adding it
-(`ConnectorPins`); a tool that changes later is hidden until the user allows it on the Connectors page.
+(`ConnectorPins`). A tool the server only rewords later keeps its approved text; one whose inputs or
+write marks change is hidden until the user allows it on the Connectors page, and the agent is told so.
 
 ## Borrowed from the current agent
 
 These imports cross into `agent/` and `mcp/bridge/`, and must move here before that code is
-deleted: `McpToolSchemaParser` (in `ToolSources.kt`); `ProviderRegistry` plus the key and endpoint
+deleted: `McpToolSchemaParser` (in `McpToolSchemaParser.kt`); `ProviderRegistry` plus the key and endpoint
 stores (in `ModelGateway.kt`); and in `AgentCore.kt`, `TaskResearch` and `WebResearch`,
-`AskUserBroker`, `RunKeepAwake`, `DestructiveGoal`, `readDeviceFacts`, `AgentStreamEvent`,
+`AskUserBroker`, `RunKeepAwake`, `readDeviceFacts`, `AgentStreamEvent`,
 `profileBlockOrEmpty`, `AppLinksPreamble`, `ResearchText` and `ToolCallDebris`.
 
 ## Not built yet
@@ -255,12 +222,10 @@ stores (in `ModelGateway.kt`); and in `AgentCore.kt`, `TaskResearch` and `WebRes
 - Remote trace export UI (`RemoteTraces` exists, nothing sets it).
 - Resuming a turn after the app is killed. The overlay's resume chip still offers the other
   agent's runs only.
-- The voice companion's "how's it going" and mid-task steering read `ActiveRunRegistry`, which
-  only the other agent fills.
 - Runs are not written to `files/mcp_logs`, so the Activity screen, the benchmark's step reports
   and eval traces are empty for this agent; its log is the drawer's Run log and its export.
 - The other agent's live, non-sensitive facts about the user are copied in once, before the first turn (`MemoryImport`); the voice companion still reads and writes its own store.
 - A real backdrop blur on the glass.
 - Voice input inside the chat screen (its mic button opens the overlay), and the app's own
   visual style for it.
-- The voice companion's own conversation is not in the run log.
+- What is said in a Gemini Live call is not in the run log, only the tasks it hands over.

@@ -159,7 +159,7 @@ class AuraAgent(private val context: Context) {
             screenshotBridge = AppScreenshotBridge(context),
             uiTreeBridge = AppUiTreeBridge(),
             perceptionBridge = AppPerceptionBridge(context),
-            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(context)),
+            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(context)::getApiKey),
             deepLinkBridge = AppDeepLinkBridge(context, DeepLinkManager(context)),
             notificationBridge = AppNotificationBridge(context),
             mediaBridge = AppMediaBridge(context),
@@ -199,6 +199,7 @@ class AuraAgent(private val context: Context) {
         // than at the call sites because this is the one funnel every local run passes
         // through — fresh runs and resumed ones alike.
         ControlLockStore.shared.noteLocalRunStarted()
+        ControlLockStore.shared.noteScreenDriven()
         // This agent only runs phone tasks, so its run counts as acting from the start: the
         // overlay shows the Pause pill only for a run that is acting.
         com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
@@ -1011,9 +1012,8 @@ class AuraAgent(private val context: Context) {
     private fun savedCredentials(): SavedRunConfig {
         val store = ProviderKeyStore(context)
         val id = store.getSelectedEndpointId()
-        val endpoint = LlmEndpointCatalog.builtinById(id)
-            ?: CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
-                .allEndpoints().firstOrNull { it.id == id }
+        val endpoint = CustomEndpointStore(EncryptedJsonStore(context, CustomEndpointStore.STORE_NAME))
+            .allEndpoints().firstOrNull { it.id == id }
             ?: LlmEndpointCatalog.BUILTINS.first()
         val apiKey = if (endpoint.requiresKey) {
             store.getKey(id)
@@ -1066,7 +1066,7 @@ class AuraAgent(private val context: Context) {
             screenshotBridge = AppScreenshotBridge(context),
             uiTreeBridge = AppUiTreeBridge(),
             perceptionBridge = AppPerceptionBridge(context),
-            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(context)),
+            webSearchBridge = AppWebSearchBridge(TavilyKeyStore(context)::getApiKey),
             deepLinkBridge = AppDeepLinkBridge(context, DeepLinkManager(context)),
             notificationBridge = AppNotificationBridge(context),
             mediaBridge = AppMediaBridge(context),

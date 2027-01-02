@@ -1,5 +1,7 @@
 package com.aura.mcp.bridge
 
+import com.aura.mcp.cache.FrontApp
+
 /**
  * Port (Hexagonal Architecture term) into the host Android app.
  *
@@ -78,6 +80,21 @@ interface DeviceBridge {
     fun typeTextAt(text: String, x: Int, y: Int): Boolean = typeText(text)
 
     /**
+     * The text field at ([x], [y]), focused first if it is not, or the focused one without a point.
+     *
+     * - Contract: with AURA's keyboard on, this shows it; it stays up until [closeKeyboard]. The point is where the
+     *   field is on the screen now, keyboard included, not where a look before the keyboard saw it.
+     * - Fails: null when no field took the focus. [typeTextAt] may still reach it.
+     */
+    suspend fun openTextField(x: Int? = null, y: Int? = null): TextField? = null
+
+    /**
+     * Takes AURA's keyboard off the screen, gives the user's back, and waits for the app to lay itself out again.
+     * Does nothing when it is not up.
+     */
+    suspend fun closeKeyboard() {}
+
+    /**
      * Whether AURA's own keyboard (the IME used to type into apps that expose no editable
      * accessibility node — React Native / Flutter / canvas) is enabled in system settings.
      * When false and a type_text fails, the tool tells the agent/user to enable it once.
@@ -99,6 +116,9 @@ interface DeviceBridge {
 
     /** Resolve a human-readable [query] to an [AppLookupResult]. */
     fun lookupApp(query: String): AppLookupResult
+
+    /** The app in front, for a client that judges a press before it happens; null when unknown. */
+    fun frontApp(): FrontApp? = null
 
     /**
      * The clipboard's text, or null when it is empty or Android refuses the read (Android 10+

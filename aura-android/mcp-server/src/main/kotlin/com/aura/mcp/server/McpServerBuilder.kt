@@ -34,6 +34,7 @@ import com.aura.mcp.tools.registerPerceiveScreenTool
 import com.aura.mcp.tools.registerPerceptionTools
 import com.aura.mcp.tools.registerReadScreenTool
 import com.aura.mcp.tools.registerStepTools
+import com.aura.mcp.tools.registerTextTools
 import com.aura.mcp.tools.registerSystemIntentTool
 import com.aura.mcp.tools.registerVerifyActionTool
 import com.aura.mcp.tools.registerWaitForTool
@@ -238,6 +239,8 @@ internal object McpServerBuilder {
                 learnings = learningsGateway,
                 trail = trailSink,
                 guard = actionGuard,
+                controls = ScreenControls(perceptionCache, deviceBridge::frontApp),
+                closeKeyboard = deviceBridge::closeKeyboard,
             ),
         )
 
@@ -252,6 +255,7 @@ internal object McpServerBuilder {
         )
         server.registerAppTools(deviceBridge, perceptionCache, deepLinkBridge, uiTreeBridge)
         server.registerKeyTools(deviceBridge)
+        server.registerTextTools(deviceBridge, perceptionCache)
         // set_value, clipboard, and run_steps when enabled (it dispatches through the handlers
         // registered here).
         server.registerStepTools(deviceBridge, perceptionCache, uiTreeBridge, runStepsEnabled)

@@ -11,50 +11,30 @@ import android.util.Log
  * Uses AudioTrack.MODE_STREAM so chunks can be written incrementally as they
  * arrive from the WebSocket — no need to buffer the entire clip before playback.
  *
- * Gemini Live 2.0 outputs 24 kHz mono 16-bit little-endian PCM.
+ * Gemini Live outputs 24 kHz mono 16-bit little-endian PCM.
  *
- * Thread-safety: start() and stop() are @Synchronized. writeChunk() captures
- * a local reference to audioTrack so it is safe to call concurrently with stop().
+ * Thread-safety: start() and interrupt() are @Synchronized. writeChunk() and drain() keep
+ * a local reference to audioTrack, so interrupt() may be called while they run.
  */
 class PcmStreamPlayer {
 
     companion object {
         private const val TAG = "PcmStreamPlayer"
 
-        /** Gemini Live 2.0 audio output format. */
+        /** Gemini Live's audio output format. */
         const val SAMPLE_RATE = 24000
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_OUT_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-
+        private const val BYTES_PER_FRAME = 2
+        private const val DRAIN_POLL_MS = 10L
+        private const val DRAIN_LIMIT_NS = 2_000_000_000L
     }
 
     @Volatile
     private var audioTrack: AudioTrack? = null
 
-    val isPlaying: Boolean get() = audioTrack != null
-
-    /**
-     * Seconds of this turn's audio the user has actually HEARD.
-     *
-     * Absolute, not a fraction — and that distinction was the bug. A played/written ratio
-     * is meaningless early in a turn: audio arrives in chunks, so after the first chunk
-     * "written" is tiny and "played" has nearly caught up with it, giving ~1.0 while most
-     * of the sentence has not been generated yet. A caption paced on that ratio dumps the
-     * whole text in the first moment and then sits still.
-     *
-     * Frames played over the sample rate has no such failure — it only ever counts audio
-     * that genuinely came out of the speaker, and it cannot run ahead of itself.
-     *
-     * `getPlaybackHeadPosition()` is an unsigned 32-bit frame count in an Int; it wraps
-     * after ~50 hours of continuous play and resets on flush(), which the interrupt path
-     * calls. Returns 0 when nothing is playing.
-     */
-    fun playedSeconds(): Float {
-        val track = audioTrack ?: return 0f
-        val played = runCatching { track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL }
-            .getOrDefault(0L)
-        return played.toFloat() / SAMPLE_RATE
-    }
+    /** Frames written to the track since it was made. Only the writing thread changes it. */
+    @Volatile private var written = 0L
 
     /**
      * Allocate and start the AudioTrack. Safe to call multiple times —
@@ -105,6 +85,7 @@ class PcmStreamPlayer {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            written = 0
             audioTrack?.play()
             if (RecordableVoiceStore.isRecordable) {
                 Log.w(TAG, "recordable-voice mode: playing as USAGE_MEDIA — screen recorders can capture, barge-in degrades")
@@ -120,7 +101,7 @@ class PcmStreamPlayer {
      * Write raw PCM bytes to the AudioTrack.
      * Call this from a background thread (write() blocks while the buffer fills up).
      *
-     * Captures audioTrack reference locally so concurrent stop() calls are safe.
+     * Captures audioTrack reference locally so concurrent interrupt() calls are safe.
      *
      * @param pcmBytes raw 24 kHz mono 16-bit little-endian PCM data.
      */
@@ -132,15 +113,15 @@ class PcmStreamPlayer {
             // A barge-in can release this track from another thread while we are blocked in
             // write(); writing to a released track throws. Treat any failure as "this turn's
             // audio is gone" and drop the rest of the chunk rather than killing the drain job.
-            val written = try {
+            val count = try {
                 track.write(pcmBytes, offset, pcmBytes.size - offset)
             } catch (e: IllegalStateException) {
                 Log.d(TAG, "write on released track (barge-in): ${e.message}")
                 return
             }
             when {
-                written > 0 -> offset += written
-                written == AudioTrack.ERROR_INVALID_OPERATION -> {
+                count > 0 -> { offset += count; written += count / BYTES_PER_FRAME }
+                count == AudioTrack.ERROR_INVALID_OPERATION -> {
                     Log.w(TAG, "AudioTrack.write: INVALID_OPERATION — track stopped?")
                     break
                 }
@@ -154,10 +135,10 @@ class PcmStreamPlayer {
     /**
      * Immediately silence and release the AudioTrack — the barge-in path.
      *
-     * [stop] is NOT immediate: AudioTrack.stop() on a MODE_STREAM track plays out everything
-     * already written, and at interrupt time the buffer is essentially always full (the model
-     * streams faster than realtime, so write() blocks on a full buffer). pause()+flush() is the
-     * documented immediate-halt sequence; release() then frees the track.
+     * AudioTrack.stop() is NOT immediate: on a MODE_STREAM track it plays out everything already
+     * written, and at interrupt time the buffer is essentially always full (the model streams faster
+     * than realtime, so write() blocks on a full buffer). pause()+flush() is the documented
+     * immediate-halt sequence; release() then frees the track.
      */
     @Synchronized
     fun interrupt() {
@@ -174,23 +155,19 @@ class PcmStreamPlayer {
     }
 
     /**
-     * Stop playback and release the AudioTrack.
-     * Safe to call even if already stopped.
-     * Thread-safe: synchronized on this instance.
-     * NOTE: lets already-written audio play out (graceful end-of-turn). For an
-     * immediate cut (barge-in) use [interrupt].
+     * Returns when everything written so far has been heard, or was cut off by [interrupt].
+     * - Why it writes silence: a stream track holds back sound until its buffer is full, so without it the
+     *   end of a reply, or all of a short one, would never play.
      */
-    @Synchronized
-    fun stop() {
+    fun drain() {
         val track = audioTrack ?: return
-        audioTrack = null
-        try {
-            track.stop()
-            track.flush()
-            track.release()
-            Log.d(TAG, "PcmStreamPlayer stopped")
-        } catch (e: Exception) {
-            Log.w(TAG, "Error stopping PcmStreamPlayer: ${e.message}")
+        val end = written
+        writeChunk(ByteArray(track.bufferSizeInFrames * BYTES_PER_FRAME))
+        val giveUp = System.nanoTime() + DRAIN_LIMIT_NS
+        while (audioTrack === track && System.nanoTime() < giveUp) {
+            val heard = runCatching { track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL }.getOrDefault(end)
+            if (heard >= end) return
+            Thread.sleep(DRAIN_POLL_MS)
         }
     }
 }

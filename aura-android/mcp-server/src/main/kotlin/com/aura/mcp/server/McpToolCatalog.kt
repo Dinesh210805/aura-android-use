@@ -63,6 +63,7 @@ object McpToolCatalog {
         "swipe" to "Swipe on screen",
         "scroll" to "Scroll up, down, left or right",
         "type_text" to "Type text (screened before sending)",
+        "edit_text" to "Edit, select, copy and paste in a text field",
         "set_value" to "Turn a switch on or off, or set a field's text, and confirm it",
         "run_steps" to "Do several on-screen actions in one go",
         "clipboard" to "Read or copy text to the clipboard",
@@ -71,7 +72,7 @@ object McpToolCatalog {
         "notification_action" to "Act on a notification (e.g. direct reply)",
         "dismiss_notification" to "Dismiss a notification",
         "media_control" to "Play, pause or skip media",
-        "system_intent" to "Alarms, timers, calls, SMS, calendar, share, navigation",
+        "system_intent" to "Alarms, timers, calls, SMS, email, calendar, share, navigation, settings, home",
         "open_file" to "Open a file in its app",
     )
 

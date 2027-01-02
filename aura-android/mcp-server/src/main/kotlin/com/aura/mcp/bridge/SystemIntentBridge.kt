@@ -61,8 +61,17 @@ sealed interface SystemIntentSpec {
         val notes: String?,
     ) : SystemIntentSpec
 
-    /** `ACTION_SEND text/plain` — the system share sheet. */
-    data class ShareText(val text: String, val subject: String?) : SystemIntentSpec
+    /** `ACTION_SENDTO mailto:`: the mail app opens pre-filled; the user hits send. */
+    data class ComposeEmail(val to: String?, val subject: String?, val body: String?) : SystemIntentSpec
+
+    /** `ACTION_SEND text/plain`: straight into the app called [appName], or the system share sheet when null. */
+    data class ShareText(val text: String, val subject: String?, val appName: String? = null) : SystemIntentSpec
+
+    /** The launcher's home screen. */
+    data object GoHome : SystemIntentSpec
+
+    /** One page of Android's settings, or the settings page of the app called [appName]. */
+    data class OpenSettings(val page: SettingsPage, val appName: String? = null) : SystemIntentSpec
 
     /**
      * `google.navigation:` / `geo:` — turn-by-turn or map view.
@@ -71,9 +80,12 @@ sealed interface SystemIntentSpec {
     data class Navigate(val destination: String, val mode: String?) : SystemIntentSpec
 }
 
+/** The settings pages every Android phone has. [MAIN] is the first page. */
+enum class SettingsPage { MAIN, WIFI, BLUETOOTH, MOBILE_DATA, AIRPLANE_MODE, DISPLAY, SOUND, BATTERY, STORAGE, LOCATION, APPS, NOTIFICATIONS, ACCESSIBILITY, LANGUAGE, DATE_TIME }
+
 /**
- * @param launched short tag of what was opened (`clock`, `dialer`, `sms_composer`,
- *   `calendar_editor`, `share_sheet`, `maps`) for the agent's verification step
+ * @param launched short tag of what was opened (`clock`, `dialer`, `sms_composer`, `mail_composer`,
+ *   `calendar_editor`, `share_sheet`, `maps`, `home`, `settings`) for the agent's verification step
  */
 data class SystemIntentResult(
     val success: Boolean,

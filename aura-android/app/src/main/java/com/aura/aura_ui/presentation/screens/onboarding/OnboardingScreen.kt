@@ -1461,7 +1461,6 @@ private fun GeminiKeyStep(onVerifiedChanged: (Boolean) -> Unit) {
     ) {
         StepHeader("Bring your own Gemini key", "Required — drives both Agent Brain reasoning and natural Gemini Live voice mode.")
         Spacer(modifier = Modifier.height(12.dp))
-        // Change together: GEMINI_PRESET_NOTE in ProviderSettingsScreen says the same thing.
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = scheme.chip,

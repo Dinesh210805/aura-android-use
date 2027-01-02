@@ -48,6 +48,13 @@
         { "label": "Chat with a prefilled message", "uri_template": "https://wa.me/{phone_e164_no_plus}?text={message}", "example": "https://wa.me/14155552671?text=hello", "requires_confirmation": true }
       ]
     },
+    "com.whatsapp.w4b": {
+      "app_name": "WhatsApp Business",
+      "entries": [
+        { "label": "Chat with a phone number", "uri_template": "https://wa.me/{phone_e164_no_plus}", "example": "https://wa.me/14155552671" },
+        { "label": "Chat with a prefilled message", "uri_template": "https://wa.me/{phone_e164_no_plus}?text={message}", "example": "https://wa.me/14155552671?text=hello", "requires_confirmation": true }
+      ]
+    },
     "com.google.android.gm": {
       "app_name": "Gmail",
       "entries": [

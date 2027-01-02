@@ -90,14 +90,12 @@ object AgentStatusRegistry {
     /** The only status line the strip shows during a run: the model is working out what to do. */
     const val THINKING = "Thinking…"
 
-    private val _acting = MutableStateFlow(false)
-
     /**
-     * True once the on-device run has acted on the phone, until the next run starts. The strip
-     * stays off from then on, and the overlay shows the Pause pill only now: a run that is still
-     * thinking (a Live question being answered) has nothing on screen to pause.
+     * True once the on-device run has acted on the phone, until the next run starts; the strip stays off
+     * from then on. For this strip only: what arms the pause on touch is `ControlLockStore.screenDriven`.
      */
-    val acting: StateFlow<Boolean> = _acting.asStateFlow()
+    @Volatile
+    private var acting = false
 
     /**
      * An on-device run is starting: forget the last run's line and that it acted, so
@@ -105,7 +103,7 @@ object AgentStatusRegistry {
      * sees the run before this.
      */
     fun startRun() {
-        _acting.value = false
+        acting = false
         _status.value = ""
         _beat.value = null
     }
@@ -115,7 +113,7 @@ object AgentStatusRegistry {
      * is not blocked by it. Keeps the state of a run that is already acting.
      */
     fun clearStaleLine() {
-        if (_acting.value || _status.value == THINKING) return
+        if (acting || _status.value == THINKING) return
         _status.value = ""
         _beat.value = null
     }
@@ -126,7 +124,7 @@ object AgentStatusRegistry {
      * line is already up.
      */
     fun seedThinking() {
-        if (!_acting.value && _status.value.isBlank()) setStatus(THINKING)
+        if (!acting && _status.value.isBlank()) setStatus(THINKING)
     }
 
     /** The run ended: [THINKING] is no longer true, so it comes down before the reply's caption. */
@@ -139,7 +137,7 @@ object AgentStatusRegistry {
      * screen belongs to the task, and the Pause pill is the only AURA surface on it.
      */
     fun noteActing() {
-        _acting.value = true
+        acting = true
         if (_status.value == THINKING) setStatus("")
     }
 
@@ -165,7 +163,7 @@ object AgentStatusRegistry {
     }
 
     fun clear() {
-        _acting.value = false
+        acting = false
         _status.value = ""
         _beat.value = null
         _speech.value = null

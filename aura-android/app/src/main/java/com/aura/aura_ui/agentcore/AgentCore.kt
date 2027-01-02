@@ -19,6 +19,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.aura.aura_ui.presentation.permissions.PermissionRegistry
 import com.aura.aura_ui.BuildConfig
 import com.aura.aura_ui.agent.AgentStreamEvent
 import com.aura.aura_ui.agent.AppLinksPreamble
@@ -27,6 +28,7 @@ import com.aura.aura_ui.agent.RunKeepAwake
 import com.aura.aura_ui.agent.hitl.AskUserAnswer
 import com.aura.aura_ui.agent.hitl.AskUserBroker
 import com.aura.aura_ui.agent.llm.ToolCallDebris
+import com.aura.aura_ui.agent.memory.EncryptedJsonStore
 import com.aura.aura_ui.agent.memory.profileBlockOrEmpty
 import com.aura.aura_ui.agent.readDeviceFacts
 import com.aura.aura_ui.agent.research.InstalledApp
@@ -36,7 +38,10 @@ import com.aura.aura_ui.agent.research.WebResearch
 import com.aura.aura_ui.mcp.bridge.AppBrowserBridge
 import com.aura.aura_ui.mcp.bridge.AppDeepLinkBridge
 import com.aura.aura_ui.mcp.bridge.AppDeviceBridge
+import com.aura.aura_ui.asStore
+import com.aura.aura_ui.mcp.bridge.CustomEndpointStore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
+import com.aura.aura_ui.mcp.bridge.TavilyKeyStore
 import com.aura.aura_ui.notifications.AuraNotificationListenerService
 import com.aura.aura_ui.overlay.AuraOverlayService
 import com.aura.aura_ui.services.ControlLockStore
@@ -66,14 +71,18 @@ import kotlinx.coroutines.withContext
  *   with a card; only the notification is missing.
  * - Change together: a new tool family is added to the hub's `sources` here and nowhere else.
  */
-class AgentCore private constructor(private val app: Context) {
+class AgentCore private constructor(private val app: Context) : AppCore {
 
     private val dao = AgentCoreDatabase.get(app).dao()
     private val root = File(app.filesDir, "agentcore")
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val phone = PhoneToolSource(app)
 
-    internal val models = SavedSettingsModelProvider(app)
+    // Opened anew each time: a Keystore that failed once at launch must not hide the saved keys until a restart.
+    override val keys: ProviderKeyStore get() = ProviderKeyStore(app)
+    override val endpoints: CustomEndpointStore get() = CustomEndpointStore(EncryptedJsonStore(app, CustomEndpointStore.STORE_NAME))
+    override val choices = AgentChoices(prefs.asStore())
+    override val models = SavedSettingsModelProvider({ keys }, { endpoints.allEndpoints() })
     private val keepAwake = RunKeepAwake(app)
     private val foregroundTurns = AtomicInteger()
     private val lock = ControlLockStore.shared
@@ -87,20 +96,30 @@ class AgentCore private constructor(private val app: Context) {
     /** Work a notification starts (a heartbeat check); it outlives the listener callback. */
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    val threads = ThreadStore(dao, File(root, "screens"))
-    val memory = MemoryStore(dao, installed = ::installedApp)
-    val skills = SkillStore(File(root, "skills"), installedApps = { TaskResearch.launcherApps(app).map { it.label.trim().lowercase() }.toSet() })
+    override val threads = ThreadStore(dao, File(root, "screens"))
+    override val memory = MemoryStore(dao, installed = ::installedApp)
+    override val skills = SkillStore(File(root, "skills"), installedApps = { TaskResearch.launcherApps(app).map { it.label.trim().lowercase() }.toSet() })
 
     /** The idle-time review; see [Learning]. Its drafts wait in `skill-drafts/` for the user. */
-    val learning = Learning(
-        dao, memory, skills, SkillStore(File(root, "skill-drafts")),
-        ask = { system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) },
+    override val learning = Learning(
+        dao, memory, skills, SkillStore(File(root, "skill-drafts")), ask = ::askFast,
     )
-    val jobs = JobStore(dao)
+    override val jobs = JobStore(dao)
 
     /** What the user attached, read for the model ([AttachmentReader]). */
-    private val files = AttachmentReader(app)
-    val telemetry = AgentTelemetry(File(root, "traces"), BuildConfig.VERSION_NAME, keepDays = { LogKeep.days(app) })
+    private val files = AndroidAttachmentReader(app)
+    override val telemetry = AgentTelemetry(File(root, "traces"), BuildConfig.VERSION_NAME, keepDays = { keepLogDays })
+
+    override val keyStoreProblem: String?
+        get() = "This phone can't encrypt keys, so AURA won't store any. Restart the phone and try again.".takeUnless { keys.isEncrypted }
+
+    override var keepLogDays: Long
+        get() = LogKeep.days(app)
+        set(value) = LogKeep.set(app, value)
+
+    private val webSearch by lazy { TavilyKeyStore(app) }
+    override fun webSearchKey(): String? = webSearch.getApiKey()
+    override fun setWebSearchKey(value: String?): Boolean = if (value == null) { webSearch.clear(); true } else webSearch.setApiKey(value)
 
     /** Each app's map from earlier runs; see [AppMaps]. */
     val appMaps = AppMaps(File(root, "appmaps"), version = { pkg ->
@@ -112,7 +131,7 @@ class AgentCore private constructor(private val app: Context) {
     private val screenReview by lazy {
         ScreenReview(
             journal = telemetry.journal,
-            ask = { system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) },
+            ask = ::askFast,
             words = UiWords.load(app),
             maps = appMaps,
             isBrowser = { it in browserPackages() },
@@ -123,19 +142,17 @@ class AgentCore private constructor(private val app: Context) {
             setReviewedAt = { ScreenReview.setReviewedAt(app, it) },
         )
     }
-    val broker = UserBroker { turn, question, options ->
+    override val broker = UserBroker { turn, card ->
         if (turn.threadId !in surfaceThreads) {
             null
         } else {
-            val answer = AskUserBroker.shared.ask(question, options, ASK_TIMEOUT_MS)
+            val answer = AskUserBroker.shared.ask(card.question, card.options, ASK_TIMEOUT_MS, card.needsTap)
             Result.success((answer as? AskUserAnswer.Answered)?.text)
         }
     }
-    private val keyStore = ProviderKeyStore(app)
-
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
-    val oauth: McpOAuth = McpOAuth(keyStore) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
-    val connectors: ConnectorStore = ConnectorStore(prefs, keyStore) { id -> oauth.accessToken(id) }
+    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
+    override val connectors: ConnectorStore = ConnectorStore(prefs.asStore(), keys) { id -> oauth.accessToken(id) }
 
     private val native = NativeToolSource(
         "native",
@@ -147,13 +164,13 @@ class AgentCore private constructor(private val app: Context) {
     private val hub = ToolHub(
         sources = { listOf(native, phone) + connectors.sources() },
         broker = broker,
-        effects = EffectCheck({ system, input -> models.resolve(ModelRole.FAST)?.ask(system, input) }),
+        effects = EffectCheck(::askFast),
         controls = phone::controls,
-        screenPlace = { AppDeviceBridge(app).foregroundPackage()?.takeIf { it != app.packageName && it !in browserPackages() } },
+        screenPlace = { AppDeviceBridge(app).frontApp()?.takeUnless { it.isBrowser }?.packageName },
         // AURA's own browser window shrinks before the typing, and any app can be under it.
-        browserInFront = { AppDeviceBridge(app).foregroundPackage()?.let { it == app.packageName || it in browserPackages() } != false },
+        browserInFront = { AppDeviceBridge(app).frontApp()?.isBrowser != false },
         journal = telemetry.journal,
-        settings = { SafetySettings(approvalMode, deniedApps, deniedContacts) },
+        settings = { SafetySettings(approvalMode, choices.deniedApps, choices.deniedContacts) },
         appLabel = { AppDeviceBridge(app).run { foregroundPackage()?.takeIf { it != app.packageName }?.let(::appLabelFor) } },
         opensWeb = ::opensWeb,
         packageFor = { name -> AppDeviceBridge(app).lookupApp(name).takeIf { it.found }?.packageName },
@@ -161,6 +178,11 @@ class AgentCore private constructor(private val app: Context) {
         elementLabel = phone::labelAt,
         hiddenApp = phone::hiddenApp,
         beforeScreenAction = { AppBrowserBridge.shared(app).shrinkIfShown() },
+        onScreenDriven = {
+            lock.noteScreenDriven()
+            // The task is acting now: "Thinking…" leaves the status strip.
+            com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
+        },
         snapshot = phone::snapshot,
         appMap = { name ->
             withContext(Dispatchers.IO) {
@@ -168,13 +190,10 @@ class AgentCore private constructor(private val app: Context) {
                 pkg?.let(appMaps::render)
             }
         },
+        glideTotalMs = { com.aura.aura_ui.accessibility.AuraAccessibilityService.GLIDE_MS.get() },
         onPhoneClaimed = phone::startTask,
         onChain = { skill, ok -> skill?.let { withContext(Dispatchers.IO) { skills.noteChain(it, ok) } } },
-        toolsetNote = { id ->
-            connectors.signedInApps(id).sorted().takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "signed in: ") { slug ->
-                COMPOSIO_APPS.firstOrNull { it.slug == slug }?.name ?: slug
-            }
-        },
+        toolsetApps = connectors::appNames,
     )
 
     /**
@@ -211,33 +230,9 @@ class AgentCore private constructor(private val app: Context) {
         return app.packageManager.queryIntentActivities(view, 0).any { it.activityInfo.packageName in browsers }
     }
 
-    /** Every installed app that opens a plain https page: the browsers. */
-    private fun browserPackages(): Set<String> =
-        app.packageManager.queryIntentActivities(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com")), 0)
-            .map { it.activityInfo.packageName }.toSet()
+    private fun browserPackages(): Set<String> = AppDeviceBridge(app).browserPackages()
 
-    /** Apps AURA must never open or act in, as the user typed them. Enforced by [Approvals.blocked]. */
-    var deniedApps: Set<String>
-        get() = prefs.getStringSet(KEY_DENIED_APPS, null).orEmpty()
-        set(value) = prefs.edit().putStringSet(KEY_DENIED_APPS, value.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
-
-    /** People AURA must never message, by name or number. Enforced by [Approvals]. */
-    var deniedContacts: Set<String>
-        get() = prefs.getStringSet(KEY_DENIED_CONTACTS, null).orEmpty()
-        set(value) = prefs.edit().putStringSet(KEY_DENIED_CONTACTS, value.map(String::trim).filter(String::isNotEmpty).toSet()).apply()
-
-    /** How often AURA stops to check with the user; see [ApprovalMode]. */
-    var approvalMode: ApprovalMode
-        get() = prefs.getString(KEY_APPROVAL_MODE, null)?.let { runCatching { ApprovalMode.valueOf(it) }.getOrNull() }
-            ?: ApprovalMode.ASK
-        set(value) = prefs.edit().putString(KEY_APPROVAL_MODE, value.name).apply()
-
-    /** How AURA talks; see [TalkStyle]. */
-    var talkStyle: TalkStyle
-        get() = prefs.getString(KEY_TALK_STYLE, null)?.let { runCatching { TalkStyle.valueOf(it) }.getOrNull() } ?: TalkStyle.BALANCED
-        set(value) = prefs.edit().putString(KEY_TALK_STYLE, value.name).apply()
-
-    val engine = AgentEngine(
+    override val engine = AgentEngine(
         models = models,
         hub = hub,
         threads = threads,
@@ -254,19 +249,18 @@ class AgentCore private constructor(private val app: Context) {
         // A browser window the run left full size would otherwise sit over the phone.
         afterTurn = { AppBrowserBridge.shared(app).tidyAfterRun() },
         deviceLine = { deviceLine },
-        style = { talkStyle },
+        style = { choices.talkStyle },
         digest = { dao.insertDigest(it) },
         preamble = ::preamble,
         isPaused = { lock.isPausedByHuman },
         // "drop it" clears the task it was paused on.
         wasDropped = { lock.activeTask == null },
-        maxRequests = { ProviderKeyStore(app).run { getRunMaxRequests(getSelectedEndpointId()) } },
-        // Arms the pause-on-touch trigger and shows the overlay's Pause pill while AURA drives.
+        maxRequests = { keys.run { getRunMaxRequests(getSelectedEndpointId()) } },
+        // Names the run; the first gesture (onScreenDriven) arms the pause on touch and shows the controls.
         onDriving = { driving, request ->
             if (driving) {
                 if (lock.activeTask == null) lock.noteTaskStarted(request)
                 lock.noteLocalRunStarted()
-                com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
             } else if (surfaceThreads.isEmpty()) {
                 // A run from the overlay or voice is finished by runTask, which owns the whole run.
                 lock.noteLocalRunFinished()
@@ -280,39 +274,11 @@ class AgentCore private constructor(private val app: Context) {
         },
     )
 
-    /**
-     * The thread and request of a foreground run the app died in the middle of, or null. With more than
-     * one, the others are offered at the next launches.
-     * - Contract: only meaningful at launch, before any turn starts; a running turn also holds the mark.
-     */
-    fun interrupted(): Pair<String, String>? = prefs.all.entries.firstNotNullOfOrNull { (key, request) ->
+    override fun interrupted(): Pair<String, String>? = prefs.all.entries.firstNotNullOfOrNull { (key, request) ->
         if (key.startsWith(KEY_RUNNING) && request is String) key.removePrefix(KEY_RUNNING) to request else null
     }
 
-    fun forgetInterrupted(threadId: String) = prefs.edit().remove(KEY_RUNNING + threadId).apply()
-
-    /**
-     * Answer a `/btw` side question in [threadId] on the FAST model ([Btw]), with no tools.
-     * - Fails: no FAST model or an error puts [Btw.NO_ANSWER] in the chat.
-     */
-    suspend fun btw(threadId: String, question: String) {
-        val transcript = threads.recentTranscript(threadId, BTW_CONTEXT)
-        threads.append(threadId, ItemKind.USER, Btw.PREFIX + question)
-        val answer = models.resolve(ModelRole.FAST)?.ask(Btw.SYSTEM, Btw.input(transcript, question))
-        threads.append(threadId, ItemKind.ASSISTANT, answer?.trim()?.takeIf { it.isNotEmpty() } ?: Btw.NO_ANSWER)
-    }
-
-    suspend fun briefingOn(): Boolean = Briefing.isOn(jobs.list())
-
-    /** Add or remove the daily [Briefing] job. Fails: with [Schedule.MAX_JOBS] jobs already, it stays off. */
-    suspend fun setBriefing(on: Boolean) {
-        val existing = jobs.list().filter { it.prompt == Briefing.PROMPT }
-        if (on && existing.isEmpty()) jobs.add(Briefing.PROMPT, null, Briefing.AT_MINUTE)
-        if (!on) existing.forEach { jobs.cancel(it.rowid) }
-    }
-
-    /** The FAST model's verdict line on a goal's progress ([Goals.goalLoop]), or null without one. */
-    suspend fun judgeGoal(evidence: String): String? = models.resolve(ModelRole.FAST)?.ask(Goals.JUDGE_SYSTEM, evidence)
+    override fun forgetInterrupted(threadId: String) = prefs.edit().remove(KEY_RUNNING + threadId).apply()
 
     val ambient = AmbientCoordinator(
         prefs = { TriagePrefs() },
@@ -430,30 +396,26 @@ class AgentCore private constructor(private val app: Context) {
         lock.noteLocalRunStarted()
         var answer: String? = null
         var outOfTime = false
+        var failed = false
         var actions = 0
         var failedActions = 0
         val startedAtMs = System.currentTimeMillis()
         try {
             engine.runTurn(threadId, text, continuesHandOff = fromChat != null).collect { event ->
                 when (event) {
-                    is AgentEvent.ToolStarted -> onEvent(AgentStreamEvent.ToolStarting(event.tool, event.argsPreview))
-                        .also {
-                            if (drivesPhone(event.tool)) {
-                                actions++
-                                // The task is acting now: "Thinking…" leaves the status strip.
-                                com.aura.aura_ui.services.AgentStatusRegistry.noteActing()
-                            }
-                        }
+                    is AgentEvent.ToolStarted -> onEvent(AgentStreamEvent.ToolStarting(event.tool, event.argsPreview, event.callId, event.face))
+                        .also { if (PhoneTools.drivesScreen(event.tool)) actions++ }
                     is AgentEvent.ToolFinished -> onEvent(
                         if (event.ok) {
-                            AgentStreamEvent.ToolCompleted(event.tool, event.resultPreview)
+                            AgentStreamEvent.ToolCompleted(event.tool, event.resultPreview, event.callId)
                         } else {
-                            AgentStreamEvent.ToolFailed(event.tool, event.resultPreview)
+                            AgentStreamEvent.ToolFailed(event.tool, event.resultPreview, event.callId)
                         },
-                    ).also { if (!event.ok && drivesPhone(event.tool)) failedActions++ }
+                    ).also { if (!event.ok && PhoneTools.drivesScreen(event.tool)) failedActions++ }
                     is AgentEvent.TurnEnded -> {
                         answer = event.message
                         outOfTime = event.end == TurnEnd.LIMIT
+                        failed = event.end == TurnEnd.FAILED
                     }
                     is AgentEvent.AssistantText -> if (!event.final) onEvent(AgentStreamEvent.Narration(event.text))
                     is AgentEvent.PlanUpdated -> onEvent(AgentStreamEvent.Plan(event.steps, event.done))
@@ -474,12 +436,12 @@ class AgentCore private constructor(private val app: Context) {
         val reply = (answer ?: "I couldn't finish that.") + if (outOfTime) KEEP_GOING_HINT else ""
         if (fromChat != null) {
             com.aura.aura_ui.agent.OnDeviceReport.forTurn(
-                reply, failed = answer == null, cancelled = false, paused = false,
+                reply, failed = failed || answer == null, cancelled = false, paused = false,
                 durationMs = System.currentTimeMillis() - startedAtMs, actions = actions, failedActions = failedActions,
-                trail = com.aura.aura_ui.services.StepPill.trail(),
+                trail = com.aura.aura_ui.services.StepPill.trail(), answerShown = true,
             )?.let { runCatching { threads.append(fromChat, ItemKind.CARD, reportCard(it).encode()) } }
         }
-        return reply.also { onEvent(AgentStreamEvent.Finished(it)) }
+        return reply.also { onEvent(AgentStreamEvent.Finished(it, failed)) }
     }
 
     /**
@@ -488,9 +450,6 @@ class AgentCore private constructor(private val app: Context) {
      *   can say so instead of a second task driving the phone alongside the first.
      */
     suspend fun steerRunning(text: String): Boolean = surfaceThreads.toList().any { engine.steer(it, text) }
-
-    private fun drivesPhone(tool: String) =
-        com.aura.mcp.server.McpToolScopes.requiredScopeFor(tool) == com.aura.mcp.bridge.McpScope.WRITE
 
     /**
      * The report of a run the chat handed to the overlay, as a card in that chat.
@@ -563,19 +522,22 @@ class AgentCore private constructor(private val app: Context) {
     }
 
     /**
-     * What the app itself knows that saves the model a step: the direct links AURA's catalog has
-     * for the app the request names, and the pages already open in AURA's browser.
-     * - Contract: trusted text only. Catalog entries ship in the APK (`deeplink_catalog.json`);
+     * What the app itself knows that saves the model a step: which apps the request names are
+     * installed, the direct links AURA's catalog has for them, and the pages already open in AURA's browser.
+     * - Contract: trusted text only; an app's label is cleaned and cut. Catalog entries ship in the APK (`deeplink_catalog.json`);
      *   of a tab only its address is given, never its title, which the page controls.
      * - Fails: returns null on anything.
      */
     private suspend fun preamble(request: String): String? = withContext(Dispatchers.IO) {
-        val target = runCatching { ResearchText.matchApp(request, TaskResearch.launcherApps(app)) }.getOrNull()
+        val named = runCatching { ResearchText.matchApps(request, TaskResearch.launcherApps(app).filter { it.packageName != app.packageName }) }
+            .getOrDefault(emptyList())
+        val target = named.firstOrNull()
+        val installed = AppLinksPreamble.installed(named.map { it.label })
         val links = runCatching {
-            target?.let {
-                val catalog = app.assets.open(AppDeepLinkBridge.CATALOG_ASSET).bufferedReader().use { it.readText() }
-                AppLinksPreamble.forApp(it.label, AppLinksPreamble.catalogEntries(catalog, it.packageName))
-            }
+            if (named.isEmpty()) return@runCatching null
+            val catalog = app.assets.open(AppDeepLinkBridge.CATALOG_ASSET).bufferedReader().use { it.readText() }
+            named.take(MAX_LINKED_APPS).mapNotNull { AppLinksPreamble.forApp(it.label, AppLinksPreamble.catalogEntries(catalog, it.packageName)) }
+                .joinToString("\n\n").ifEmpty { null }
         }.getOrNull()
         // Only a pointer: the map itself costs nothing until the agent asks for it.
         val map = target?.takeIf { runCatching { appMaps.render(it.packageName) }.getOrNull() != null }
@@ -585,7 +547,7 @@ class AgentCore private constructor(private val app: Context) {
             .joinToString("\n") { (_, url, active) -> "- " + url.take(MAX_URL).replace(Regex("[<>\\s]"), "") + if (active) " (in front)" else "" }
             .takeIf { it.isNotBlank() }
             ?.let { "Pages already open in AURA's browser. Use one of these instead of opening it again:\n$it" }
-        listOfNotNull(links, map, tabs).joinToString("\n\n").takeIf { it.isNotBlank() }
+        listOfNotNull(installed, links, map, tabs).joinToString("\n\n").takeIf { it.isNotBlank() }
     }
 
     /** A digest becomes a chat holding one card, and a notification that opens it. */
@@ -662,6 +624,7 @@ class AgentCore private constructor(private val app: Context) {
                     ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             }.getOrDefault(true),
             waitingNotifications = AuraNotificationListenerService.current?.snapshots()?.count { !it.isOngoing } ?: 0,
+            notAllowed = PermissionRegistry.all.filterNot { runCatching { it.isGranted(app) }.getOrDefault(true) }.map { it.title },
         )
     }
 
@@ -687,8 +650,6 @@ class AgentCore private constructor(private val app: Context) {
     companion object {
         private const val PREFS = "agentcore"
         private const val KEY_ALWAYS_ON = "always_on"
-        private const val KEY_APPROVAL_MODE = "approval_mode"
-        private const val KEY_TALK_STYLE = "talk_style"
 
         /** Stands in for the words of a message that was only files, where a task needs some. */
         private const val FILES_ONLY = "Carry on with the files I sent."
@@ -698,12 +659,9 @@ class AgentCore private constructor(private val app: Context) {
         private const val KEY_RUNNING = "running_run_"
         private const val REVIEW_MIN_BATTERY = 30
         private const val KEY_IMPORTED = "old_memories_imported"
-        private const val KEY_DENIED_APPS = "denied_apps"
-        private const val KEY_DENIED_CONTACTS = "denied_contacts"
         private const val SURFACE_THREAD_IDLE_MS = 15 * 60_000L
         private const val KEEP_GOING_HINT = " I stopped before finishing. Say \"keep going\" to continue."
         private const val ASK_TIMEOUT_MS = 120_000L
-        private const val BTW_CONTEXT = 20
         private const val CHANNEL = "aura_agentcore"
         private const val WORK = "agentcore-tick"
         private const val DIGEST_ID = 0x41555241
@@ -714,6 +672,8 @@ class AgentCore private constructor(private val app: Context) {
          * routes are in the system prompt, and `aura-skill` because it describes the other agent's tools.
          */
         private val BUNDLED_SKILLS = listOf("send-email", "whatsapp-message", "text-entry", "research-the-web")
+        /** Apps of one request whose links are worth their tokens. */
+        private const val MAX_LINKED_APPS = 4
         private const val MAX_TABS = 6
         private const val MAX_URL = 120
         private const val EXTRA_THREAD = "agentcore_thread"

@@ -204,6 +204,8 @@ android {
     installation {
         installOptions.add("-d")
     }
+    // The screens both apps share; see shared-ui/README.md.
+    sourceSets["main"].kotlin.srcDir("../shared-ui/src")
     testOptions {
         unitTests {
             // Pure JVM unit tests touch logic that logs via android.util.Log.
@@ -211,6 +213,8 @@ android {
             // "Method not mocked"; returning defaults makes them no-ops so
             // Android-light logic (ToolHookChain, ActionGuard, …) stays unit-testable.
             isReturnDefaultValues = true
+            // PhonePicturesTest draws real pages, which need the fonts and pictures in res/.
+            isIncludeAndroidResources = true
         }
     }
     packaging {
@@ -259,6 +263,9 @@ android {
 dependencies {
     // On-device MCP server (Phase 1 — echo tool only)
     implementation(project(":mcp-server"))
+
+    // The agent itself, shared with the desktop app. No Android in it.
+    implementation(project(":agent-core"))
 
     // On-device AI agent framework — Koog 1.0.0 (JetBrains GA).
     // Umbrella artifact: agent core + MCP integration + provider clients.
@@ -399,8 +406,11 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
     
     // Testing
+    testImplementation(testFixtures(project(":agent-core")))
     testImplementation(libs.junit)
-    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation("org.robolectric:robolectric:4.16")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
     testImplementation("org.mockito:mockito-core:5.6.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.1.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")

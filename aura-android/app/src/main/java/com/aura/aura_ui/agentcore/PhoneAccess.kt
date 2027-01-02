@@ -17,18 +17,10 @@ import com.aura.aura_ui.accessibility.RestrictedAppAccessibilityGate
  * - Contract: [isOn] reads the system's list of enabled services, so it is right even before the
  *   service has connected. [openSettings] opens the accessibility list with AURA's row picked
  *   out where Settings supports it (an app cannot open AURA's own switch directly).
- * - Change together: `ToolHub.dispatch` (the [OFF_ERROR] text it rewrites), `AccessChip` in
- *   `ChatUi.kt`, the Accessibility row in `MonoSettingsScreen.kt`.
+ * - Change together: `PhoneTools.ACCESS_OFF_ERROR` (the server's text `ToolHub.dispatch` rewrites), `AccessChip` in
+ *   `PhoneChat.kt`, the Accessibility row in `MonoSettingsScreen.kt`.
  */
 object PhoneAccess {
-    /** What the bridges return when the service is not connected. */
-    const val OFF_ERROR = "Accessibility service not running"
-
-    /** What the model is told instead, so it sends the user to the card rather than retrying. */
-    const val MODEL_MESSAGE =
-        "AURA's accessibility service is off, so it cannot tap, type or read the screen. Do not retry. " +
-            "Tell the user in one line to tap Turn on in the card above the message box, then ask again."
-
     fun isOn(context: Context): Boolean = runCatching {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
         manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {

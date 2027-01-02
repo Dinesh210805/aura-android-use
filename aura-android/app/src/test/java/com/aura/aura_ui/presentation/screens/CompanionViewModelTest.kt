@@ -2,9 +2,11 @@ package com.aura.aura_ui.presentation.screens
 
 import android.content.Context
 import com.aura.aura_ui.agent.llm.LlmEndpointCatalog
+import com.aura.aura_ui.FakeKeystore
 import com.aura.aura_ui.mcp.bridge.ProviderKeyStore
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +15,8 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class CompanionViewModelTest {
     private val ctx: Context = RuntimeEnvironment.getApplication()
+
+    @Before fun keystore() = FakeKeystore.install()
 
     @Test fun `reflects no key and classic mode by default`() {
         ProviderKeyStore(ctx).clearKey(LlmEndpointCatalog.GEMINI_ID)

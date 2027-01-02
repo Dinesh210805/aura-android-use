@@ -128,8 +128,6 @@
             android:theme="@style/Theme.Aura.Splash"
             android:excludeFromRecents="false"
             android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -146,7 +144,20 @@
                 <data android:scheme="aura" android:host="mcp" android:path="/oauth" />
             </intent-filter>
         </activity>
-        
+
+        <!-- Wake-word unlock prompt: the only screen of AURA allowed over a locked phone. Never put
+             showWhenLocked on MainActivity: it would show every page, the pairing PIN included.
+             The empty taskAffinity keeps it out of the app's own task. -->
+        <activity
+            android:name=".services.UnlockPromptActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Aura_Transparent"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
+
 <!-- Invisible instant-finish activity that turns the display ON when an
              automation run starts against a dark phone (setTurnScreenOn path —
              window flags can keep a screen on but cannot wake it). Launched by
@@ -267,11 +278,10 @@
                 android:value="wake_word_detection_live_activity" />
         </service>
 
-        <!-- AURA Keyboard (IME) — programmatic text-injection conduit for apps that
-             expose no editable accessibility node (React Native / Flutter / canvas /
-             games, e.g. Rapido). Never shown to the user: AURA switches to it, commits
-             text via InputConnection, and switches back. Inert until enabled in system
-             settings (the enable screen is the consent boundary). -->
+        <!-- AURA Keyboard: shown while AURA types, edits and copies text, in every app,
+             including those with no accessibility text field (React Native, Flutter,
+             canvas). AURA switches to it for that work and back. Inert until enabled in
+             system settings (the enable screen is the consent boundary). -->
         <service
             android:name=".ime.AuraKeyboardService"
             android:label="AURA Keyboard"

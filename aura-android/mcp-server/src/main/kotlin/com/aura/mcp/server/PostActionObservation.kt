@@ -101,6 +101,8 @@ internal object PostActionObservation {
         // run_steps: every step is observed by its own handler and the batch relays the last
         // one; settling again after it would wait ~1.5 s to report the same screen.
         "run_steps",
+        // edit_text: reads the field back itself, and a look would close the keyboard between two edits.
+        "edit_text",
         // clipboard: changes no pixels.
         "clipboard",
         "media_control", "notification_action", "dismiss_notification",
@@ -167,7 +169,7 @@ internal object PostActionObservation {
                     }
                 } else {
                     buildJsonObject {
-                        put("settled", settle.settled)
+                        put("settled", settle.settled && !summary.unread)
                         put("settle_ms", settle.elapsedMs)
                         // Signature comparison, not event presence: a recomposition
                         // storm, marquee or spinner no longer reads as "it worked".
@@ -189,6 +191,7 @@ internal object PostActionObservation {
                                 toolName,
                                 changed = settle.screenChanged || settle.degradedToEvents,
                                 loading = summary.loadingIndicatorPresent,
+                                unread = summary.unread,
                             ),
                         )
                     }
@@ -206,18 +209,22 @@ internal object PostActionObservation {
      * What to do next, riding on every screen-mutating result: the freshest text in the
      * agent's context, and the one channel every MCP client is guaranteed to show.
      *
+     * - Unread (no elements): the summary is empty, which is not the same as "nothing opened".
      * - Nothing changed (confident verdict): don't repeat the action; the last look and its
      *   som_ids are still valid ([ActionGuard] agrees, so no re-read is forced).
      * - Scroll: look again — the summary's few top labels cannot show what scrolled in.
      * - Still loading: `wait_for` is justified now.
      * - Otherwise: verify from the summary; don't look again just to check.
      *
-     * Why `read_screen`, never `perceive_screen`: a settled tree read costs no screenshot
-     * or CV pass, so it is the right re-look to point at.
+     * Why `read_screen` and, only for an unread screen, `perceive_screen`: a settled tree read costs no
+     * screenshot or CV pass, but it cannot see what the tree does not hold.
      * Change together: `ActionGuard.provedUnchanged` must agree on what "unchanged" means.
      */
-    internal fun hintFor(toolName: String, changed: Boolean = true, loading: Boolean = false): String =
+    internal fun hintFor(toolName: String, changed: Boolean = true, loading: Boolean = false, unread: Boolean = false): String =
         when {
+            unread ->
+                "The action was sent, but the screen could not be read, so this says nothing about whether it " +
+                    "worked. Do not repeat the action; call perceive_screen to see the screen."
             // A confident "nothing changed" means the action did nothing, and the last look is
             // still the screen. ActionGuard keeps that look valid, so the som_ids still work.
             !changed && toolName in SCROLL_TOOLS ->
