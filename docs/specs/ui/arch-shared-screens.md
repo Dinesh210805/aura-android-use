@@ -24,7 +24,7 @@ other voice feature (Windows has its own dictation, Win+H); the PC has no accoun
   apps, MCP server, trusted devices, phone status, app maps, activity, eval, tools and hooks. The last two list the
   phone's tool server and the older loop. The settings list (`MonoSettingsScreen.kt`) stays too: 12 of its 19 rows
   are phone-only, and it signs in with Firebase. The PC has its own short list, built from the shared rows.
-- **Any new look.** This moves screens; it does not redesign them.
+- **Any new look for the shared screens.** This moves them; it does not redesign them. Step 8 changes only the PC's own parts.
 - **Voice talk and Google sign-in on the PC**, decided above.
 
 ## How it fits
@@ -159,6 +159,26 @@ Paths are relative to `aura-android/`. `P/` is `app/src/main/java/com/aura/aura_
   - **Done when:** `python shared-ui/check_docs.py` (new), over the changed docs' links and `.kt` names, prints `0 missing`. **With the phone connected** (told to the user first): send a message,
     answer a card, open each moved page, rotate, change the theme, and tap a notification that opens a chat. Each works.
   - **So far (2026-12-29):** the docs are done, `0 missing`. The phone check waits for a connected phone.
+
+- [ ] **8. The phone in the PC's chat, and better things to ask**
+  - **Asked by the user (2026-12-29):** "in pc version if phone is connected show a connected and device name and details in chat screen",
+    and the preset prompts on the new chat page "can be improved".
+  - **What changes:** `McpResources.kt` and `DeviceStatus` (`:mcp-server`), `AppDeviceBridge.kt` (`:app`); `BridgePhoneSource.kt`,
+    `ui/PhoneChip.kt` (new), `ui/Ideas.kt` (new), `ui/Window.kt`, `ui/Settings.kt` (`:desktop`); `ChatUi.kt` (shared), `PhoneChat.kt`.
+  - **Logic:**
+    - The phone's `aura://device/status` also says its name ("OnePlus Nord 4"), Android version, battery and charging. A phone app without
+      these still shows its model code and an Android version worked out from the API level.
+    - The PC reads that resource, not the tool `get_device_status`: a tool call counts as driving the phone and shows there.
+    - `BridgePhoneSource.info` holds the connected phone, or null. While the window is open it asks the bridge's `/health` every 5 seconds,
+      which never wakes the phone, and reads the details on connecting and then once a minute.
+    - The chat's top bar shows a chip on the left: a green dot and the phone's name, or "No phone". A click opens the details: Android,
+      battery, whether AURA can tap, or how to connect. The Settings row shows the same state.
+    - The new chat page has two short lists with icons: "On this PC" and, beside it, "On your <phone>". With no phone the second list
+      says how to get it. A pick still only fills the message box.
+    - `ChatPage` gets a slot in its top bar (`leading`), and `ideas` draws its own card. The phone passes the same card as before.
+  - **Done when:** `:desktop:test` passes `PhoneInChatTest` (new): `a connected phone is named in the chat`, `without a phone the chat says so`,
+    `the chip follows the phone coming and going`, `an idea fills the message box`; `BridgePhoneSourceTest` passes `an older phone app is named by its model`;
+    `:mcp-server` passes `DeviceStatusResourceTest` (new); `compare_pages.py` prints `0 of 44 pages differ`; and the real window names the connected phone.
 
 ## Left out on purpose
 - **Kotlin Multiplatform:** see "How it fits".
