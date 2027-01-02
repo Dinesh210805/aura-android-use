@@ -94,12 +94,16 @@ hear from you. See [Come build it with me](#come-build-it-with-me).
 **🗣️ An assistant on your phone.** Open AURA and chat, say "Hey AURA", or press both volume
 keys. Ask for something ("message Mum that I'm running late", "turn on dark mode in Instagram")
 and the agent does it in your real apps, step by step, while you watch. You can stop it at any
-point. It can also search the web, read files you share, remember what you allow, and use
+point, or talk to it like on a phone call while it works. It can also search the web, read files you share, remember what you allow, and use
 connected apps like Gmail and Calendar.
 
 **🔌 An MCP server inside the phone.** The same 50+ tools are exposed over the
 [Model Context Protocol](https://modelcontextprotocol.io), so an AI agent on your computer can
 see and operate a real phone: test your own apps, automate chores, or give a coding agent hands.
+
+**💻 The same agent on your PC.** A desktop app, built from source for now, has the same chat,
+memory, skills, connected apps and voice call, and uses your phone too when it is paired.
+See [AURA on the desktop](#aura-on-the-desktop).
 
 **🧠 You pick the brain.** Gemini, Anthropic (Claude), OpenAI, Groq, OpenRouter, Mistral,
 DeepSeek, xAI (Grok), Qwen, Moonshot (Kimi), Z.ai (GLM), Cerebras, Together AI, or any
@@ -113,8 +117,9 @@ OpenAI-compatible endpoint, with your own API key. Switch whenever you like.
 
 1. **You ask**, by voice or text. There are two ways to talk:
    - **Voice commands** ("Hey AURA"): speech goes to Groq Whisper with your key and comes back as text.
-   - **Conversation mode**: a real-time back-and-forth with Gemini Live, using your Gemini key. When you
-     ask it to *do* something, it hands the task to the agent through one tool, `ask_aura`.
+   - **Voice call**: a real-time talk with Gemini Live, using your Gemini key. It answers small questions
+     itself and hands anything to *do* to the agent. You keep talking while the agent works: change the
+     task, ask how it's going, or answer its questions. A yes to buying or deleting still needs a tap.
 2. **The agent runs on the phone.** It sends your goal and what's on screen to the LLM you
    picked, and gets back the next tool to call.
 3. **Every tool call goes through one MCP server and one safety gate**, whether it comes from
@@ -134,7 +139,9 @@ OpenAI-compatible endpoint, with your own API key. Switch whenever you like.
 | 👁️ **Sees the screen properly** | Every look combines the accessibility tree (exact and fast) with an on-device vision model (YOLOv8 + OCR) that finds what the tree misses: WebViews, games, maps, custom views. The agent picks numbered elements, never guessed coordinates. |
 | ✅ **Acts, then checks** | Look, act, verify. A guard refuses to act without looking first, catches loops, and won't let the agent say "done" before checking. |
 | ⚡ **Takes shortcuts** | Deep links jump straight to an app's screen, system intents handle calls, SMS, alarms and navigation, and a built-in browser works on the page, not on pixels. |
-| 🎙️ **Voice** | Offline wake word ("Hey AURA", via sherpa-onnx), a volume-key shortcut, the Android assistant gesture, speech-to-text, spoken replies, and a Gemini Live conversation mode. |
+| 🎙️ **Voice** | Offline wake word ("Hey AURA", via sherpa-onnx), a volume-key shortcut, the Android assistant gesture, speech-to-text, spoken replies, and a voice call with Gemini Live that you can talk over. Keep the microphone always open, open between tasks, or push to talk. |
+| ⌨️ **Types where you can see it** | On Android 11 and newer AURA types on its own visible keyboard. It can change one word, select, copy, paste and undo instead of retyping the field, and your own keyboard comes back after. |
+| 🙋 **Asks before it matters** | Three modes: Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message you asked for. Bypass never asks for permission. |
 | 🧠 **Remembers how apps work** | Encrypted per-app learnings, reusable skills, runs that survive the app being killed, and an `ask_user` tool so the agent asks instead of guessing. |
 | 🔐 **Your computer, paired once** | Pair with a PIN; after that every MCP client on the computer shares one encrypted connection to the phone. |
 
@@ -154,6 +161,7 @@ display over other apps, microphone, notifications, keyboard) and choosing an AI
 |---|---|
 | Chat with it | Open AURA: the chat is the home screen |
 | Talk to it | Say **"Hey AURA"** (turn on the wake word in Settings) |
+| Have a voice call | Choose **Gemini Live** in Settings → Voice, then tap the AURA button. **Mic** mutes, **End** hangs up; a running task goes on |
 | Open it anywhere | Press **both volume keys** together, or use the assistant gesture after picking AURA as your digital assistant app |
 | Stop a task | Say **"stop"** (then "continue" or "drop it"), or tap the pause pill |
 
@@ -183,6 +191,23 @@ Away from home? Put both devices on [Tailscale](https://tailscale.com) and pair 
 (per-client setup, the optional `aura-adb` tool, troubleshooting) is in
 [`aura-mcp-connect/README.md`](aura-mcp-connect/README.md).
 
+## AURA on the desktop
+
+The agent from the phone, in a window or a terminal on your PC. It does not control PC apps. It works
+on its own, and gets the phone's tools when [`aura-mcp-connect`](#3-connect-your-computer-optional) is
+running and paired. It is not in a release yet, so you build it (see [Build from source](#build-from-source)):
+
+```bash
+cd aura-android
+./gradlew :desktop:installDist               # gradlew.bat on Windows
+desktop/build/install/aura/bin/aura          # the window
+desktop/build/install/aura/bin/aura chat     # the terminal
+./gradlew :desktop:installer:packageExe      # or: a Windows installer
+```
+
+Add an API key in its Settings on the first start. Where data is kept, voice calls and the rest are in
+[`aura-android/desktop/README.md`](aura-android/desktop/README.md).
+
 ## What the agent can do
 
 <details>
@@ -194,10 +219,10 @@ Away from home? Put both devices on [Tailscale](https://tailscale.com) and pair 
 | **See** | `perceive_screen` · `read_screen` · `get_screenshot` · `watch_device_events` · `get_device_status` |
 | **Touch** | `tap` (single, double, long) · `swipe` · `scroll` · `type_text` · `edit_text` (change, select, copy, paste, undo) · `press_enter` · `set_value` · `clipboard` |
 | **Move around** | `press_key` (back, home, recents) · `launch_app` · `lookup_app` |
-| **Shortcuts** | `list_app_deeplinks` · `resolve_deeplink` · `open_deeplink` · `system_intent` (call, SMS, alarm, timer, calendar, share, navigate) |
+| **Shortcuts** | `list_app_deeplinks` · `resolve_deeplink` · `open_deeplink` · `system_intent` (call, SMS, email, alarm, timer, calendar, share, navigate, settings, home) |
 | **Browser** | `browser_open` · `browser_read` · `browser_act` · `browser_extract` · `browser_find` · `browser_wait` · `browser_tabs` · `browser_upload` · `browser_handoff` · `browser_screenshot` · `browser_close` |
 | **Notifications & media** | `read_notifications` · `notification_action` · `dismiss_notification` · `get_media_sessions` · `media_control` · `volume` |
-| **Contacts & files** | `resolve_contact` · `find_files` · `open_file` |
+| **Contacts & files** | `resolve_contact` (by name or number) · `find_files` · `open_file` |
 | **Check & finish** | `verify_action` · `wait_for` · `end_session` |
 | **Help** | `web_search` |
 
@@ -243,6 +268,7 @@ What I'm working on, and what comes next. Each item has a spec in [`docs/specs/`
 with the details. Want to pick one up? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Now**
+- [ ] Checks on a real phone for what is new on `main`: the voice call, the lock screen and the computer notification
 - [ ] Long tasks that finish fast: fewer model calls, no loops, on multi-step and cross-app tasks
 - [ ] Safety questions that always reach you, and a simpler safety layer behind them
 - [ ] Connected apps that stay on after you reopen AURA
@@ -253,12 +279,19 @@ with the details. Want to pick one up? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [ ] A more reliable agent: carries on after the app is killed, answers "how's it going" by
       voice mid-task, and keeps the run log out of cloud backups
 - [ ] Let a coding agent on your computer test AURA's agent on a real phone over USB
-- [ ] AURA on the desktop: the same agent in a window on your PC ([build it](aura-android/desktop/README.md))
+- [ ] A desktop release you can download, and your phone's details in the desktop chat
 - [ ] Benchmark numbers for the new agent on [AndroidWorld](benchmark/)
 - [ ] A build that works without Firebase
 - [ ] Contributor guides: architecture, adding an MCP tool, adding an AI provider
 
-**Done recently** (full list in the [changelog](CHANGELOG.md))
+**On `main`, not in a release yet** (full list in the [changelog](CHANGELOG.md#unreleased))
+- [x] Talk to AURA like on a phone call, on the phone and the PC
+- [x] A keyboard you can watch AURA type on
+- [x] AURA on the desktop, with a Windows installer you can build
+- [x] A chat list with names, search, pins and the log of every task
+- [x] Nothing of AURA shows over a locked phone except the unlock prompt
+
+**Done recently**
 - [x] A new chat agent with memory, skills, web search and connected apps (1.0.712)
 - [x] One-tap in-app updates (1.0.712)
 - [x] See and stop AI apps that drive your phone over MCP (1.0.582)
@@ -296,7 +329,7 @@ your SDK path (Android Studio does this for you). Release signing keys go there 
 ```bash
 cd aura-android
 ./gradlew :app:assembleDebug          # gradlew.bat on Windows
-./gradlew :app:testDebugUnitTest :mcp-server:test
+./gradlew :app:testDebugUnitTest :mcp-server:test :mcp-contract:test :agent-core:test :desktop:test
 
 cd ../aura-mcp-connect
 npm install && npm test
@@ -310,14 +343,19 @@ The first build downloads the wake-word engine (sherpa-onnx, ~28 MB) once.
 aura-android/
 ├── app/          The Android app: UI, the on-device agent, voice, accessibility and gestures
 │   └── src/main/java/com/aura/aura_ui/
-│       ├── agentcore/      the chat agent: chat, tools, memory, skills, connectors (has a README)
+│       ├── agentcore/      the Android side of the agent (has a README)
 │       ├── agent/          the older agent and LLM providers; the fallback when the new agent is off
 │       ├── accessibility/  reading the screen and performing gestures
 │       ├── overlay/        the assistant overlay
-│       ├── voice/          wake word and listening modes
+│       ├── voice/          wake word, listening modes and the voice call
+│       ├── ime/            the keyboard AURA types on (has a README)
 │       ├── presentation/   screens (has a README)
 │       └── remote/         kill switch, version gate, sign-in, diagnostics (has a README)
-└── mcp-server/   The MCP server the app hosts: tools, safety policy, LAN pairing (pure Kotlin)
+├── agent-core/   The agent itself, shared by the phone and the PC: chat, memory, skills, connectors (has a README)
+├── shared-ui/    The screens the phone and the PC share (has a README)
+├── desktop/      AURA on the PC: window, terminal and Windows installer (has a README)
+├── mcp-server/   The MCP server the app hosts: tools, LAN pairing (pure Kotlin)
+└── mcp-contract/ The types and the safety policy the server and the agent share
 aura-mcp-connect/          Desktop bridge (Node.js, MIT) that connects MCP clients to the phone
 aura-android-use-website/  The website (static, deployed by Vercel)
 models/                    Config and licence of the on-device icon detector (the model ships in the app's assets)

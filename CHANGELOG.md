@@ -17,6 +17,9 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Watch AURA type.** AURA now has a keyboard you can see: the keys light up as it types, and a line shows
   what it copied. It can change one word, add a line, select, copy, cut, paste and undo instead of
   retyping the whole field. Pause, Mic and End call stay on it. Your own keyboard comes back right after.
+- **Nothing of AURA shows over a locked phone** except "Unlock to talk to AURA" after the wake word. Tapping
+  a notification asks for the unlock first, and a wake word no longer closes the chat you had open.
+- **See the computer that is connected.** A notification names it, with Disconnect, Open and Stop task.
 - **Simpler approvals, in three modes.** AURA asks only about what a step does outside your phone.
   Ask shows a card before it sends, posts, buys, books or deletes. Auto skips the card for a message
   you asked for. Bypass never asks for permission. Pick one on the agent page.
@@ -48,7 +51,7 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Task logs show every request to the model.** Requests whose reply types out as it arrives were missing.
 - **AURA on the desktop (from source).** The same agent in a window or a terminal on your PC, with the
   phone too when it is connected through the bridge. It has the phone app's own chat, memory, skills,
-  schedules, run logs, connectors and settings pages, and reads replies aloud in Windows' voice. See
+  schedules, run logs, connectors and settings pages, a Windows installer you can build, and reads replies aloud in Windows' voice. See
   [its README](aura-android/desktop/README.md).
 - **While a card waits for you, the status line says "Waiting for you"**, not that the step was done.
 - **Adding an MCP server without a key** opens its sign-in page when it needs one.
