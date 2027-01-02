@@ -2,7 +2,6 @@ package com.aura.aura_ui
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
-import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,30 +19,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.lifecycleScope
 import com.aura.aura_ui.accessibility.AuraAccessibilityService
 import com.aura.aura_ui.agent.mcpbridge.client.McpOAuthCoordinator
 import com.aura.aura_ui.data.preferences.OnboardingPreferences
@@ -61,16 +49,11 @@ import com.aura.aura_ui.services.WakeWordListeningService
 import com.aura.aura_ui.ui.theme.*
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     companion object {
         private const val TAG = "MainActivity"
-        /** Matches the service's wait for the unlock; see `WakeWordListeningService.UNLOCK_WAIT_MS`. */
-        private const val UNLOCK_PROMPT_MS = 30_000L
         private const val EXTRA_REQUEST_SCREEN_CAPTURE = "REQUEST_SCREEN_CAPTURE"
 
         /**
@@ -227,8 +210,6 @@ class MainActivity : FragmentActivity() {
     // Track if we're showing settings (to prevent auto-overlay launch)
     private var showingSettings = false
     
-    // Track if we need to show overlay after unlock
-    
     // Track if we're only here to request screen capture (finish after result)
     private var pendingScreenCaptureRequest = false
 
@@ -286,15 +267,6 @@ class MainActivity : FragmentActivity() {
         // is the aura://mcp/oauth callback, capture the code and stop — no UI flow to resume.
         if (handleMcpOAuthRedirect(intent)) return
 
-        // Handle wake word unlock request - this activity shows on lock screen
-        val unlockAndShowOverlay = intent?.getBooleanExtra("UNLOCK_AND_SHOW_OVERLAY", false) ?: false
-        
-        if (unlockAndShowOverlay) {
-            Log.i(TAG, "Wake word triggered - showing on lock screen for unlock")
-            handleWakeWordUnlockRequest()
-            return
-        }
-        
         // Handle screen capture permission request from overlay/backend
         val requestScreenCapture = intent?.getBooleanExtra(EXTRA_REQUEST_SCREEN_CAPTURE, false) ?: false
         if (requestScreenCapture) {
@@ -387,80 +359,6 @@ class MainActivity : FragmentActivity() {
         }
     }
     
-    /**
-     * Wake word heard on a locked phone: show "Unlock to talk to AURA" over the lock screen and
-     * raise the unlock prompt (PIN, pattern or fingerprint).
-     *
-     * - Contract: this activity only asks. Opening the overlay after the unlock is owned by
-     *   `WakeWordListeningService.awaitUnlockThenListen`, which waits for ACTION_USER_PRESENT.
-     * - Why the prompt does not open the overlay itself: requestDismissKeyguard can report
-     *   "cancelled" at once when the lock state is changing (screen just locked or turning off),
-     *   and an unlock done a moment later would then open nothing.
-     * - Stays up until the phone is unlocked or [UNLOCK_PROMPT_MS] passes, so it can be read.
-     * - Change together: `WakeWordListeningService.launchUnlockActivity`, which sends the extra.
-     */
-    private fun handleWakeWordUnlockRequest() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
-        }
-        showUnlockPromptUI()
-        requestUnlock()
-
-        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        lifecycleScope.launch {
-            withTimeoutOrNull(UNLOCK_PROMPT_MS) {
-                while (keyguardManager.isKeyguardLocked) delay(300)
-            }
-            finish()
-        }
-    }
-
-    private fun requestUnlock() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return // FLAG_DISMISS_KEYGUARD asks instead
-        val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        keyguardManager.requestDismissKeyguard(this, null)
-    }
-
-    private fun showUnlockPromptUI() {
-        setContent {
-            AuraUITheme(darkTheme = true) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.9f)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "Unlock to talk to AURA",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "AURA heard you. Unlock your phone and it will start listening.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        Button(onClick = { requestUnlock() }) { Text("Unlock") }
-                    }
-                }
-            }
-        }
-    }
-
     /**
      * Open the chat overlay from an explicit user action ("Start chatting" / a
      * capability card). Home-first UX: this is the ONLY path that shows the overlay;
@@ -615,19 +513,12 @@ class MainActivity : FragmentActivity() {
         // singleTask, so the aura://mcp/oauth callback usually arrives here, not in a fresh onCreate.
         if (handleMcpOAuthRedirect(intent)) return
 
-        // Handle wake word unlock request
         if (BuildConfig.DEBUG && intent.getBooleanExtra(EXTRA_NAVIGATE_TO_EVAL, false)) {
             // The usual path: the activity is alive but buried behind whatever app the agent was
             // driving, so onCreate never runs again.
             showAppShell(startDestination = AuraRoutes.EVAL_SUITE)
             return
         }
-        if (intent.getBooleanExtra("UNLOCK_AND_SHOW_OVERLAY", false)) {
-            Log.d(TAG, "Wake word unlock request via onNewIntent")
-            handleWakeWordUnlockRequest()
-            return
-        }
-        
         // Handle manual screen capture request from Settings
         if (intent.getBooleanExtra(EXTRA_REQUEST_SCREEN_CAPTURE, false)) {
             val requestSource = intent.getStringExtra(EXTRA_REQUEST_SOURCE)

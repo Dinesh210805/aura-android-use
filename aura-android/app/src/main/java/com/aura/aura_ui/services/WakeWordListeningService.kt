@@ -83,7 +83,7 @@ class WakeWordListeningService : Service() {
         private const val LEGACY_CHANNEL_ID = "aura_wake_word_channel"
         private const val PAUSED_CHANNEL_ID = "aura_wake_word_paused"
         private const val PAUSED_NOTIFICATION_ID = 2002
-        /** Below the watchdog's 40 s stuck-in-ACTIVE limit. Matches MainActivity.UNLOCK_PROMPT_MS. */
+        /** Below the watchdog's 40 s stuck-in-ACTIVE limit. Matches UnlockPromptActivity.UNLOCK_PROMPT_MS. */
         private const val UNLOCK_WAIT_MS = 30_000L
         
         const val ACTION_START = "com.aura.aura_ui.START_WAKE_WORD"
@@ -514,7 +514,7 @@ class WakeWordListeningService : Service() {
         }
     }
     
-    /** Locked phone: wait for the unlock, light the screen, and let MainActivity ask for it. */
+    /** Locked phone: wait for the unlock, light the screen, and let UnlockPromptActivity ask for it. */
     private fun requestUnlockAndShowOverlay() {
         awaitUnlockThenListen()
         wakeUpScreen()
@@ -592,20 +592,16 @@ class WakeWordListeningService : Service() {
     }
     
     /**
-     * Opens MainActivity over the lock screen with the unlock extras.
+     * Opens the unlock prompt over the lock screen.
      *
      * - Why this may start an activity from the background: AURA holds SYSTEM_ALERT_WINDOW, one
      *   of Android's background-activity-start exemptions.
-     * - Change together: `MainActivity.handleWakeWordUnlockRequest`.
+     * - Change together: [UnlockPromptActivity].
      */
     private fun launchUnlockActivity() {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            putExtra("UNLOCK_AND_SHOW_OVERLAY", true)
-        }
-        startActivity(intent)
+        startActivity(
+            Intent(this, UnlockPromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
     
     private fun createNotificationChannel() {

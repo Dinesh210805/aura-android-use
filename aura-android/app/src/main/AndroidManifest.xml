@@ -128,8 +128,6 @@
             android:theme="@style/Theme.Aura.Splash"
             android:excludeFromRecents="false"
             android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -146,7 +144,20 @@
                 <data android:scheme="aura" android:host="mcp" android:path="/oauth" />
             </intent-filter>
         </activity>
-        
+
+        <!-- Wake-word unlock prompt: the only screen of AURA allowed over a locked phone. Never put
+             showWhenLocked on MainActivity: it would show every page, the pairing PIN included.
+             The empty taskAffinity keeps it out of the app's own task. -->
+        <activity
+            android:name=".services.UnlockPromptActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Aura_Transparent"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:turnScreenOn="true" />
+
 <!-- Invisible instant-finish activity that turns the display ON when an
              automation run starts against a dark phone (setTurnScreenOn path —
              window flags can keep a screen on but cannot wake it). Launched by
