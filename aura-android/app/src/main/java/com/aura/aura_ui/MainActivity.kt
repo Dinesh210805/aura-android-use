@@ -311,7 +311,7 @@ class MainActivity : FragmentActivity() {
 
         // The computer notice's Open button: the MCP Center screen.
         if (OnboardingPreferences.isOnboardingCompleted() && intent?.getBooleanExtra(ComputerNoticeNotifier.EXTRA_OPEN_MCP_CENTER, false) == true) {
-            openMcpCenter()
+            showAppShell(startDestination = AuraRoutes.SETTINGS_MCP_CENTER)
             return
         }
 
@@ -419,18 +419,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** The MCP Center, from the computer notice; on a locked phone only after the unlock. */
-    private fun openMcpCenter() {
-        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
-        if (keyguard?.isKeyguardLocked == true) {
-            // The page shows the pairing PIN, and the manifest lets this activity show over the lock
-            // screen for the wake word. Without that it waits behind the lock until the phone is unlocked.
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) setShowWhenLocked(false)
-            keyguard.requestDismissKeyguard(this, null)
-        }
-        showAppShell(startDestination = AuraRoutes.SETTINGS_MCP_CENTER)
-    }
-
     /**
      * The single-activity app shell (Home · Agent · Activity · Settings) that replaced
      * both the auto-overlay entry and the old hand-rolled settings state machine.
@@ -531,7 +519,7 @@ class MainActivity : FragmentActivity() {
         }
         // The computer notice's Open button, when the activity is already running.
         if (intent.getBooleanExtra(ComputerNoticeNotifier.EXTRA_OPEN_MCP_CENTER, false)) {
-            openMcpCenter()
+            showAppShell(startDestination = AuraRoutes.SETTINGS_MCP_CENTER)
             return
         }
         // Handle navigate to settings
