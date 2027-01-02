@@ -27,6 +27,8 @@ class FakeProvider : AutoCloseable {
     var aside: (body: String) -> String = { "ok" }
 
     init {
+        // Trust must be in place before the first client of any kind is made.
+        LocalHttps.context
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.method == "GET") {
