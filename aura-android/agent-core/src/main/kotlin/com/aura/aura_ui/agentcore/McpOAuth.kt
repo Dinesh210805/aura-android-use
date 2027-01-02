@@ -48,7 +48,7 @@ data class OAuthTokens(
  * Signs AURA in to a remote MCP server with the MCP authorization spec: protected-resource
  * discovery, dynamic client registration, Authorization Code with PKCE (S256), refresh tokens.
  *
- * - Contract: [start] returns the sign-in page to open. The browser comes back to
+ * - Contract: [start] returns the sign-in page to open, or fails for a name no connector can have. The browser comes back to
  *   the redirect given to [start]; `MainActivity` hands the checked code to [onRedirect], which
  *   swaps it for tokens and calls `onSignedIn(id, url)`. [accessToken] refreshes a token that
  *   has under a minute left. [status] says how the last sign-in went, for the Connectors page.
@@ -74,10 +74,12 @@ class McpOAuth(
     @Volatile
     private var pending: Pending? = null
 
-    /** The sign-in page for MCP server [url], to be saved as connector [id]. */
-    suspend fun start(id: String, url: String, redirectUri: String = McpOAuthFlow.REDIRECT_URI): Result<String> = withContext(Dispatchers.IO) {
+    /** The sign-in page for MCP server [url], to be saved as the connector the user calls [name]. */
+    suspend fun start(name: String, url: String, redirectUri: String = McpOAuthFlow.REDIRECT_URI): Result<String> = withContext(Dispatchers.IO) {
         try {
             status.value = "Opening sign-in"
+            // The tokens are saved before the connector is, so both must have the same id.
+            val id = requireNotNull(ConnectorStore.idFor(name)) { "pick a different name." }
             val meta = discover(url)
             val authorize = meta.string("authorization_endpoint")
             val token = meta.string("token_endpoint")
@@ -131,11 +133,11 @@ class McpOAuth(
         }
     }
 
-    /** A usable access token for [id], refreshed when it is about to expire; null when signed out. */
-    suspend fun accessToken(id: String): String? = refreshLock.withLock {
+    /** A usable access token for [id], refreshed when it is about to expire or is the one the server [rejected]; null when signed out. */
+    suspend fun accessToken(id: String, rejected: String? = null): String? = refreshLock.withLock {
         val tokens = load(id) ?: return@withLock null
         val now = System.currentTimeMillis()
-        if (tokens.expiresAt == 0L || tokens.expiresAt - now > EARLY_MS) return@withLock tokens.access
+        if (tokens.access != rejected && (tokens.expiresAt == 0L || tokens.expiresAt - now > EARLY_MS)) return@withLock tokens.access
         val refresh = tokens.refresh ?: return@withLock null
         withContext(Dispatchers.IO) {
             runCatching {

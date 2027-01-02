@@ -614,8 +614,12 @@ Latest instruction: the user's most recent instruction or correction, word for w
         if (text.length <= maxChars) return text
         val newline = text.lastIndexOf('\n', maxChars)
         val cut = if (newline >= maxChars / 2) newline else maxChars
-        return text.substring(0, cut) + TRUNCATED
+        // An emoji is two chars; half of one cannot be sent.
+        return text.substring(0, if (cut > 0 && text[cut - 1].isHighSurrogate()) cut - 1 else cut) + TRUNCATED
     }
+
+    /** [text] with half characters replaced by "?": one of them makes the whole request to the model fail. */
+    fun wholeText(text: String): String = text.toByteArray().decodeToString()
 
     private fun Message.screenToolOrNull(): String? =
         parts.filterIsInstance<MessagePart.Tool.Result>().firstOrNull { it.tool in SCREEN_TOOLS }?.tool

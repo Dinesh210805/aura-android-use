@@ -53,11 +53,11 @@ class SignInRedirect : AutoCloseable {
 }
 
 /**
- * Signs in to the MCP server at [url] in the browser and adds it as connector [id].
+ * Signs in to the MCP server at [url] in the browser and adds it as the connector called [name].
  * - Contract: returns null when it worked, else why not, in words for the user.
  */
-suspend fun signIn(oauth: McpOAuth, id: String, url: String, openPage: (String) -> Unit): String? = SignInRedirect().use { redirect ->
-    val page = oauth.start(id, url, redirect.uri).getOrElse { return@use oauth.status.value ?: it.message ?: "Could not start sign-in." }
+suspend fun signIn(oauth: McpOAuth, name: String, url: String, openPage: (String) -> Unit): String? = SignInRedirect().use { redirect ->
+    val page = oauth.start(name, url, redirect.uri).getOrElse { return@use oauth.status.value ?: it.message ?: "Could not start sign-in." }
     openPage(page)
     val code = redirect.code() ?: return@use "Nobody signed in within five minutes. Try again."
     oauth.finish(code)

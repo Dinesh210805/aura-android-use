@@ -18,6 +18,7 @@ import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
+import com.aura.aura_ui.agent.llm.ToolArguments
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -505,7 +506,8 @@ class AgentEngine(
                 deadline += held
                 steps++
                 // One request has been made per step, plus the first.
-                val atLimit = steps >= maxSteps || now() >= deadline || (requestCap != null && steps + 1 >= requestCap)
+                val atLimit = steps >= maxSteps || now() >= deadline || (requestCap != null && steps + 1 >= requestCap) ||
+                    turn.blockedCalls.get() >= MAX_BLOCKED_CALLS
                 if (onScreen && !researching && research != null && turn.mode == RunMode.FOREGROUND) {
                     researching = true
                     side.launch { research(text)?.let(turn::note) }
@@ -560,7 +562,7 @@ class AgentEngine(
                     run.messages = prompt.messages
                     save(turn, run)
                     if (atLimit) {
-                        journal?.note(turn.runId, "Reached the time limit; asked for a closing answer", CLOSING_TURN)
+                        journal?.note(turn.runId, "Reached a limit (time, requests or refused repeats); asked for a closing answer", CLOSING_TURN)
                         appendPrompt { user { text(CLOSING_TURN) } }
                         requestLLMWithoutTools()
                     } else {
@@ -684,18 +686,16 @@ class AgentEngine(
     }
 
     /** What the user is told when a turn fails, in their terms where the cause is a known one. */
-    private fun failureMessage(e: Exception): String {
-        val detail = generateSequence<Throwable>(e) { it.cause }.take(MAX_CAUSES)
-            .joinToString(" ") { "${it::class.simpleName} ${it.message.orEmpty()}" }
-        return when {
-            AUTH_ERROR.containsMatchIn(detail) -> "The model provider rejected the API key. Check it in Settings."
-            QUOTA_ERROR.containsMatchIn(detail) ->
-                "The model provider is rate limiting or out of quota. Try again in a minute, or switch model in Settings."
-            NETWORK_ERROR.containsMatchIn(detail) -> "I couldn't reach the model provider. Check the connection and try again."
-            // The provider's own error is a page of JSON; the run log has it in full.
-            else -> HTTP_STATUS.find(detail)?.let { "I couldn't finish that: the model provider answered with error ${it.groupValues[1]}. Try again, or switch model in Settings." }
+    private fun failureMessage(e: Exception): String = when (ProviderOutage.kind(e)) {
+        ProviderOutage.Kind.KEY -> "The model provider rejected the API key. Check it in Settings."
+        ProviderOutage.Kind.QUOTA -> "The model provider is rate limiting or out of quota. Try again in a minute, or switch model in Settings."
+        ProviderOutage.Kind.NETWORK -> "I couldn't reach the model provider. Check the connection and try again."
+        ProviderOutage.Kind.UNREADABLE ->
+            "The model provider sent an answer I couldn't read. Check that this connection has no sign-in page, then try again, or switch model in Settings."
+        // The provider's own error is a page of JSON; the run log has it in full.
+        ProviderOutage.Kind.SERVER, ProviderOutage.Kind.OTHER ->
+            ProviderOutage.status(e)?.let { "I couldn't finish that: the model provider answered with error $it. Try again, or switch model in Settings." }
                 ?: "I couldn't finish that: ${e.message ?: e::class.simpleName}."
-        }
     }
 
     /**
@@ -795,7 +795,7 @@ class AgentEngine(
                         turn.emit(AgentEvent.Streaming(ContextAssembler.visibleSoFar(written.toString())))
                     }
                 }.toList()
-                frames.toMessageResponse().also { reply ->
+                frames.map(::withReadableCall).toMessageResponse().also { reply ->
                     if (reply.parts.any { it is MessagePart.Tool.Call }) turn.emit(AgentEvent.Streaming(""))
                 }
             } catch (e: Exception) {
@@ -816,6 +816,10 @@ class AgentEngine(
         // The client belongs to its ResolvedModel, which outlives this turn.
         override fun close() = Unit
     }
+
+    /** As `ToolArguments.interceptor` does for a reply that comes whole. */
+    private fun withReadableCall(frame: StreamFrame): StreamFrame =
+        if (frame is StreamFrame.ToolCallComplete) frame.copy(content = ToolArguments.readable(frame.content)) else frame
 
     /** [main]'s executor, switching to the fallback provider for the rest of the turn if [main]'s is down. */
     private fun executorFor(main: ResolvedModel, turn: TurnState, stream: Boolean): PromptExecutor {
@@ -979,6 +983,9 @@ class AgentEngine(
         /** Short tasks keep their whole story in view; the ledger starts once a run gets long. */
         const val LEDGER_FROM_STEP = 8
         const val STUCK_AFTER_STEPS = 15
+
+        /** A model told this often that a call will not run is not going to stop by itself. */
+        const val MAX_BLOCKED_CALLS = 10
         val STUCK_NOTE = "${ContextAssembler.STUCK} The last $STUCK_AFTER_STEPS steps showed no screen you had not seen " +
             "already and finished no plan step. Stop repeating what you have tried. Take a different route " +
             "(search inside the app, a direct link, another app), or ask the user what to do."
@@ -1023,11 +1030,6 @@ When the evidence is ambiguous, nothing contradicts the answer, and the final ac
 
 Output exactly that one line and nothing else."""
         const val MAX_REQUEST_IN_CHECK = 1_000
-        const val MAX_CAUSES = 4
-        val AUTH_ERROR = Regex("\\b(401|403)\\b|(?i)unauthori[sz]ed|invalid api key|permission denied")
-        val QUOTA_ERROR = Regex("\\b429\\b|(?i)rate limit|quota|resource_exhausted")
-        val HTTP_STATUS = Regex("Status code: (\\d{3})")
-        val NETWORK_ERROR = Regex("(?i)UnknownHost|ConnectException|SocketTimeout|timed? ?out|unable to resolve host|SSLException")
         const val MAX_FILE_CHARS = 20_000
         const val MORE_TEXT = "[You saw characters 1 to {shown} of {total} of \"{name}\". If the question needs a later part, call " +
             "read_attachment with name \"{name}\" and offset {shown}. Otherwise answer from what is above.]"

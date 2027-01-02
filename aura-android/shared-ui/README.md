@@ -1,6 +1,6 @@
 # shared-ui
 
-> **Last reviewed:** 2026-12-30. Update this file in the same commit as any change it describes.
+> **Last reviewed:** 2027-01-02. Update this file in the same commit as any change it describes.
 
 The screens the phone app and the desktop app both show. It is a folder, not a Gradle module: `:app` and `:desktop`
 each compile `src/` with `srcDir`, so a change here reaches both.
@@ -34,7 +34,7 @@ each compile `src/` with `srcDir`, so a change here reaches both.
 | `ChatList.kt` | The Chats page (pinned first, then by day, with a search over names and what was said) and `ChatRow`, one chat with its marks (voice, pin, "Running", "Stopped", "Failed", "Interrupted" from its last `RUN` item) and the long-press menu, shared with the drawer. |
 | `ChatDrawer.kt` | The drawer: one-line places with outline icons (on-device agent, connectors, voice, scheduled tasks, run logs, MCP server, settings), a hairline, the recent chats, New chat and the account. Navigation only. |
 | `PagesState.kt` | The agent's pages without their looks: memories, skills and drafts, schedules, run logs, connectors. The phone holds it in `AgentPagesViewModel`, the PC in `Desk`. |
-| `AgentPages.kt` | The Memory, Skills, Schedules and Run logs pages, and how long run logs are kept. |
+| `AgentPages.kt` | The Memory, Skills, Schedules and Run logs pages, and how long run logs are kept. The Schedules page says what a valid time is, and that one must go when there are already 20. |
 | `RunLogUi.kt` | Draws `RunLog`: a timeline per run, screenshots with the pressed element outlined, raw values under Details. |
 | `RunDetail.kt` | One run: totals, the answer, every step with its values, the screens it saw. |
 | `ScreenPictureView.kt` | Draws a recorded screen from its frame. |

@@ -12,10 +12,10 @@ import kotlinx.coroutines.withContext
  *
  * - Contract: no agent logic; it forwards to the stores on [AppCore].
  *
- * @param signIn signs in to an MCP server in the browser and adds it as a connector, as the app does it: the id,
+ * @param signIn signs in to an MCP server in the browser and adds it as a connector, as the app does it: the name,
  *   the server's address and what opens the page. How it went is in [oauthStatus].
  */
-class PagesState(private val core: AppCore, private val scope: CoroutineScope, private val signIn: suspend (id: String, url: String, open: (String) -> Unit) -> Unit) {
+class PagesState(private val core: AppCore, private val scope: CoroutineScope, private val signIn: suspend (name: String, url: String, open: (String) -> Unit) -> Unit) {
     val chats = ChatListState(core, scope)
     val connectors = MutableStateFlow(core.connectors.configs())
     val connectorStatus = MutableStateFlow<String?>(null)
@@ -30,8 +30,8 @@ class PagesState(private val core: AppCore, private val scope: CoroutineScope, p
 
     /** [whenText] is a time of day ("08:30") or a number of minutes between runs. */
     fun addJob(prompt: String, whenText: String) = scope.launch {
-        val daily = Schedule.parseDailyAt(whenText)
-        core.jobs.add(prompt.trim(), if (daily == null) whenText.trim().toIntOrNull() else null, daily)
+        val (every, daily) = Schedule.parseWhen(whenText) ?: return@launch
+        core.jobs.add(prompt.trim(), every, daily)
         loadJobs()
     }
 
@@ -123,7 +123,7 @@ class PagesState(private val core: AppCore, private val scope: CoroutineScope, p
         connectors.value = core.connectors.configs()
         if (added.isFailure && token.isBlank()) {
             var opened = false
-            signIn(name.trim().lowercase(), url.trim()) { page ->
+            signIn(name, url.trim()) { page ->
                 opened = true
                 connectorStatus.value = null
                 open(page)

@@ -113,6 +113,7 @@ object OpenAiCompatProvider {
             // ALWAYS-ON correctness fix — added first so the tap/debug below
             // see the corrected body.
             addInterceptor(KoogOpenAiToolArgRepair.interceptor())
+            addInterceptor(ToolArguments.interceptor())
             if (profile.requiresSignatureEcho) {
                 // Gemini-direct: round-trips the per-tool-call
                 // `extra_content.google.thought_signature` that Koog's OpenAI client drops.

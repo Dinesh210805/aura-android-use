@@ -25,7 +25,7 @@ class AgentPagesViewModel(app: Application) : AndroidViewModel(app) {
     private val core = AgentCore.get(app)
 
     /** The browser comes back through `MainActivity`, which finishes the sign-in. */
-    val pages = PagesState(core, viewModelScope) { id, url, open -> core.oauth.start(id, url).onSuccess(open) }
+    val pages = PagesState(core, viewModelScope) { name, url, open -> core.oauth.start(name, url).onSuccess(open) }
 
     /** The after-run screen review ([ScreenReview]): true is "Cloud". */
     val screenReview = MutableStateFlow(ScreenReview.isOn(app))

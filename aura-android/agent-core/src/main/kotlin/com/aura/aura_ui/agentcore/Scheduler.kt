@@ -6,11 +6,16 @@ import ai.koog.agents.core.tools.ToolParameterType
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -51,6 +56,7 @@ data class JobRow(
 object Schedule {
     /** WorkManager cannot wake the app more often than this. */
     const val MIN_EVERY_MINUTES = 15
+    const val MAX_EVERY_MINUTES = 30 * 24 * 60
     const val MAX_JOBS = 20
     const val SILENT = "[SILENT]"
 
@@ -60,12 +66,23 @@ object Schedule {
         return (h.toInt() * 60 + m.toInt()).takeIf { h.toInt() in 0..23 && m.toInt() in 0..59 }
     }
 
+    /**
+     * What the user typed on the Scheduled tasks page: a time of day ("08:30") or the minutes between runs.
+     * Gives (every minutes, daily at minute) with one of them set, or null when it is neither.
+     */
+    fun parseWhen(text: String): Pair<Int?, Int?>? {
+        parseDailyAt(text)?.let { return null to it }
+        return text.trim().toIntOrNull()?.takeIf { it in MIN_EVERY_MINUTES..MAX_EVERY_MINUTES }?.let { it to null }
+    }
+
     /** The first run strictly after [afterMs]. Exactly one of the two schedule fields is set. */
     fun next(afterMs: Long, everyMinutes: Int?, dailyAtMinute: Int?, zone: ZoneId): Long {
         if (dailyAtMinute == null) return afterMs + (everyMinutes ?: MIN_EVERY_MINUTES).coerceAtLeast(MIN_EVERY_MINUTES) * 60_000L
         val after = Instant.ofEpochMilli(afterMs).atZone(zone)
-        val today = after.toLocalDate().atStartOfDay(zone).plusMinutes(dailyAtMinute.toLong())
-        return (if (today.isAfter(after)) today else today.plusDays(1)).toInstant().toEpochMilli()
+        // On the wall clock: minutes after midnight are an hour off on the day the clocks change.
+        fun on(day: LocalDate) = day.atTime(dailyAtMinute / 60, dailyAtMinute % 60).atZone(zone)
+        val today = on(after.toLocalDate())
+        return (if (today.isAfter(after)) today else on(after.toLocalDate().plusDays(1))).toInstant().toEpochMilli()
     }
 }
 
@@ -91,12 +108,13 @@ class JobStore(
     /** A heartbeat for [threadId]; null when there are already [Schedule.MAX_JOBS] jobs. */
     suspend fun watch(condition: String, everyMinutes: Int, hours: Int, threadId: String): JobRow? {
         if (dao.jobs().size >= Schedule.MAX_JOBS) return null
+        val until = now() + hours * 3_600_000L
         val job = JobRow(
             prompt = condition,
             everyMinutes = everyMinutes,
-            nextRunMs = Schedule.next(now(), everyMinutes, null, zone()),
+            nextRunMs = minOf(Schedule.next(now(), everyMinutes, null, zone()), until),
             threadId = threadId,
-            untilMs = now() + hours * 3_600_000L,
+            untilMs = until,
         )
         return job.copy(rowid = dao.insertJob(job))
     }
@@ -109,14 +127,20 @@ class JobStore(
 
     fun expired(job: JobRow): Boolean = job.untilMs != null && now() >= job.untilMs
 
-    suspend fun finished(job: JobRow, result: String?) =
-        dao.updateJob(job.copy(nextRunMs = Schedule.next(now(), job.everyMinutes, job.dailyAtMinute, zone()), lastResult = result))
+    suspend fun exists(job: JobRow): Boolean = dao.jobs().any { it.rowid == job.rowid }
+
+    /** Plans the next run. A watch's last check is at its end, never after it. */
+    suspend fun finished(job: JobRow, result: String?) {
+        val next = Schedule.next(now(), job.everyMinutes, job.dailyAtMinute, zone())
+        dao.updateJob(job.copy(nextRunMs = job.untilMs?.let { minOf(next, it) } ?: next, lastResult = result))
+    }
 }
 
 /**
  * Runs the jobs that are due, and the heartbeats a notification may have answered.
  * - Contract: one job runs at a time ([mutex]), so the worker's tick and a notification never run
- *   the same job twice at once.
+ *   the same job twice at once. A job cancelled while it runs tells nothing, and a run that is stopped
+ *   leaves no chat and stays due.
  */
 class JobRunner(
     /** Runs one [RunMode.BACKGROUND] turn: `engine.runTurn(threadId, text, mode = BACKGROUND)`. */
@@ -143,16 +167,19 @@ class JobRunner(
 
     private suspend fun run(job: JobRow) {
         val target = job.threadId
-        if (target != null && jobs.expired(job)) {
-            jobs.cancel(job.rowid)
-            threads.thread(target)?.let { threads.append(it.id, ItemKind.NOTICE, "Stopped watching for: ${job.prompt}") }
-            return
-        }
+        // The last check is planned for the watch's end and comes up to one tick after it. Much later (the
+        // device was off) the answer is no longer what the user asked about.
+        if (target != null && now() > (job.untilMs ?: Long.MAX_VALUE) + LATE_MS) return stopWatching(job, target)
         val thread = threads.create(job.prompt.take(TITLE_CHARS))
         val preamble = if (target != null) Heartbeat.PREAMBLE else PREAMBLE
-        val ended = runCatching {
+        val ended = try {
             turn(thread.id, preamble + job.prompt).toList().filterIsInstance<AgentEvent.TurnEnded>().lastOrNull()
-        }.onFailure { rethrowIfCancelled(it) }.getOrNull()
+        } catch (e: Exception) {
+            if (!currentCoroutineContext().isActive) withContext(NonCancellable) { threads.delete(thread.id) }
+            rethrowIfCancelled(e)
+            null
+        }
+        if (!jobs.exists(job)) return threads.delete(thread.id)
         val answer = ended?.message
         // A turn that ran out of steps still found something worth showing for a task, but it says
         // nothing sure about a condition. A failed turn's message is an error, never an answer.
@@ -160,8 +187,8 @@ class JobRunner(
         val said = answer?.takeIf { answered && it.isNotBlank() && Schedule.SILENT !in it }
         when {
             said == null -> {
-                jobs.finished(job, answer)
                 threads.delete(thread.id)
+                if (target != null && jobs.expired(job)) stopWatching(job, target) else jobs.finished(job, answer)
             }
             target != null -> {
                 jobs.cancel(job.rowid)
@@ -180,8 +207,16 @@ class JobRunner(
         }
     }
 
+    private suspend fun stopWatching(job: JobRow, chat: String) {
+        jobs.cancel(job.rowid)
+        threads.thread(chat)?.let { threads.append(it.id, ItemKind.NOTICE, "Stopped watching for: ${job.prompt}") }
+    }
+
     companion object {
         const val POKE_GAP_MS = 2 * 60_000L
+
+        /** One tick of the worker that looks for due jobs. */
+        private const val LATE_MS = Schedule.MIN_EVERY_MINUTES * 60_000L
         private const val TITLE_CHARS = 40
         private const val PREAMBLE =
             "This is a task the user scheduled. Nobody is watching, so you can read but not change anything. " +
@@ -279,14 +314,16 @@ fun scheduleTools(jobs: JobStore): List<NativeTool> {
         ),
     ) { args, _ ->
         val prompt = args.string("prompt")
-        val dailyAt = args.string("daily_at").takeIf { it.isNotBlank() }?.let(Schedule::parseDailyAt)
-        val every = args["every_minutes"]?.jsonPrimitive?.longOrNull?.toInt()
+        val time = args.string("daily_at").takeIf { it.isNotBlank() }
+        val dailyAt = time?.let(Schedule::parseDailyAt)
+        val every = args["every_minutes"]?.jsonPrimitive?.longOrNull
         when {
             prompt.isBlank() -> SourceResult("A prompt is required.", isError = true)
+            time != null && dailyAt == null -> SourceResult("daily_at must be a time of day as HH:mm, such as 08:30.", isError = true)
             (dailyAt == null) == (every == null) -> SourceResult("Give exactly one of daily_at (HH:mm) or every_minutes.", isError = true)
-            every != null && every < Schedule.MIN_EVERY_MINUTES ->
-                SourceResult("The shortest interval is ${Schedule.MIN_EVERY_MINUTES} minutes.", isError = true)
-            else -> jobs.add(prompt, every, dailyAt)?.let { SourceResult("Scheduled: ${describe(it)}") }
+            every != null && every !in Schedule.MIN_EVERY_MINUTES..Schedule.MAX_EVERY_MINUTES ->
+                SourceResult("The interval must be from ${Schedule.MIN_EVERY_MINUTES} to ${Schedule.MAX_EVERY_MINUTES} minutes.", isError = true)
+            else -> jobs.add(prompt, every?.toInt(), dailyAt)?.let { SourceResult("Scheduled: ${describe(it)}") }
                 ?: SourceResult("There are already ${Schedule.MAX_JOBS} scheduled tasks. Cancel one first.", isError = true)
         }
     }
@@ -351,9 +388,9 @@ fun scheduleTools(jobs: JobStore): List<NativeTool> {
         ),
     ) { args, turn ->
         val condition = args.string("condition")
-        val every = (args["every_minutes"]?.jsonPrimitive?.longOrNull?.toInt() ?: Schedule.MIN_EVERY_MINUTES)
-            .coerceAtLeast(Schedule.MIN_EVERY_MINUTES)
-        val hours = (args["hours"]?.jsonPrimitive?.longOrNull?.toInt() ?: DEFAULT_WATCH_HOURS).coerceIn(1, MAX_WATCH_HOURS)
+        // Limited before they are cut to an Int: 2^32 + 15 would become 15.
+        val every = (args["every_minutes"]?.jsonPrimitive?.longOrNull ?: 0).coerceIn(Schedule.MIN_EVERY_MINUTES.toLong(), Schedule.MAX_EVERY_MINUTES.toLong()).toInt()
+        val hours = (args["hours"]?.jsonPrimitive?.longOrNull ?: DEFAULT_WATCH_HOURS).coerceIn(1, MAX_WATCH_HOURS).toInt()
         if (condition.isBlank() || condition.length > MAX_CONDITION) {
             // Short enough that the approval card shows all of it: the user approves the exact words.
             SourceResult("Give the condition as one sentence of at most $MAX_CONDITION characters.", isError = true)
@@ -366,6 +403,6 @@ fun scheduleTools(jobs: JobStore): List<NativeTool> {
     return listOf(schedule, list, cancel, watch)
 }
 
-private const val DEFAULT_WATCH_HOURS = 6
-private const val MAX_WATCH_HOURS = 24
+private const val DEFAULT_WATCH_HOURS = 6L
+private const val MAX_WATCH_HOURS = 24L
 private const val MAX_CONDITION = 160

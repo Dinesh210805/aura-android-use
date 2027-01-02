@@ -49,7 +49,7 @@ internal object GeminiFinishReasonRepair {
             // Consume (and thereby close) the original body, then rebuild.
             val text = body.string()
             val repaired = withFinishReason(text)
-            response.newBuilder().body((repaired ?: text).toResponseBody(mediaType)).build()
+            response.newBuilder().removeHeader("Content-Length").body((repaired ?: text).toResponseBody(mediaType)).build()
         }.getOrDefault(response)
     }
 

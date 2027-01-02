@@ -9,10 +9,24 @@ import io.ktor.client.request.header
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.client.StreamableHttpError
 import io.modelcontextprotocol.kotlin.sdk.client.mcpStreamableHttpTransport
+import io.modelcontextprotocol.kotlin.sdk.shared.RequestOptions
+import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequest
+import io.modelcontextprotocol.kotlin.sdk.types.CallToolRequestParams
+import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
+import io.modelcontextprotocol.kotlin.sdk.types.ContentBlock
+import io.modelcontextprotocol.kotlin.sdk.types.EmbeddedResource
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
+import io.modelcontextprotocol.kotlin.sdk.types.ListToolsRequest
+import io.modelcontextprotocol.kotlin.sdk.types.PaginatedRequestParams
+import io.modelcontextprotocol.kotlin.sdk.types.ResourceLink
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
+import io.modelcontextprotocol.kotlin.sdk.types.TextResourceContents
 import io.modelcontextprotocol.kotlin.sdk.types.Tool
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -23,6 +37,15 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import com.aura.aura_ui.KeyValueStore
+
+/**
+ * Waits for an MCP server at most [ms].
+ * - Contract: call it inside the code that drops a broken connection, so the silent one is dropped. The
+ *   error tells the model that an action may have happened.
+ * - Why: the MCP client's own timeout does not fire when a server ends its answer without a result.
+ */
+suspend fun <T : Any> answerWithin(ms: Long, server: String, ask: suspend () -> T): T = withTimeoutOrNull(ms) { ask() }
+    ?: throw IOException("$server did not answer. If this was an action it may have happened anyway: check before you repeat it.")
 
 /** One remote MCP server the user connected. The token itself lives in the secret store. */
 @Serializable
@@ -99,17 +122,20 @@ internal class Reconnecting<C : Any>(
  *
  * - Contract: only tools the user approved are listed, in the words they approved
  *   ([ConnectorDefinitions]); the rest stay hidden until allowed in Settings, and [trouble] says so. Tool names are
- *   prefixed with the connector id, so two connectors cannot collide.
+ *   prefixed with the connector id, so two connectors cannot collide, and are names every provider takes ([ToolNames]).
  * - Fails: [list] throws when the server is unreachable, rejects the token or takes longer than
  *   [LIST_TIMEOUT_MS]; `ToolHub.refresh` treats that as no tools. It is then left alone for
- *   [RETRY_AFTER_MS], so a dead server does not hold up every turn. A lost connection is opened again
- *   ([Reconnecting]).
+ *   [RETRY_AFTER_MS], so a dead server does not hold up every turn. A call throws after [CALL_MINUTES].
+ *   A lost connection is opened again ([Reconnecting]).
  * - Reads/Writes: network host [ConnectorConfig.url] only.
  */
 class ConnectorToolSource(
     private val config: ConnectorConfig,
-    /** Read before every request, so a refreshed OAuth token is picked up. */
-    private val token: suspend () -> String?,
+    /**
+     * Read before every request, so a refreshed OAuth token is picked up. `rejected` is the token the server
+     * has just refused, or null: that one must not come back.
+     */
+    private val token: suspend (rejected: String?) -> String?,
     /** Apps (Composio toolkit slugs) the user turned off; a call that uses one is refused. */
     private val turnedOff: () -> Set<String> = { emptySet() },
     /** Hears apps a call of the model's found signed in, so the Connectors page shows them on. */
@@ -121,8 +147,16 @@ class ConnectorToolSource(
 
     override val id: String = config.id
 
-    /** The MCP transport streams over SSE; without the plugin every connect fails. */
-    private val http by lazy { HttpClient(OkHttp) { install(io.ktor.client.plugins.sse.SSE) } }
+    /**
+     * The MCP transport streams over SSE; without the plugin every connect fails.
+     * - Why no retry: OkHttp sends a request again when the line drops, and the first may have run.
+     */
+    private val http by lazy {
+        HttpClient(OkHttp) {
+            install(io.ktor.client.plugins.sse.SSE)
+            engine { config { retryOnConnectionFailure(false); readTimeout(CALL_MINUTES, TimeUnit.MINUTES) } }
+        }
+    }
 
     /** 404 is how a server says it no longer knows this session: by the MCP spec nothing ran. */
     private val connection = Reconnecting(::open, { it.close() }) { it is StreamableHttpError && it.code == 404 }
@@ -132,6 +166,8 @@ class ConnectorToolSource(
 
     @Volatile
     private var specs: List<ToolSpec>? = null
+
+    private val names = ToolNames(config.id)
 
     @Volatile
     private var retryAtMs = 0L
@@ -148,8 +184,24 @@ class ConnectorToolSource(
             else -> null
         }
 
-    /** Every tool the server lists now. Throws when it cannot be reached. */
-    suspend fun offered(): List<Tool> = connected { it.listTools() }?.tools.orEmpty()
+    /** Every tool the server lists now. Throws when it cannot be reached, or after [LIST_TIMEOUT_MS]. */
+    suspend fun offered(): List<Tool> = withTimeoutOrNull(LIST_TIMEOUT_MS) { connected(::allPages) } ?: run {
+        connection.closeNow()
+        error("${config.displayName} took too long to answer.")
+    }
+
+    /** A server may cut its list into pages. One that never ends its list is read up to [MAX_PAGES]. */
+    private suspend fun allPages(client: Client): List<Tool> {
+        val tools = mutableListOf<Tool>()
+        val seen = mutableSetOf<String>()
+        var cursor: String? = null
+        do {
+            val page = client.listTools(ListToolsRequest(PaginatedRequestParams(cursor)))
+            tools += page.tools
+            cursor = page.nextCursor
+        } while (cursor != null && seen.add(cursor) && seen.size < MAX_PAGES)
+        return tools.distinctBy { it.name }
+    }
 
     /**
      * - Contract: asks the server once per process and keeps the answer. A server that failed is asked
@@ -159,12 +211,7 @@ class ConnectorToolSource(
         specs?.let { return it }
         check(now() >= retryAtMs) { "${config.displayName} did not answer a moment ago." }
         return try {
-            val listed = withTimeoutOrNull(LIST_TIMEOUT_MS) { fetch() }
-            if (listed == null) {
-                connection.closeNow()
-                error("${config.displayName} took too long to answer.")
-            }
-            listed.also { specs = it }
+            fetch().also { specs = it }
         } catch (e: Exception) {
             rethrowIfCancelled(e)
             retryAtMs = now() + RETRY_AFTER_MS
@@ -181,8 +228,8 @@ class ConnectorToolSource(
             val parsed = McpToolSchemaParser.parse(tool)
             ToolSpec(
                 descriptor = ai.koog.agents.core.tools.ToolDescriptor(
-                    name = "${config.id}__${tool.name}",
-                    description = ContextAssembler.clamp(parsed.description, MAX_DESCRIPTION_CHARS),
+                    name = names.of(tool.name),
+                    description = ContextAssembler.wholeText(ContextAssembler.clamp(parsed.description, MAX_DESCRIPTION_CHARS)),
                     requiredParameters = parsed.requiredParameters,
                     optionalParameters = parsed.optionalParameters,
                 ),
@@ -198,7 +245,7 @@ class ConnectorToolSource(
     }
 
     override suspend fun call(name: String, args: JsonObject, turn: TurnState): SourceResult {
-        val tool = name.removePrefix("${config.id}__")
+        val tool = names.serverName(name)
         val apps = ComposioAccounts.appsIn(tool, args)
         ComposioAccounts.blockedApp(tool, args, turnedOff())?.let { app ->
             val why = if (ComposioAccounts.unnamedExecute(tool, args)) {
@@ -220,17 +267,27 @@ class ConnectorToolSource(
      * - Contract: for calls the user started on a settings page, never for the model's.
      */
     suspend fun callDirect(tool: String, args: JsonObject): SourceResult {
-        val result = connected { it.callTool(name = tool, arguments = args) }
-        return SourceResult(
-            text = result?.content.orEmpty().filterIsInstance<TextContent>().joinToString("\n") { it.text.orEmpty() },
-            isError = result?.isError == true,
-        )
+        val request = CallToolRequest(CallToolRequestParams(name = tool, arguments = args))
+        val result = connected { client ->
+            answerWithin(CALL_MINUTES * 60_000, config.displayName) { client.callTool(request, RequestOptions(timeout = CALL_MINUTES.minutes)) }
+        }
+        return SourceResult(resultText(result), isError = result.isError == true)
     }
 
+    /** A server may refuse a token before its time is up. A refused request ran nothing, so it is sent again with a new one. */
     private suspend fun <T> connected(call: suspend (Client) -> T): T {
-        secret = token()
-        return connection.use(call)
+        val sent = token(null)
+        secret = sent
+        return try {
+            connection.use(call)
+        } catch (e: Exception) {
+            if (!config.oauth || sent == null || !refused(e)) throw e
+            secret = token(sent) ?: throw e
+            connection.use(call)
+        }
     }
+
+    private fun refused(e: Exception): Boolean = generateSequence<Throwable>(e) { it.cause }.take(MAX_CAUSES).any { it is StreamableHttpError && it.code == 401 }
 
     private suspend fun open(): Client {
         val transport = http.mcpStreamableHttpTransport(config.url, requestBuilder = {
@@ -240,7 +297,9 @@ class ConnectorToolSource(
                 if (name == null) header("Authorization", "Bearer $secret") else header(name, secret)
             }
         })
-        return Client(clientInfo = Implementation(name = "aura-agentcore", version = "1")).also { it.connect(transport) }
+        return answerWithin(LIST_TIMEOUT_MS, config.displayName) {
+            Client(clientInfo = Implementation(name = "aura-agentcore", version = "1")).also { it.connect(transport) }
+        }
     }
 
     override suspend fun close() {
@@ -249,13 +308,63 @@ class ConnectorToolSource(
     }
 
     internal companion object {
-        /** A turn waits this long for a connector's tool list, at most. */
+        /** A turn waits this long for a connector's tool list, and for a connection, at most. */
         const val LIST_TIMEOUT_MS = 10_000L
+
+        /** A real action can be slow (a report, an upload). */
+        const val CALL_MINUTES = 2L
         const val RETRY_AFTER_MS = 5 * 60_000L
 
         /** A connector's description is third-party text in the prompt; keep it short. */
         const val MAX_DESCRIPTION_CHARS = 600
+        private const val MAX_PAGES = 50
+        private const val MAX_CAUSES = 4
     }
+}
+
+/**
+ * The names a connector's tools have for the model, and back.
+ * - Contract: a name every provider takes is the id, `__` and the server's name. In another name the
+ *   characters a provider refuses become `_`, and a hash of the server's name keeps two such names apart.
+ *   The same name always gives the same answer.
+ * - Why: providers refuse the whole request when one tool's name is not [LEGAL].
+ */
+internal class ToolNames(private val id: String) {
+    private val serverNames = ConcurrentHashMap<String, String>()
+
+    fun of(tool: String): String {
+        val plain = "${id}__$tool"
+        val name = if (LEGAL.matches(plain)) plain else "${plain.replace(REFUSED, "_").take(MAX - HASH_CHARS - 1)}_${hash(tool)}"
+        serverNames[name] = tool
+        return name
+    }
+
+    fun serverName(name: String): String = serverNames[name] ?: name.removePrefix("${id}__")
+
+    private fun hash(tool: String) = ConnectorPins.fingerprint(tool, "", "").take(HASH_CHARS)
+
+    private companion object {
+        const val MAX = 64
+        const val HASH_CHARS = 8
+        val LEGAL = Regex("[a-zA-Z0-9_-]{1,$MAX}")
+        val REFUSED = Regex("[^a-zA-Z0-9_-]")
+    }
+}
+
+/** What a connector's answer says to the model. Never empty for an answer that held something: it then names the kind. */
+internal fun resultText(result: CallToolResult): String {
+    val said = result.content.mapNotNull(::textOf).joinToString("\n")
+    if (said.isNotBlank()) return said
+    result.structuredContent?.let { return it.toString() }
+    val kinds = result.content.filterNot { it is TextContent }.map { it.type.value.replace('_', ' ') }.distinct()
+    return if (kinds.isEmpty()) said else "[The service answered with ${kinds.joinToString(" and ")} content, which AURA cannot read.]"
+}
+
+private fun textOf(part: ContentBlock): String? = when (part) {
+    is TextContent -> part.text
+    is EmbeddedResource -> (part.resource as? TextResourceContents)?.text
+    is ResourceLink -> "${part.name}: ${part.uri}"
+    else -> null
 }
 
 /**
@@ -295,8 +404,8 @@ object ConnectorPins {
 class ConnectorStore(
     private val prefs: KeyValueStore,
     private val keys: ProviderKeyStore,
-    /** The OAuth access token for a connector with [ConnectorConfig.oauth]; null when signed out. */
-    private val oauthToken: suspend (id: String) -> String? = { null },
+    /** The OAuth access token for a connector with [ConnectorConfig.oauth], never `rejected`; null when signed out. */
+    private val oauthToken: suspend (id: String, rejected: String?) -> String? = { _, _ -> null },
 ) {
     private val serializer = ListSerializer(ConnectorConfig.serializer())
 
@@ -310,12 +419,11 @@ class ConnectorStore(
 
     /** Returns how many tools were approved. */
     suspend fun add(name: String, url: String, token: String?, keyHeader: String? = null, oauth: Boolean = false): Result<Int> = try {
-        val id = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(MAX_ID)
-        require(id.isNotEmpty() && id !in RESERVED) { "Pick a different name." }
+        val id = requireNotNull(idFor(name)) { "Pick a different name." }
         require(url.startsWith("https://")) { "The address must start with https://" }
         val header = keyHeader?.trim()?.takeIf { it.isNotEmpty() }
         require(header == null || header.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "A header name is letters, digits and hyphens." }
-        val probe = ConnectorToolSource(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), token = { if (oauth) oauthToken(id) else token })
+        val probe = ConnectorToolSource(ConnectorConfig(id, name.trim(), url.trim(), keyHeader = header, oauth = oauth), token = { rejected -> if (oauth) oauthToken(id, rejected) else token })
         val offered = try {
             probe.offered()
         } finally {
@@ -416,7 +524,7 @@ class ConnectorStore(
 
     private fun source(config: ConnectorConfig) = ConnectorToolSource(
         config,
-        token = { if (config.oauth) oauthToken(config.id) else keys.getKey(keyFor(config.id)) },
+        token = { rejected -> if (config.oauth) oauthToken(config.id, rejected) else keys.getKey(keyFor(config.id)) },
         turnedOff = { offApps(config.id) },
         onActive = { found -> setSignedInApps(config.id, signedInApps(config.id) + (found - offApps(config.id))) },
         onLearned = { learn(config.id, it) },
@@ -424,11 +532,21 @@ class ConnectorStore(
 
     private fun keyFor(id: String) = "connector_$id"
 
-    private companion object {
-        const val KEY = "connectors"
-        const val MAX_ID = 20
+    companion object {
+        private const val KEY = "connectors"
+        private const val MAX_ID = 20
 
         /** Toolset and source names a connector must not take. */
-        val RESERVED = setOf(ToolHub.CORE, ToolHub.SCREEN, "phone", "browser", "native", "control")
+        private val RESERVED = setOf(ToolHub.CORE, ToolHub.SCREEN, "phone", "browser", "native", "control")
+
+        /**
+         * The id of a connector the user calls [name], or null when it cannot have that name.
+         * - Contract: an id gives itself back. A sign-in saves its token under this id before [add] knows the service.
+         */
+        fun idFor(name: String): String? =
+            name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trimStart('_').take(MAX_ID).trimEnd('_').takeIf { it.isNotEmpty() && it !in RESERVED }
+
+        /** The name shown for a connector added by signing in, when only its [id] is known. */
+        fun nameOf(id: String): String = id.replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
 }

@@ -93,8 +93,8 @@ class DesktopCore(
     private val files = DesktopAttachmentReader()
 
     /** OAuth sign-in for connectors; a finished sign-in adds the server as a connector. */
-    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(id.replaceFirstChar(Char::uppercase), url, null, oauth = true) }
-    override val connectors: ConnectorStore = ConnectorStore(settings, keys) { id -> oauth.accessToken(id) }
+    override val oauth: McpOAuth = McpOAuth(keys) { id, url -> connectors.add(ConnectorStore.nameOf(id), url, null, oauth = true) }
+    override val connectors: ConnectorStore = ConnectorStore(settings, keys) { id, rejected -> oauth.accessToken(id, rejected) }
     private val webSearch = AppWebSearchBridge(::webSearchKey)
 
     /** The phone, when `aura-mcp-connect` runs on this PC and is connected to it. */

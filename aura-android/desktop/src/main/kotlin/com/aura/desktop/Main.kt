@@ -3,6 +3,7 @@ package com.aura.desktop
 import com.aura.aura_ui.agent.llm.ModelCatalog
 import com.aura.aura_ui.agent.llm.ModelInfo
 import com.aura.aura_ui.agentcore.ApprovalMode
+import com.aura.aura_ui.agentcore.ConnectorStore
 import com.aura.aura_ui.agentcore.EffectBench
 import com.aura.aura_ui.agentcore.runMarkdown
 import com.aura.desktop.ui.openWindow
@@ -166,7 +167,7 @@ private suspend fun connect(core: DesktopCore, name: String?, url: String?, head
     if (!WindowsCipher.isAvailable) throw Stop("AURA can't store a service's key or sign-in safely on this system.")
     val key = System.console()?.readPassword("%s key (hidden; leave empty to sign in in the browser): ", name)?.concatToString()?.trim().orEmpty()
     if (key.isEmpty()) {
-        signIn(core.oauth, name.lowercase(), url) { page ->
+        signIn(core.oauth, name, url) { page ->
             out.println("Sign in here: $page")
             runCatching { Desktop.getDesktop().browse(URI(page)) }
         }?.let { throw Stop(it) }
@@ -178,7 +179,7 @@ private suspend fun connect(core: DesktopCore, name: String?, url: String?, head
 }
 
 private suspend fun disconnect(core: DesktopCore, name: String?): Boolean {
-    val id = core.connectors.configs().firstOrNull { it.id.equals(name, ignoreCase = true) }?.id ?: throw Stop("Nothing is connected under that name. `aura connect` lists them.")
+    val id = core.connectors.configs().firstOrNull { it.id.equals(name, ignoreCase = true) || it.id == name?.let(ConnectorStore::idFor) }?.id ?: throw Stop("Nothing is connected under that name. `aura connect` lists them.")
     core.connectors.remove(id)
     core.oauth.signOut(id)
     out.println("Removed $id.")
