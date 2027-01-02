@@ -46,15 +46,17 @@ import kotlinx.coroutines.withContext
  *   AURA. That conversation ends itself after [IDLE_END_MS] with the mic closed.
  * - Fails: a voice that cannot open reports through [trouble] and leaves [phase] OFF. A call that ended by a
  *   problem stays in [call], for the bar to show why, until [end] or the next [start].
- * - Change together: `AuraOverlayService` (the only owner) and the overlay's prompt box, which draws
+ * - Change together: `AuraOverlayService` and `LockedTalk` (its owners) and the overlay's prompt box, which draws
  *   [phase], [level], [hearing] and [call].
  */
 class VoiceLoop(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val host: CallHost,
+    /** What a call with Gemini Live hands its work to. Null: no call is ever opened, whatever the user chose. */
+    private val host: CallHost?,
     private val callAudio: () -> CallAudio = { PhoneCallAudio(context, scope) },
     private val endpoint: String = CallWire.ENDPOINT,
+    private val voices: (VoiceIo.Listener) -> VoiceIo = { LocalVoice(context, scope, it) },
     private val brain: Brain,
 ) {
     /** Where finished utterances go outside a call. The overlay routes them: an answer, a change to the running task, or a new task. */
@@ -144,9 +146,9 @@ class VoiceLoop(
 
     /**
      * Open the conversation. With [greet], AURA says hello first and then listens; otherwise it
-     * just listens. Calling it while open only reopens the mic.
+     * just listens, for [windowMs] when nobody speaks. Calling it while open only reopens the mic.
      */
-    fun start(greet: Boolean) {
+    fun start(greet: Boolean, windowMs: Long? = null) {
         if (active) {
             listen()
             return
@@ -157,22 +159,22 @@ class VoiceLoop(
         opening = scope.launch {
             val config = CompanionConfig(context)
             val key = config.byokKey()?.takeIf { config.useGeminiLive && it.isNotBlank() }
-            if (key != null) {
-                startCall(key, config.calls, withContext(Dispatchers.IO) { vocabulary() }, greet)
+            if (key != null && host != null) {
+                startCall(host, key, config.calls, withContext(Dispatchers.IO) { vocabulary() }, greet)
                 return@launch
             }
-            val voice = LocalVoice(context, scope, listener)
+            val voice = voices(listener)
             if (!voice.open()) {
                 voice.close()
                 _phase.value = Phase.OFF
                 return@launch
             }
             io = voice
-            if (greet) reply(greeting(), After.FOLLOW_UP) else listen()
+            if (greet) reply(greeting(), After.FOLLOW_UP) else listen(windowMs)
         }
     }
 
-    private fun startCall(key: String, settings: CallSettings, words: List<String>, greet: Boolean) {
+    private fun startCall(host: CallHost, key: String, settings: CallSettings, words: List<String>, greet: Boolean) {
         val config = LiveCall.Config(key, settings.model, settings.voice, settings.micMode, device = "phone", owner = PersonaOwner.get(context), vocabulary = words)
         val call = LiveCall(config, callAudio(), host, scope, endpoint)
         _call.value = call

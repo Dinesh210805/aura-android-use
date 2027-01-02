@@ -1,6 +1,6 @@
 # agentcore
 
-> **Last reviewed:** 2026-12-30.
+> **Last reviewed:** 2027-01-02.
 >
 > **Keep this file and the KDoc current.** If you change a file listed here, update its header
 > comment and this README in the same commit.
@@ -12,6 +12,11 @@ tasks, connectors and a safety gate in front of every tool. The chat is the app'
 **One agent everywhere.** The chat, the overlay (`AuraOverlayService`) and a Gemini Live call (`voice.live`
 in `:agent-core`, which hands its work to the overlay) all run this agent; the last two through `AgentCore.runTask`. The loop under
 `agent/` (`AuraAgent`) only resumes runs it started itself.
+
+**The locked phone is the exception.** "Hey AURA" before the unlock is answered by `LockedAgent` (`:agent-core`), a short loop
+that holds only the tools of `LockedTools.kt`. It is not this agent with limits: memory, chats, skills, connectors and the screen
+are not there. `services/UnlockPromptActivity.kt` shows it, `voice/LockedTalk.kt` holds the conversation, and a request it cannot do
+goes to this agent after the unlock, in the user's own words.
 
 **Hand-over to the overlay.** A chat turn does not drive the screen itself. The moment it asks
 for the `screen` toolset it ends with `TurnEnd.HANDED_OFF`, saves what it did, and
@@ -90,6 +95,9 @@ folder are there.
 | `AgentCore.kt` | Composition root; an `AppCore` (`:agent-core`) to the shared screens. `AgentCore.get(context)` builds everything; `runTask` (the overlay and voice entry); the request preamble (which apps the request names are installed, their catalog deep links, open browser tabs); the 15-minute `AgentWorker`, started from `AuraApplication`; notification intake; bundled skills. |
 | `AgentCoreDatabase.kt` | The Room database over the agent's tables (declared in `ThreadStore.kt`, `Scheduler.kt`) and its migrations. |
 | `AndroidAgentPrefs.kt` | The log and screen-review settings, and loading `ui_words.txt`. |
+| `LockedUse.kt` | What the user lets AURA do before the unlock: the basics (on), calls to picked people and reading notifications (both off). |
+| `LockedTools.kt` | Every tool of the locked phone, with its arguments rebuilt here. `LockedToolsTest` holds the exact list. |
+| `Torch.kt` | The torch, as a tool for this agent and for the locked phone. |
 | `MemoryImport.kt` | Which of the old agent's memories are copied in, once. |
 | `PhoneToolSource.kt` | The phone's own tools, from `:mcp-server` in process, and the lookups on the last screen read that approvals need. |
 | (context meter) | `AgentEngine.usage`: each chat's last request as the provider counted it (`Usage` in `AgentModels.kt`). Only Koog's Anthropic client reports a cache (`cacheReadInputTokens`, left out of its input count, so added back); the OpenAI-compatible client drops it and the meter shows no cache share. The model sheet shows "Context: 12k of 128k tokens · 64% from cache" with a bar. In memory only. |

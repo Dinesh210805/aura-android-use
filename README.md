@@ -268,7 +268,7 @@ What I'm working on, and what comes next. Each item has a spec in [`docs/specs/`
 with the details. Want to pick one up? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Now**
-- [ ] Checks on a real phone for what is new on `main`: the voice call, the lock screen and the computer notification
+- [ ] Checks on a real phone for what is new on `main`: the voice call, AURA on the locked phone and the computer notification
 - [ ] Long tasks that finish fast: fewer model calls, no loops, on multi-step and cross-app tasks
 - [ ] Safety questions that always reach you, and a simpler safety layer behind them
 - [ ] Connected apps that stay on after you reopen AURA
@@ -289,7 +289,7 @@ with the details. Want to pick one up? See [CONTRIBUTING.md](CONTRIBUTING.md).
 - [x] A keyboard you can watch AURA type on
 - [x] AURA on the desktop, with a Windows installer you can build
 - [x] A chat list with names, search, pins and the log of every task
-- [x] Nothing of AURA shows over a locked phone except the unlock prompt
+- [x] Torch, music, alarms, questions and calls to people you pick on a locked phone; everything else asks for the unlock
 
 **Done recently**
 - [x] A new chat agent with memory, skills, web search and connected apps (1.0.712)

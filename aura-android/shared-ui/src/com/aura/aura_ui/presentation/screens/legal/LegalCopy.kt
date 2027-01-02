@@ -63,6 +63,12 @@ What AURA processes, and where it goes
 • Memory: what AURA remembers about you, and what it learns about apps, is stored
   encrypted on your phone, with obvious personal details removed on a best-effort
   basis. The relevant parts are sent to your AI provider during a task.
+• On the locked phone: after "Hey AURA", AURA answers anybody near the phone, not
+  only you. It can use the torch, volume, music, alarms, timers and the web. It
+  calls people you picked, or reads notifications aloud, only if you turn that on.
+  The names you picked, and notifications it reads, are then sent to your AI
+  provider; the phone numbers are not. Without a Tavily key, questions are
+  searched on Google in a hidden browser. You can turn all of it off.
 • Web research: to learn how a task is done on your phone, AURA may search the web
   (Google, or DuckDuckGo or Bing) in a hidden browser with a short "how do I…"
   question, and read the official help pages it finds. The question contains the

@@ -7,7 +7,7 @@ import org.junit.Test
 import org.w3c.dom.Element
 
 /**
- * Only the wake-word unlock prompt may show over a locked phone.
+ * Only the wake-word screen ([UnlockPromptActivity]: the unlock prompt and the locked talk) may show over a locked phone.
  *
  * - Why the manifest: on a notification tap Android reads these attributes to decide whether to ask
  *   for the unlock first, so one on MainActivity opens every page of the app over the lock.

@@ -17,7 +17,11 @@ Work in progress on `main`. See the [roadmap](README.md#roadmap).
 - **Watch AURA type.** AURA now has a keyboard you can see: the keys light up as it types, and a line shows
   what it copied. It can change one word, add a line, select, copy, cut, paste and undo instead of
   retyping the whole field. Pause, Mic and End call stay on it. Your own keyboard comes back right after.
-- **Nothing of AURA shows over a locked phone** except "Unlock to talk to AURA" after the wake word. Tapping
+- **AURA helps on a locked phone.** Say "Hey AURA" and ask for the torch, the volume, music, an alarm, a timer or a
+  question. Calls to people you pick and reading notifications aloud are there too, once you turn them on in
+  On-device agent → On the lock screen. Anything else asks for the unlock and then goes on.
+- **The torch** is one step now, also on an unlocked phone.
+- **Nothing private shows over a locked phone.** Tapping
   a notification asks for the unlock first, and a wake word no longer closes the chat you had open.
 - **A tap or a message goes out once.** When the connection dropped at the wrong moment, AURA could send the same
   action up to three times. Now it sends it once and checks before trying again.

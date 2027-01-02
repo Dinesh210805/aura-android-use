@@ -145,6 +145,8 @@ class LocalVoice(
     override fun say(text: String) {
         if (closed || text.isBlank()) return
         stopSpeaking()
+        // Android's recogniser has no echo cancellation: it would hear AURA and take that for the person.
+        if (!useMoonshine) listen(false)
         speaking = true
         speakingSinceMs = System.currentTimeMillis()
         val done = { completed: Boolean ->

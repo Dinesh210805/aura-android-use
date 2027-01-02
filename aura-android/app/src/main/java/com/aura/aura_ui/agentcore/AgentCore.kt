@@ -157,7 +157,7 @@ class AgentCore private constructor(private val app: Context) : AppCore {
     private val native = NativeToolSource(
         "native",
         memoryTools(memory, threads, broker::confirm) + skillTools(skills, broker::confirm) + scheduleTools(jobs) +
-            attachmentTools(files, threads) + webTools(WebExtract()),
+            attachmentTools(files, threads) + webTools(WebExtract()) + torchTool(app),
     )
 
     /** Connectors come last: the first source to claim a tool name keeps it. */
@@ -604,6 +604,37 @@ class AgentCore private constructor(private val app: Context) : AppCore {
         val battery = app.getSystemService(BatteryManager::class.java) ?: return false
         val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         return battery.isCharging || level > REVIEW_MIN_BATTERY
+    }
+
+    /** What AURA may do before the phone is unlocked. */
+    val lockedUse = LockedUse(app)
+
+    /**
+     * The agent for one conversation on the locked phone. It shares the model and the phone's tool server with [engine],
+     * and nothing that holds the user's data.
+     */
+    fun lockedAgent(): LockedAgent {
+        val nobody = TurnState("locked", RunMode.FOREGROUND) {}
+        val tools = LockedTools(app, lockedUse, phone = { tool, args -> phone.call(tool, args, nobody) })
+        return LockedAgent(models, tools::list, ::timeAndBattery)
+    }
+
+    private fun timeAndBattery(): String {
+        val battery = app.getSystemService(BatteryManager::class.java)
+        val level = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        val time = java.time.ZonedDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH))
+        return "$time (${TimeZone.getDefault().id})" + level?.let { ". Battery: $it%" + if (battery.isCharging) ", charging" else "" }.orEmpty()
+    }
+
+    /**
+     * Keeps one exchange from the locked phone as a voice chat, so the owner sees what was asked.
+     * - Contract: returns the chat's id; pass it back as [threadId] for the next exchange of the same conversation.
+     */
+    suspend fun noteLocked(threadId: String?, heard: String, said: String): String {
+        val id = threadId ?: threads.create(voice = true).id
+        threads.append(id, ItemKind.USER, heard)
+        threads.append(id, ItemKind.ASSISTANT, said)
+        return id
     }
 
     private fun snapshot(): DeviceSnapshot {
